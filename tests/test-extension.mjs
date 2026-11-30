@@ -594,18 +594,34 @@ eq(
 );
 eq(
   JSON.stringify(MANIFEST.permissions),
-  JSON.stringify(['storage', 'cookies']),
-  'the API permissions are storage and cookies, and nothing else'
+  JSON.stringify(['storage', 'cookies', 'alarms']),
+  // alarms: 0.6.0, for autopilot's checks before each kickoff (Tim, 2026-11-30:
+  // "and check right before each game starts"). tests/test-autopilot-worker.mjs.
+  'the API permissions are storage, cookies and alarms, and nothing else'
 );
 {
   const code = stripComments(BACKGROUND);
   eq((code.match(/lm-api-writes/g) || []).length, 1, 'the write host is written once in the worker');
   eq((code.match(/\bWRITE_HOST\b/g) || []).length, 3,
-    'and its constant is used by lineupWriteUrl alone (declared, then two uses there)');
-  const fn = code.slice(code.indexOf('function lineupWriteUrl'), code.indexOf('async function lineupSwitchOn'));
-  eq((fn.match(/\bWRITE_HOST\b/g) || []).length, 2, 'both uses sit inside lineupWriteUrl');
-  eq((code.match(/lineupWriteUrl\(/g) || []).length, 2, 'which is called from one place');
+    'and its constant is used by writeUrl alone (declared, then two uses there)');
+  const fn = code.slice(code.indexOf('function writeUrl'), code.indexOf('async function lineupSwitchOn'));
+  eq((fn.match(/\bWRITE_HOST\b/g) || []).length, 2, 'both uses sit inside writeUrl');
+  eq((code.match(/\bwriteUrl\(/g) || []).length, 2, 'which is called from one place');
   eq((code.match(/method:\s*'POST'/g) || []).length, 1, 'and the worker makes exactly one POST');
+  // Four writes since 0.6.0 (the lineup; one free agent into an open spot; one
+  // drop of a player out for the season; one IR move): all leave through that
+  // one POST, each with a body its own guard built.
+  const post = code.slice(code.indexOf('async function postTransaction'), code.indexOf('function readForWrite'));
+  ok(/fetch\(writeUrl\(request\)/.test(post) && /method:\s*'POST'/.test(post), 'the POST and the one writeUrl call are inside postTransaction');
+  eq((code.match(/postTransaction\(/g) || []).length, 5, 'which is called from exactly four places');
+  ok(/postTransaction\(request, checked\.body, LineupGuard\.outcome\)/.test(code), 'the lineup write, with the body LineupGuard.check returned');
+  ok(/postTransaction\(request, checked\.body, PickupGuard\.outcome\)/.test(code), 'the pickup write, with the body PickupGuard.check returned');
+  ok(/postTransaction\(request, checked\.body, DropGuard\.outcome\)/.test(code), 'the drop, with the body DropGuard.check returned');
+  ok(/postTransaction\(request, checked\.body, IrGuard\.outcome\)/.test(code), 'and the IR move, with the body IrGuard.check returned');
+  for (const [name, file] of [['pickup', 'pickup-guard.js'], ['drop', 'drop-guard.js'], ['IR', 'ir-guard.js']]) {
+    const g = stripComments(fs.readFileSync(repoFile('extension/' + file), 'utf8'));
+    ok(!/\bfetch\(|chrome\.|XMLHttpRequest|importScripts/.test(g), `the ${name} guard is pure: no fetch, no chrome`);
+  }
   eq((code.match(/chrome\.cookies\./g) || []).length, 1, 'the cookies API is touched once');
   ok(/chrome\.cookies\.get\(\{.*name:\s*'SWID' \}\)/.test(code),'to read the SWID, by name, and nothing else');
   ok(!/isLeagueManager/.test(code), 'the worker never builds the request body itself — lineup-guard.js does');
@@ -615,6 +631,15 @@ eq(
   ok(!/\bfetch\s*\(|XMLHttpRequest|chrome\./.test(guard), 'the guard itself makes no request and touches no chrome API');
   ok(!/TRADE|DROP|ADD|WAIVER|FREEAGENT/.test(guard.replace(/TRAN_\w+/g, '')),
     'and names no transaction but a lineup move');
+  // The second guard (0.6.0): one ADD of a free agent, and nothing else. What it
+  // refuses is tests/test-pickup-guard.mjs.
+  const pickup = stripComments(fs.readFileSync(repoFile('extension/pickup-guard.js'), 'utf8'));
+  eq((pickup.match(/isLeagueManager/g) || []).length, 1, 'isLeagueManager is written once in the pickup guard');
+  ok(/isLeagueManager:\s*false,/.test(pickup), 'and it is the literal false');
+  ok(!/\bfetch\s*\(|XMLHttpRequest|chrome\./.test(pickup), 'the pickup guard makes no request and touches no chrome API');
+  eq((pickup.match(/type: 'ADD'/g) || []).length, 1, 'it builds one ADD item, in one place');
+  eq((pickup.match(/'DROP'/g) || []).length, 1, 'DROP appears once: the refusal');
+  ok(!/TRADE|WAIVER'|bidAmount|LINEUP/.test(pickup.replace(/TRAN_\w+/g, '')), 'and it names no trade, waiver claim, bid or lineup move');
 }
 
 {
@@ -750,7 +775,7 @@ eq(
     b.ask();
     eq(b.sent.length, 0, `content-site forwards nothing ${why}`);
   }
-  eq(MANIFEST.version, '0.5.4', 'the relay that stops quietly after an extension reload ships as 0.5.4');
+  ok(/^0\.(5\.[4-9]|[6-9]\.\d+)$/.test(MANIFEST.version), 'the relay that stops quietly after an extension reload ships in 0.5.4 and later', MANIFEST.version);
 }
 
 // ---- the mirror: the site's choices, to the ESPN tabs and back (0.5.0) ----

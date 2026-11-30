@@ -9,26 +9,23 @@
 // Public leagues need no login at all.
 
 import * as bridge from './bridge.js';
+import '../extension/lineup-core.js';
+import '../extension/injury-core.js';
 
 const HOST = 'https://lm-api-reads.fantasy.espn.com';
 
 // ---------------------------------------------------------------- ID decoding
 // These maps are facts about ESPN's schema, not opinions.
 
-export const POSITIONS = { 1: 'QB', 2: 'RB', 3: 'WR', 4: 'TE', 5: 'K', 16: 'DST' };
+// The position and slot tables live in extension/lineup-core.js (2026-11-30),
+// the one file the extension's worker and the site both load, so the lineup
+// solver reads the same table wherever it runs.
+export const POSITIONS = globalThis.FFLineupCore.POSITIONS;
 
-export const SLOT_LABELS = {
-  0: 'QB', 1: 'TQB', 2: 'RB', 3: 'RB/WR', 4: 'WR', 5: 'WR/TE', 6: 'TE',
-  7: 'OP', 16: 'D/ST', 17: 'K', 18: 'P', 19: 'HC', 20: 'BE', 21: 'IR',
-  23: 'FLEX',
-};
+export const SLOT_LABELS = globalThis.FFLineupCore.SLOT_LABELS;
 
 // Which positions may legally occupy each lineup slot.
-export const SLOT_ELIGIBILITY = {
-  0: ['QB'], 2: ['RB'], 4: ['WR'], 6: ['TE'], 16: ['DST'], 17: ['K'],
-  3: ['RB', 'WR'], 5: ['WR', 'TE'], 23: ['RB', 'WR', 'TE'],
-  7: ['QB', 'RB', 'WR', 'TE'],
-};
+export const SLOT_ELIGIBILITY = globalThis.FFLineupCore.SLOT_ELIGIBILITY;
 
 export const PRO_TEAMS = {
   0: 'FA', 1: 'ATL', 2: 'BUF', 3: 'CHI', 4: 'CIN', 5: 'CLE', 6: 'DAL', 7: 'DEN',
@@ -370,23 +367,8 @@ export async function fetchInjuryDetails(ids) {
  * true/false `outForSeason` on it) — null is "not known", never "not out".
  * `returnDate` is ESPN's expected return as 'YYYY-MM-DD', or null.
  */
-export function parseInjuryDetails(entry) {
-  const p = entry?.player || {};
-  const id = p.id ?? entry?.id;
-  const d = p.injuryDetails;
-  if (id === undefined || id === null || !d || typeof d !== 'object') return null;
-  if (typeof d.outForSeason !== 'boolean') return null;
-  const r = Array.isArray(d.expectedReturnDate) ? d.expectedReturnDate.map(Number) : null;
-  const pad = (n) => String(n).padStart(2, '0');
-  const returnDate = r && r.length === 3 && r.every(Number.isInteger)
-    ? `${r[0]}-${pad(r[1])}-${pad(r[2])}` : null;
-  return {
-    playerId: Number(id),
-    outForSeason: d.outForSeason,
-    returnDate,
-    type: typeof d.type === 'string' && d.type ? d.type : null,
-  };
-}
+// The code is extension/injury-core.js: the extension's worker asks the same question.
+export const parseInjuryDetails = globalThis.FFInjuryCore.parseInjuryDetails;
 
 /**
  * One `fetchPlayersWeek` entry, cut to what a week of his is: who he is, what

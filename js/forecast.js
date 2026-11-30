@@ -15,7 +15,7 @@
 // network when a fetch function is actually called), and a second copy of the
 // table is how the flex quietly starts accepting a quarterback.
 
-import { SLOT_ELIGIBILITY } from './espn.js';
+import '../extension/lineup-core.js';
 
 // --------------------------------------------------------------- normal model
 //
@@ -191,29 +191,10 @@ export function slotsFromCounts(counts) {
  * @returns {{starters:Array, total:number}}
  */
 export function optimalLineup(players, slots = DEFAULT_SLOTS) {
-  const pool = (players || [])
-    .filter((p) => p && Number.isFinite(p.projected))
-    .slice()
-    .sort((a, b) => b.projected - a.projected);
-
-  const order = slots
-    .map((slotId, i) => ({ slotId, i, breadth: (SLOT_ELIGIBILITY[slotId] || []).length }))
-    .sort((a, b) => a.breadth - b.breadth || a.i - b.i);
-
-  const used = new Set();
-  const starters = [];
-
-  for (const { slotId } of order) {
-    const eligible = SLOT_ELIGIBILITY[slotId];
-    if (!eligible) continue;
-    const pick = pool.find((p) => !used.has(p) && eligible.includes(p.position));
-    if (!pick) continue;
-    used.add(pick);
-    starters.push({ ...pick, slotId });
-  }
-
-  const total = starters.reduce((a, p) => a + p.projected, 0);
-  return { starters, total: Math.round(total * 10) / 10 };
+  // ONE SOLVER (2026-11-30): the code is extension/lineup-core.js, which the
+  // extension's worker also loads, so a lineup set from an alarm with no tab
+  // open is solved by exactly this.
+  return globalThis.FFLineupCore.optimalLineup(players, slots);
 }
 
 // ------------------------------------------------------- season win totals

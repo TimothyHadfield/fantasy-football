@@ -21,7 +21,7 @@
 // the query string, and one containing "../.." walks to a different endpoint
 // entirely. Do not "simplify" buildUrl back into a template literal.
 //
-// READS, AND EXACTLY ONE WRITE.
+// READS, AND EXACTLY FOUR WRITES.
 //
 // Until 2026-10-11 this extension could not write to ESPN at all: the manifest
 // held the read host and nothing else. That changed on Tim's own decision, and
@@ -29,19 +29,40 @@
 // (through the laptop extension, using your ESPN login) when you press the
 // button?", he answered: "Yes, lineup only" (Tim, 2026-10-11).
 //
-// WHAT IS NOW ALLOWED: moving players between lineup slots (starters and
-// bench) on HIS OWN team, for the CURRENT week, one to four moves at a time,
-// asked for by the live site, and only while the switch in the popup ("Let the
-// site set my lineup") is on. It is OFF until he turns it on. Every one of
-// those conditions is enforced in this extension — see "The one write" below
-// and lineup-guard.js — not in the page.
+// On 2026-11-30 he asked for one more: "could you make it so that you can turn
+// on a setting that automatically makes obvious decisions on the cite for you?
+// If a massive player on the waivers pops up and you have a free spot open,
+// automatically pick him up. Automatically make you lineups so that they're
+// optimal for highest proj (and check right before each game starts)."
 //
-// WHAT IS STILL FORBIDDEN, and has no code path here: adds, drops, waiver
-// claims, proposing, accepting or declining a trade, anything on another
-// manager's team, anything as league manager, any other week. The write host
-// is named once, in lineupWriteUrl, and that function can build one URL. If you
-// find yourself reaching for it from anywhere else, stop: that is a different
-// feature and it needs Tim's own yes, as this one did.
+// WHAT IS ALLOWED:
+//   1. THE LINEUP. Moving players between lineup slots (starters and bench) on
+//      HIS OWN team, for the CURRENT week, while the popup's "Let the site set
+//      my lineup" is on. Asked for by the live site — or, since 0.6.0, by this
+//      worker's own alarms right before each kickoff, when the site has asked
+//      for that (Notifications > Autopilot). See "The lineup write" below and
+//      lineup-guard.js.
+//   2. ONE FREE AGENT INTO AN OPEN ROSTER SPOT, on HIS OWN team, while the
+//      popup's "Let the site add free agents" is on AND the site has asked for
+//      pickups. Never with a drop. See "The pickup write" and pickup-guard.js.
+//   3. DROPPING ONE PLAYER OF HIS OWN WHO IS OUT FOR THE SEASON, NO DOUBT
+//      (Tim, later on 2026-11-30: "If a player is out for the season, no-doubt,
+//      automatically drop them. Think of other obvious decisions that might be
+//      able to be automated."), while the popup's drop switch is on AND the
+//      site has asked for drops. Never with an add. See drop-guard.js.
+//   4. AN IR MOVE: one of his own players into the IR slot, or a healthy one
+//      out of it to the bench. A lineup-type move (nobody added or dropped),
+//      with a popup switch of its own. See ir-guard.js.
+// Every popup switch is OFF until he turns it on. Every condition is enforced
+// in this extension, not in the page.
+//
+// WHAT IS STILL FORBIDDEN, and has no code path here: dropping anyone else,
+// waiver claims, bids, proposing, accepting or declining a trade, anything on
+// another manager's team, anything as league manager, any other week. The write
+// host is named once, in writeUrl, that function can build one URL, and one
+// function (postTransaction) sends to it — with a body only one of the four
+// guards can have built. If you find yourself reaching for it from anywhere else, stop:
+// that is a different feature and it needs Tim's own yes, as these did.
 //
 // STAGING A TRADE IS STILL NOT A WRITE. The block further down lets the site
 // hand over a trade for content-espn-trade.js to TICK CHECKBOXES with, on
@@ -52,7 +73,7 @@
 // The lineup rules live in their own file so they can be tested without a
 // browser. A classic worker loads a second script this way, and it must happen
 // here, synchronously, at the top.
-importScripts('lineup-guard.js');
+importScripts('lineup-guard.js', 'lineup-core.js', 'value-core.js', 'injury-core.js', 'pickup-guard.js', 'drop-guard.js', 'ir-guard.js', 'autopilot.js');
 
 const READ_HOST = 'https://lm-api-reads.fantasy.espn.com';
 const API_PREFIX = '/apis/v3/games/ffl/';
@@ -134,7 +155,7 @@ function buildUrl(pathname, params) {
   return url.toString();
 }
 
-function leagueUrl({ season, leagueId, views, scoringPeriodId }) {
+function leagueUrl({ season, leagueId, views, scoringPeriodId, rosterForTeamId }) {
   const s = requireSeason(season);
   const id = requireLeagueId(leagueId);
   const list = Array.isArray(views) ? views : [];
@@ -145,6 +166,14 @@ function leagueUrl({ season, leagueId, views, scoringPeriodId }) {
     const wk = Number(scoringPeriodId);
     if (!Number.isInteger(wk) || wk < 1 || wk > 25) throw new Error('Bad scoring period.');
     params.push(['scoringPeriodId', String(wk)]);
+  }
+  // One team's roster instead of every team's (a tenth of the answer). ESPN's
+  // own parameter; measured on public league 1241838, 2026-11-30: mRoster comes
+  // back for that team alone, mTeam and mSettings whole.
+  if (rosterForTeamId != null) {
+    const team = Number(rosterForTeamId);
+    if (!Number.isInteger(team) || team < 1 || team > 9999) throw new Error('Bad team.');
+    params.push(['rosterForTeamId', String(team)]);
   }
   return buildUrl(`${API_PREFIX}seasons/${s}/segments/0/leagues/${id}`, params);
 }
@@ -472,7 +501,7 @@ function takeStagedTrade(msg) {
 }
 
 // ---------------------------------------------------------------------------
-// The one write: a lineup change on the owner's own team
+// The lineup write: a lineup change on the owner's own team
 // ---------------------------------------------------------------------------
 //
 // Allowed by Tim on 2026-10-11 ("Yes, lineup only"). The request shape, its
@@ -484,12 +513,14 @@ function takeStagedTrade(msg) {
 //   1. WHO IS ASKING. The live site only — https://timothyhadfield.github.io
 //      under /fantasy-football/, a top-level tab. Not localhost, not 127.0.0.1,
 //      not this extension's own popup. The sender is Chrome's, not the page's.
+//      (Or this worker's own autopilot run, which the live site alone can ask
+//      for — see "Autopilot" below.)
 //   2. THE SWITCH. chrome.storage.local "allowLineup" must be exactly true. Only
 //      the popup sets it; a page cannot reach extension storage.
 //   3. THE SHAPE. 1–4 moves, each a LINEUP move with whole-number slot ids
 //      (1–20 for a request marked `full`: the site's "Auto-set best lineup",
 //      2026-10-31, which must also leave a lineup the league's slots allow).
-//   4. ONE AT A TIME. A second request while one is in flight is refused.
+//   4. ONE AT A TIME. A second write while one is in flight is refused.
 //   5. WHO HE IS. His ESPN member id, read from his own SWID cookie.
 //   6. A FRESH READ of the league, made here, now.
 //   7. HIS TEAM, THIS WEEK, THESE MEN, WHERE ESPN SAYS THEY ARE, NOT LOCKED.
@@ -503,19 +534,22 @@ function takeStagedTrade(msg) {
 
 const WRITE_HOST = 'https://lm-api-writes.fantasy.espn.com';
 const ALLOW_LINEUP_KEY = 'allowLineup';
+const ALLOW_PICKUP_KEY = 'allowPickup';
+const ALLOW_DROP_KEY = 'allowDrop';
+const ALLOW_IR_KEY = 'allowIr';
 
 /**
  * The only URL on the write host this extension can build. Same construction
  * as buildUrl, and the same proof at the end — it must be the transactions
  * endpoint of one league, and nothing else on that host.
  */
-function lineupWriteUrl({ season, leagueId }) {
+function writeUrl({ season, leagueId }) {
   const s = requireSeason(season);
   const id = requireLeagueId(leagueId);
   const path = `${API_PREFIX}seasons/${s}/segments/0/leagues/${id}/transactions/`;
   const url = new URL(path, WRITE_HOST);
   if (url.origin !== WRITE_HOST || url.pathname !== path || url.search || url.hash) {
-    throw new Error('Refusing to build a write outside the lineup endpoint.');
+    throw new Error('Refusing to build a write outside the transactions endpoint.');
   }
   return url.toString();
 }
@@ -523,6 +557,11 @@ function lineupWriteUrl({ season, leagueId }) {
 async function lineupSwitchOn() {
   const stored = await chrome.storage.local.get([ALLOW_LINEUP_KEY]);
   return stored[ALLOW_LINEUP_KEY] === true;
+}
+
+async function pickupSwitchOn() {
+  const stored = await chrome.storage.local.get([ALLOW_PICKUP_KEY]);
+  return stored[ALLOW_PICKUP_KEY] === true;
 }
 
 /**
@@ -540,29 +579,65 @@ async function readSwid() {
   }
 }
 
-let lineupInFlight = false;
+/** One write at a time, whichever of the two it is. */
+let writeInFlight = false;
 
-async function setLineup(msg, sender) {
+/**
+ * THE ONE PLACE A REQUEST LEAVES FOR THE WRITE HOST. `body` is what a guard's
+ * `check` returned and nothing else; `outcome` is that guard's reading of
+ * ESPN's answer. Sent once. Never retried: a request that timed out may have
+ * landed.
+ */
+async function postTransaction(request, body, outcome) {
+  let res;
+  try {
+    res = await fetch(writeUrl(request), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(body),
+      credentials: 'include',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch (err) {
+    // It may or may not have reached ESPN. Say which kind of not-knowing it
+    // is and stop; whoever asked re-reads the roster to find out.
+    return { ok: false, reason: err.name === 'TimeoutError' || err.name === 'AbortError' ? 'timeout' : 'network' };
+  }
+  let answer = null;
+  try { answer = await res.json(); } catch { /* an unreadable answer is judged on its status */ }
+  return outcome(res.status, answer);
+}
+
+/** The fresh league read a write is checked against. */
+function readForWrite(request) {
+  return espnFetch(
+    leagueUrl({ season: request.season, leagueId: request.leagueId, views: ['mTeam', 'mRoster', 'mSettings'] }),
+    null,
+    { fresh: true }
+  );
+}
+
+/**
+ * Gates 2–8 of the lineup write. Whoever calls this has already answered gate
+ * 1 (the live site's own message, or the autopilot run the live site set up).
+ */
+async function writeLineup(msg) {
   const no = (reason) => ({ ok: false, reason });
 
-  if (!LineupGuard.senderIsLiveSite(sender)) return no('origin');
   if (!(await lineupSwitchOn())) return no('off');
 
   const parsed = LineupGuard.parseRequest(msg);
   if (!parsed.ok) return parsed;
   const request = parsed.request;
 
-  if (lineupInFlight) return no('busy');
-  lineupInFlight = true;
+  if (writeInFlight) return no('busy');
+  writeInFlight = true;
   try {
     const swid = await readSwid();
     if (!swid) return no('signed-out');
 
-    const read = await espnFetch(
-      leagueUrl({ season: request.season, leagueId: request.leagueId, views: ['mTeam', 'mRoster', 'mSettings'] }),
-      null,
-      { fresh: true }
-    );
+    const read = await readForWrite(request);
     // espnFetch gives the sign-in message for a 401, a 403, and a 200 that is
     // really ESPN's login page.
     if (!read.ok) return no(read.error === SIGN_IN_HELP ? 'signed-out' : 'read-failed');
@@ -570,27 +645,177 @@ async function setLineup(msg, sender) {
     const checked = LineupGuard.check({ request, league: read.data, swid });
     if (!checked.ok) return checked;
 
-    let res;
-    try {
-      res = await fetch(lineupWriteUrl(request), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(checked.body),
-        credentials: 'include',
-        cache: 'no-store',
-        signal: AbortSignal.timeout(15000),
-      });
-    } catch (err) {
-      // It may or may not have reached ESPN. Say which kind of not-knowing it
-      // is and stop; the page re-reads the roster to find out.
-      return no(err.name === 'TimeoutError' || err.name === 'AbortError' ? 'timeout' : 'network');
-    }
-
-    let body = null;
-    try { body = await res.json(); } catch { /* an unreadable answer is judged on its status */ }
-    return LineupGuard.outcome(res.status, body);
+    return await postTransaction(request, checked.body, LineupGuard.outcome);
   } finally {
-    lineupInFlight = false;
+    writeInFlight = false;
+  }
+}
+
+async function setLineup(msg, sender) {
+  if (!LineupGuard.senderIsLiveSite(sender)) return { ok: false, reason: 'origin' };
+  return writeLineup(msg);
+}
+
+// ---------------------------------------------------------------------------
+// The pickup write: one free agent into an open roster spot
+// ---------------------------------------------------------------------------
+//
+// Allowed by Tim on 2026-11-30 (his words are at the top). The request shape,
+// its five sources and what nobody could confirm are at the top of
+// pickup-guard.js, with the list of everything it refuses.
+//
+// NO PAGE CAN ASK FOR THIS. There is no message that carries a player to add:
+// the only caller is the autopilot run below, which chooses the player itself
+// (autopilot.js `pickCandidate`) from reads it made itself. What a page can do
+// is turn the asking on or off (AUTOPILOT_SET, the live site only) — and the
+// popup's own switch must be on as well.
+//
+//   1. THE SWITCH. chrome.storage.local "allowPickup" must be exactly true.
+//   2. THE SHAPE. Exactly one ADD item. Any DROP, a second item, a bid, any
+//      other type or field is refused before anything is read.
+//   3. ONE AT A TIME (shared with the lineup write).
+//   4. WHO HE IS. His own SWID cookie.
+//   5. A FRESH READ of the league, and of that one player, made here, now.
+//   6. HIS TEAM, THIS WEEK, A SPOT OPEN, UNDER THE LIMIT, A FREE AGENT NOW.
+//   7. ONE POST. No retry, ever.
+
+async function addFreeAgent(msg) {
+  const no = (reason) => ({ ok: false, reason });
+
+  const allowed = await pickupSwitchOn();
+  if (!allowed) return no('off');
+
+  const parsed = PickupGuard.parseRequest(msg);
+  if (!parsed.ok) return parsed;
+  const request = parsed.request;
+
+  if (writeInFlight) return no('busy');
+  writeInFlight = true;
+  try {
+    const swid = await readSwid();
+    if (!swid) return no('signed-out');
+
+    const read = await readForWrite(request);
+    if (!read.ok) return no(read.error === SIGN_IN_HELP ? 'signed-out' : 'read-failed');
+
+    // That one player, as ESPN has them this second: status, team, lock.
+    const one = await espnFetch(
+      leagueUrl({ season: request.season, leagueId: request.leagueId, views: ['kona_player_info'], scoringPeriodId: request.week }),
+      { players: { filterIds: { value: [request.playerId] } } },
+      { fresh: true }
+    );
+    if (!one.ok) return no(one.error === SIGN_IN_HELP ? 'signed-out' : 'read-failed');
+    const player = ((one.data && one.data.players) || []).find((p) => p && p.player && p.player.id === request.playerId) || null;
+
+    const checked = PickupGuard.check({ request, league: read.data, player, swid, allowed });
+    if (!checked.ok) return checked;
+
+    return await postTransaction(request, checked.body, PickupGuard.outcome);
+  } finally {
+    writeInFlight = false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The IR move and the drop (Tim, 2026-11-30: "If a player is out for the
+// season, no-doubt, automatically drop them. Think of other obvious decisions
+// that might be able to be automated.")
+// ---------------------------------------------------------------------------
+//
+// Like the pickup: NO PAGE CAN ASK FOR EITHER. No message carries a player to
+// move or to drop; the only caller is the autopilot run below, which chooses
+// from reads it made itself, and each has its own switch in the popup.
+// ir-guard.js and drop-guard.js hold the rules, their sources and what nobody
+// could confirm.
+
+async function switchOn(key) {
+  const stored = await chrome.storage.local.get([key]);
+  return stored[key] === true;
+}
+
+/** One player into the IR slot, or a healthy one out of it to the bench. */
+async function moveIr(msg) {
+  const no = (reason) => ({ ok: false, reason });
+  const allowed = await switchOn(ALLOW_IR_KEY);
+  if (!allowed) return no('off');
+  const parsed = IrGuard.parseRequest(msg);
+  if (!parsed.ok) return parsed;
+  const request = parsed.request;
+  if (writeInFlight) return no('busy');
+  writeInFlight = true;
+  try {
+    const swid = await readSwid();
+    if (!swid) return no('signed-out');
+    const read = await readForWrite(request);
+    if (!read.ok) return no(read.error === SIGN_IN_HELP ? 'signed-out' : 'read-failed');
+    const checked = IrGuard.check({ request, league: read.data, swid, allowed });
+    if (!checked.ok) return checked;
+    return await postTransaction(request, checked.body, IrGuard.outcome);
+  } finally {
+    writeInFlight = false;
+  }
+}
+
+/**
+ * What "out for the season, no doubt" is judged on, read now: ESPN's
+ * projection for him in every week left (a read of each), ESPN's own word on
+ * the injury (kona_playercard), and the NFL kickoffs. null when a read fails.
+ */
+async function dropProof(cfg, league, playerId) {
+  const proj = {};
+  for (const w of DropGuard.weeksLeft(league)) {
+    let data = league;
+    if (w !== league.scoringPeriodId) {
+      const res = await espnFetch(leagueUrl({
+        season: cfg.season, leagueId: cfg.leagueId, views: ['mRoster'], scoringPeriodId: w, rosterForTeamId: cfg.teamId,
+      }), null, { fresh: true });
+      if (!res.ok) return null;
+      data = res.data;
+    }
+    const row = Autopilot.rosterOf(data, cfg.teamId, w).find((p) => p.playerId === playerId);
+    proj[w] = row ? row.projected : null;
+  }
+  const card = await espnFetch(
+    leagueUrl({ season: cfg.season, leagueId: cfg.leagueId, views: ['kona_playercard'] }),
+    { players: { filterIds: { value: [playerId] } } },
+    { fresh: true }
+  );
+  if (!card.ok) return null;
+  const entry = ((card.data && card.data.players) || []).find((e) => e && e.player && e.player.id === playerId) || null;
+  const pro = await espnFetch(seasonUrl({ season: cfg.season, view: 'proTeamSchedules_wl' }));
+  return {
+    proj,
+    details: FFInjuryCore.parseInjuryDetails(entry),
+    kick: pro.ok ? Autopilot.parsePro(pro.data).kick : null,
+  };
+}
+
+/**
+ * Drop one player who is out for the season. `firstSeenAt` is the worker's own
+ * record of the first reading on which every fact held. `sent: true` on
+ * the answer means a request left for ESPN.
+ */
+async function dropPlayer(msg, firstSeenAt) {
+  const no = (reason) => ({ ok: false, reason });
+  const allowed = await switchOn(ALLOW_DROP_KEY);
+  if (!allowed) return no('off');
+  const parsed = DropGuard.parseRequest(msg);
+  if (!parsed.ok) return parsed;
+  const request = parsed.request;
+  if (writeInFlight) return no('busy');
+  writeInFlight = true;
+  try {
+    const swid = await readSwid();
+    if (!swid) return no('signed-out');
+    const read = await readForWrite(request);
+    if (!read.ok) return no(read.error === SIGN_IN_HELP ? 'signed-out' : 'read-failed');
+    const proof = await dropProof(request, read.data, request.playerId);
+    if (!proof) return no('read-failed');
+    const checked = DropGuard.check({ request, league: read.data, swid, allowed, ...proof, firstSeenAt, now: Date.now() });
+    if (!checked.ok) return checked;
+    return { ...(await postTransaction(request, checked.body, DropGuard.outcome)), sent: true };
+  } finally {
+    writeInFlight = false;
   }
 }
 
@@ -599,6 +824,513 @@ async function canSetLineup(sender) {
   const allowed = LineupGuard.senderIsLiveSite(sender) && (await lineupSwitchOn());
   return { ok: true, data: { allowed } };
 }
+
+// ---------------------------------------------------------------------------
+// Autopilot: the four decisions, run from here with no site tab open
+// ---------------------------------------------------------------------------
+//
+// Tim, 2026-11-30 (his words are at the top). docs/autopilot-plan.md.
+//
+// WHO TURNS IT ON. Two parties, and both are needed for each decision:
+//   - the SITE ASKS: Notifications > Autopilot, sent here as AUTOPILOT_SET by
+//     the live site's top-level tab alone (never localhost, never the popup);
+//   - the EXTENSION ALLOWS: the popup's own switch for that decision.
+// Either one off and nothing runs, and the alarms are taken down.
+//
+// WHEN IT RUNS (autopilot.js): 10 and 2 minutes before every kickoff this week
+// at which one of his players plays; every 30 minutes; and when a page of the
+// site loads (AUTOPILOT_RUN). The alarms are Chrome's, so they ring with every
+// tab closed while the browser runs — and they are made again from what is in
+// chrome.storage.local every time this worker wakes, because a worker's own
+// memory does not outlive it.
+//
+// WHAT A RUN DOES. One read of his own roster. Then, each only if it is on, in
+// this order, one write at a time, the roster read again after every write:
+//   IR moves  at most one (ir-guard.js `plan`);
+//   the drop  at most one a day, and only on the second reading a day apart
+//             that proves it (drop-guard.js);
+//   pickups   if a roster spot is open: the Value scan, at most one add
+//             (pickup-guard.js);
+//   lineups   the site's own rule (lineup-core.js `runAutoLineup`), through
+//             writeLineup like any other lineup change.
+// Nothing is retried; what happened is kept for the page to show.
+
+const AP_KEY = 'autopilot';
+const AP_MIRROR = 'siteMirror';
+
+async function apLoad() {
+  const got = await chrome.storage.local.get([AP_KEY]);
+  return Autopilot.cleanState(got[AP_KEY]);
+}
+
+function apSave(state) {
+  return chrome.storage.local.set({ [AP_KEY]: state });
+}
+
+/** The popup's switches, one per decision. */
+const AP_SWITCH = { lineups: ALLOW_LINEUP_KEY, pickups: ALLOW_PICKUP_KEY, drops: ALLOW_DROP_KEY, ir: ALLOW_IR_KEY };
+async function apSwitches() {
+  const s = await chrome.storage.local.get(Object.values(AP_SWITCH));
+  return Object.fromEntries(Object.entries(AP_SWITCH).map(([d, key]) => [d, s[key] === true]));
+}
+
+/** Which decisions run: asked for by the site AND allowed in the popup. */
+function apOn(state, allow) {
+  const set = Boolean(state.cfg);
+  return Object.fromEntries(Autopilot.DECISIONS.map((d) => [d, set && state.ask[d] === true && allow[d] === true]));
+}
+
+// One run at a time: a second waits for the first, so two never read and write
+// the kept state across each other.
+let apChain = Promise.resolve();
+function apQueue(job) {
+  const next = apChain.then(job, job);
+  apChain = next.then(() => undefined, () => undefined);
+  return next;
+}
+
+/**
+ * Make Chrome's alarms match what is kept: the slow repeat and the kickoff
+ * alarms still ahead while anything is on, none of ours otherwise. An alarm
+ * already held is left alone (re-making the repeat would restart its clock).
+ */
+async function apAlarms(state, on) {
+  if (!chrome.alarms) return;
+  const want = new Map();
+  if (on) {
+    want.set(Autopilot.TICK_NAME, { periodInMinutes: Autopilot.TICK_MINUTES });
+    const kickoffs = (state.plan && state.plan.kickoffs) || [];
+    for (const a of Autopilot.alarmPlan({ kickoffs, now: Date.now() })) want.set(a.name, { when: a.when });
+  }
+  const held = new Set();
+  for (const a of (await chrome.alarms.getAll()) || []) {
+    if (!a || !Autopilot.isOurAlarm(a.name)) continue;
+    if (want.has(a.name)) held.add(a.name);
+    else await chrome.alarms.clear(a.name);
+  }
+  for (const [name, info] of want) if (!held.has(name)) await chrome.alarms.create(name, info);
+}
+
+/** This week's kickoffs and the bye weeks (read at most every six hours), then the times his own players kick off. */
+async function apPlan(state, league, week, now) {
+  const p = state.plan;
+  const stale = !p || p.week !== week || !p.kick || !(now - p.madeAt >= 0 && now - p.madeAt < Autopilot.PLAN_MAX_AGE_MS);
+  if (stale) {
+    const res = await espnFetch(seasonUrl({ season: state.cfg.season, view: 'proTeamSchedules_wl' }));
+    if (res.ok) {
+      const pro = Autopilot.parsePro(res.data);
+      const kick = {};
+      for (const [id, byWeek] of Object.entries(pro.kick)) if (byWeek[week]) kick[id] = { [week]: byWeek[week] };
+      state.plan = { week, madeAt: now, kick, byes: pro.byes, kickoffs: [] };
+    } else if (!p || p.week !== week) {
+      // Not known: no kickoff alarms this time. The slow repeat asks again.
+      state.plan = null;
+    }
+  }
+  if (state.plan) {
+    state.plan.kickoffs = Autopilot.kickoffTimes({
+      players: Autopilot.rosterOf(league, state.cfg.teamId, week), kick: state.plan.kick, week,
+    });
+  }
+}
+
+/** The Value lines the site froze, from its mirror in this extension's storage. null when there are none. */
+async function apBase(cfg) {
+  try {
+    const got = await chrome.storage.local.get([AP_MIRROR]);
+    const keys = got[AP_MIRROR] && got[AP_MIRROR].keys;
+    const base = JSON.parse((keys && keys[`ff.value.${cfg.leagueId}-${cfg.season}`]) || 'null');
+    return FFValueCore.isBase(base) && Object.keys(base.lines).length ? base : null;
+  } catch {
+    return null;
+  }
+}
+
+/** His squad's projections for one later week: `{ playerId: projection }`, or null. */
+async function apRosterWeek(cfg, week) {
+  const res = await espnFetch(leagueUrl({
+    season: cfg.season, leagueId: cfg.leagueId, views: ['mRoster'], scoringPeriodId: week, rosterForTeamId: cfg.teamId,
+  }));
+  if (!res.ok) return null;
+  const out = {};
+  for (const p of Autopilot.rosterOf(res.data, cfg.teamId, week)) out[p.playerId] = p.projected;
+  return out;
+}
+
+/** The wire for one week, most owned first: `wireOf` rows, or null. */
+async function apWireWeek(cfg, week, fresh) {
+  const res = await espnFetch(
+    leagueUrl({ season: cfg.season, leagueId: cfg.leagueId, views: ['kona_player_info'], scoringPeriodId: week }),
+    {
+      players: {
+        filterStatus: { value: ['FREEAGENT', 'WAIVERS'] },
+        limit: Autopilot.WIRE_LIMIT,
+        sortPercOwned: { sortPriority: 1, sortAsc: false },
+      },
+    },
+    { fresh: fresh === true }
+  );
+  return res.ok ? Autopilot.wireOf(res.data, week) : null;
+}
+
+/** The pickup decision for one run. Never throws past its caller's catch. */
+async function apPickup(state, league, week, now, { force }) {
+  const cfg = state.cfg;
+  const skip = (reason) => ({ act: 'skip', reason });
+
+  // The cheap gates first, off the read in hand: no spot, no scan.
+  const swid = await readSwid();
+  if (!swid) return skip('signed-out');
+  const mine = PickupGuard.teamOf(league, cfg.teamId, swid);
+  if (!mine) return skip('not-your-team');
+  const spots = PickupGuard.freeSpots(league, mine.team);
+  if (!(spots > 0)) { state.waiting = []; return skip('no-spot'); }
+  if (PickupGuard.limitReached(league, mine.team) !== false) return skip('limit');
+  if (mine.team.isTransactionLocked !== false) return skip('locked-team');
+  if (!force && now - state.scanAt >= 0 && now - state.scanAt < Autopilot.SCAN_EVERY_MS) return skip('recent');
+  state.scanAt = now;
+
+  const base = await apBase(cfg);
+  if (!base) return skip('no-lines');
+  const weeks = Autopilot.weeksLeft(league);
+  if (!weeks.length || !state.plan) return skip('read-failed');
+
+  const roster = Autopilot.rosterOf(league, cfg.teamId, week);
+  const sig = roster.map((p) => p.playerId).sort((a, b) => a - b).join(',');
+  // Later weeks' projections move slowly: kept for six hours, for this squad.
+  let future = state.future;
+  const kept = future && future.sig === sig && future.week === week
+    && now - future.madeAt >= 0 && now - future.madeAt < Autopilot.PLAN_MAX_AGE_MS
+    && weeks.slice(1).every((w) => future.weeks && future.weeks[w]);
+  if (!kept) {
+    future = { sig, week, madeAt: now, weeks: {} };
+    for (const w of weeks.slice(1)) {
+      const [squad, wire] = await Promise.all([apRosterWeek(cfg, w), apWireWeek(cfg, w, false)]);
+      if (!squad || !wire) return skip('read-failed');
+      const proj = {};
+      for (const m of wire) proj[m.playerId] = m.projected;
+      future.weeks[w] = { squad, wire: proj };
+    }
+    state.future = future;
+  }
+  // Who is a free agent is this week's question, asked now.
+  const wireNow = await apWireWeek(cfg, week, true);
+  if (!wireNow) return skip('read-failed');
+
+  const rosterWeeks = {};
+  for (const p of roster) {
+    const byWeek = { [week]: p.projected };
+    for (const w of weeks.slice(1)) byWeek[w] = future.weeks[w].squad[p.playerId] ?? null;
+    rosterWeeks[p.playerId] = byWeek;
+  }
+  const wire = wireNow.map((m) => {
+    const byWeek = { [week]: m.projected };
+    for (const w of weeks.slice(1)) byWeek[w] = future.weeks[w].wire[m.playerId] ?? null;
+    return { ...m, byWeek };
+  });
+
+  const refused = state.refused && state.refused.week === week && Array.isArray(state.refused.ids) ? state.refused.ids : [];
+  const found = Autopilot.pickCandidate({
+    base, weeks, week, byes: state.plan.byes, slots: Autopilot.slotsOf(league), roster, rosterWeeks, wire, skip: refused,
+  });
+  state.waiting = found.waiting;
+  const pick = found.pick;
+  if (!pick) return { act: 'none' };
+
+  // ONE add, the best one. Everything about it is checked again in addFreeAgent.
+  const res = await addFreeAgent({
+    leagueId: cfg.leagueId, season: cfg.season, week, teamId: cfg.teamId,
+    items: [{ type: 'ADD', playerId: pick.playerId }],
+  });
+  const entry = { at: now, week, playerId: pick.playerId, name: pick.name, position: pick.position, value: pick.value, ok: res.ok === true };
+  if (!entry.ok) entry.reason = res.reason || 'unknown';
+  state.pickups = Autopilot.historyAdd(state.pickups, entry);
+  if (!entry.ok) {
+    // Not tried again this week: a refusal is an answer, and a timeout may have landed.
+    state.refused = { week, ids: [...refused, pick.playerId] };
+    return { act: 'failed', reason: entry.reason, playerId: pick.playerId };
+  }
+  return { act: 'added', playerId: pick.playerId, name: pick.name, value: pick.value };
+}
+
+/** The IR decision for one run: at most one move (ir-guard.js `plan`). */
+async function apIr(state, league, week, now) {
+  const cfg = state.cfg;
+  const refused = state.irRefused && state.irRefused.week === week && Array.isArray(state.irRefused.ids) ? state.irRefused.ids : [];
+  const found = IrGuard.plan({ league, teamId: cfg.teamId, skip: refused });
+  state.stuck = found.stuck;
+  const m = found.move;
+  if (!m) return { act: 'none' };
+  const res = await moveIr({
+    leagueId: cfg.leagueId, season: cfg.season, week, teamId: cfg.teamId,
+    items: [{ type: 'IR', playerId: m.playerId, toSlotId: m.toSlotId }],
+  });
+  const row = Autopilot.rosterOf(league, cfg.teamId, week).find((p) => p.playerId === m.playerId);
+  const entry = { at: now, week, playerId: m.playerId, name: m.name, position: row ? row.position : '', kind: m.kind, ok: res.ok === true };
+  if (!entry.ok) entry.reason = res.reason || 'unknown';
+  state.irMoves = Autopilot.historyAdd(state.irMoves, entry);
+  if (!entry.ok) {
+    state.irRefused = { week, ids: [...refused, m.playerId] };
+    return { act: 'failed', reason: entry.reason, playerId: m.playerId };
+  }
+  // The lineup rule's memory follows: this was autopilot's move, not his edit.
+  const mem = state.memory;
+  if (mem && mem.v === 1 && Number(mem.week) === week) {
+    for (const kept of [mem.lineup, mem.tried]) if (kept && typeof kept === 'object') kept[m.playerId] = m.toSlotId;
+  }
+  return { act: 'moved', playerId: m.playerId, kind: m.kind };
+}
+
+/** A reading that takes back "out for the season": the day starts over. */
+const DROP_UNPROVEN = new Set(['not-out', 'has-projection', 'may-return']);
+
+/**
+ * The drop decision for one run. One listed player is looked into (each at
+ * most once a day). The FIRST reading on which every fact holds only notes the
+ * time; a drop is sent on a later reading, a day or more after, on which every
+ * fact holds again. Never more than one drop a day; a player ESPN refused to
+ * drop is not tried again.
+ */
+async function apDrop(state, league, week, now) {
+  const cfg = state.cfg;
+  const listed = Autopilot.outListed(league, cfg.teamId, week);
+  const ids = listed.map((p) => p.playerId);
+  state.seen = Autopilot.seenKeep(state.seen, ids, now);
+  state.looked = Autopilot.seenKeep(state.looked, ids, now);
+  state.noDrop = state.noDrop.filter((id) => ids.includes(id));
+  state.looksOut = state.looksOut.filter((h) => h && ids.includes(h.playerId));
+  if (now - state.dropAt >= 0 && now - state.dropAt < DropGuard.WAIT_MS) return { act: 'skip', reason: 'recent' };
+  const p = Autopilot.dropLook({ listed, looked: state.looked, now, every: DropGuard.WAIT_MS, skip: state.noDrop });
+  if (!p) return { act: 'none' };
+  const id = p.playerId;
+  state.looked[id] = now;
+  const firstSeenAt = state.seen[id];
+  const unproven = (reason) => {
+    if (DROP_UNPROVEN.has(reason)) {
+      delete state.seen[id];
+      state.looksOut = state.looksOut.filter((h) => h.playerId !== id);
+    }
+    return { act: 'none', reason, playerId: id };
+  };
+
+  const keeper = DropGuard.keeperLeague(league);
+  if (firstSeenAt === undefined || keeper) {
+    // A reading with no write: the first one, or any in a keeper league.
+    const proof = await dropProof(cfg, league, id);
+    const team = league.teams.find((t) => t && t.id === cfg.teamId);
+    const e = team && team.roster.entries.find((x) => x && x.playerId === id);
+    if (!proof || !e || !e.playerPoolEntry) return unproven('read-failed');
+    const facts = DropGuard.facts({ player: e.playerPoolEntry.player, weeks: DropGuard.weeksLeft(league), ...proof });
+    if (!facts.ok) return unproven(facts.reason);
+    if (firstSeenAt === undefined) {
+      state.seen[id] = now;
+      return { act: 'seen', playerId: id };
+    }
+    // Never dropped in a keeper league: said instead, on the same two readings.
+    const out = now - firstSeenAt >= DropGuard.WAIT_MS;
+    if (out && !state.looksOut.some((h) => h.playerId === id)) state.looksOut.push({ playerId: id, name: p.name, position: p.position });
+    return { act: 'keeper', playerId: id, out };
+  }
+
+  const res = await dropPlayer({
+    leagueId: cfg.leagueId, season: cfg.season, week, teamId: cfg.teamId, items: [{ type: 'DROP', playerId: id }],
+  }, firstSeenAt);
+  // Refused before anything was sent (projected again, a return date, locked...): nothing happened.
+  if (!res.sent) return unproven(res.reason);
+  state.dropAt = now;
+  const entry = { at: now, week, playerId: id, name: p.name, position: p.position, ok: res.ok === true };
+  if (!entry.ok) entry.reason = res.reason || 'unknown';
+  state.drops = Autopilot.historyAdd(state.drops, entry);
+  if (entry.ok) {
+    delete state.seen[id];
+    delete state.looked[id];
+    return { act: 'dropped', playerId: id, name: p.name };
+  }
+  state.noDrop.push(id);
+  return { act: 'failed', reason: entry.reason, playerId: id };
+}
+
+/** The lineup decision for one run: the site's own rule, with this worker's reads and write. */
+function apLineup(state, league, week, now) {
+  const cfg = state.cfg;
+  const kick = (state.plan && state.plan.kick) || {};
+  return FFLineupCore.runAutoLineup({
+    cfg,
+    on: true,
+    now,
+    // The two-minute spacing was judged in apRun, with the pickup's.
+    force: true,
+    canWrite: () => lineupSwitchOn(),
+    readWeek: async () => ({
+      week,
+      players: Autopilot.rosterOf(league, cfg.teamId, week),
+      slots: Autopilot.slotsOf(league),
+      byes: (state.plan && state.plan.byes) || null,
+      isLocked: (p) => p.locked === true || Boolean(kick[p.proTeamId] && kick[p.proTeamId][week] <= now),
+    }),
+    setLineup: (req) => writeLineup({
+      type: 'SET_LINEUP',
+      leagueId: String(req.leagueId),
+      season: req.season,
+      week: req.week,
+      teamId: req.teamId,
+      full: true,
+      moves: req.moves.map((m) => ({ type: 'LINEUP', playerId: m.playerId, fromSlotId: m.fromSlotId, toSlotId: m.toSlotId })),
+    }),
+    store: { get: () => state.memory, set: (key, rec) => { state.memory = rec; } },
+  });
+}
+
+/**
+ * ONE RUN. `force`: the site's switch was just turned on. `alarm`: a kickoff
+ * alarm rang. Either skips the two-minute spacing between checks.
+ */
+async function apRun({ force = false, alarm = false } = {}) {
+  const state = await apLoad();
+  const on = apOn(state, await apSwitches());
+  if (!Object.values(on).some(Boolean)) {
+    await apAlarms(state, false);
+    return { act: 'off' };
+  }
+  const cfg = state.cfg;
+  const now = Date.now();
+  const urgent = force || alarm;
+  const recent = (at) => Number.isFinite(at) && now - at >= 0 && now - at < FFLineupCore.CHECK_EVERY_MS;
+  const lineupDue = on.lineups && (urgent || !recent(state.memory && state.memory.checkedAt));
+  // The roster decisions (IR moves, the drop, the pickup) share one spacing.
+  const rosterDue = (on.ir || on.drops || on.pickups) && (urgent || !recent(state.pickAt));
+  if (!lineupDue && !rosterDue) {
+    await apAlarms(state, true);
+    return { act: 'skip', reason: 'recent' };
+  }
+
+  const read = async () => {
+    const res = await espnFetch(
+      leagueUrl({ season: cfg.season, leagueId: cfg.leagueId, views: ['mTeam', 'mRoster', 'mSettings'], rosterForTeamId: cfg.teamId }),
+      null,
+      { fresh: true }
+    );
+    const d = res.ok ? res.data : null;
+    return d && Number.isInteger(d.scoringPeriodId) && d.seasonId === cfg.season && Array.isArray(d.teams) ? d : null;
+  };
+
+  const out = { act: 'ran' };
+  let league = await read();
+  if (!league) {
+    await apAlarms(state, true);
+    return { act: 'skip', reason: 'no-read' };
+  }
+  const week = league.scoringPeriodId;
+  await apPlan(state, league, week, now);
+
+  // IR moves -> the drop -> the pickup -> the lineup. One write at a time, and
+  // after each one the roster is read again: the next rule sees what ESPN has.
+  let wrote = false;
+  const again = async () => {
+    wrote = true;
+    league = await read();
+    if (league) await apPlan(state, league, week, now);
+  };
+  if (rosterDue) {
+    state.pickAt = now;
+    if (on.ir) {
+      try { out.ir = await apIr(state, league, week, now); } catch { out.ir = { act: 'skip', reason: 'error' }; }
+      if (out.ir.act === 'moved') await again();
+    }
+    if (on.drops && league) {
+      try { out.drop = await apDrop(state, league, week, now); } catch { out.drop = { act: 'skip', reason: 'error' }; }
+      if (out.drop.act === 'dropped') await again();
+    }
+    if (on.pickups && league) {
+      try { out.pickup = await apPickup(state, league, week, now, { force }); } catch { out.pickup = { act: 'skip', reason: 'error' }; }
+      if (out.pickup.act === 'added') await again();
+    }
+  }
+  if (on.lineups && league && (lineupDue || wrote)) {
+    try { out.lineup = await apLineup(state, league, week, now); } catch { out.lineup = { act: 'skip', reason: 'error' }; }
+  }
+
+  await apSave(state);
+  await apAlarms(state, true);
+  return out;
+}
+
+/** What the live site is shown: the switches, and what the last runs did. No SWID, no cookie. */
+async function apView(state) {
+  const next = Autopilot.alarmPlan({ kickoffs: (state.plan && state.plan.kickoffs) || [], now: Date.now() })[0];
+  return {
+    allow: await apSwitches(),
+    ask: state.ask,
+    memory: state.memory,
+    pickups: state.pickups,
+    waiting: state.waiting,
+    drops: state.drops,
+    looksOut: state.looksOut,
+    irMoves: state.irMoves,
+    stuck: state.stuck,
+    week: state.plan ? state.plan.week : null,
+    next: next ? next.when : null,
+  };
+}
+
+/** The live site says which league and team, and which decisions it asks for. */
+async function autopilotSet(msg, sender) {
+  if (!LineupGuard.senderIsLiveSite(sender)) return { ok: false, reason: 'origin' };
+  const parsed = Autopilot.parseSet(msg);
+  if (!parsed.ok) return parsed;
+  return apQueue(async () => {
+    let state = await apLoad();
+    // Another league, season or team: nothing kept for the old one carries over.
+    if (!Autopilot.sameCfg(state.cfg, parsed.cfg)) state = { ...Autopilot.cleanState(null), cfg: parsed.cfg };
+    state.ask = parsed.ask;
+    state.memory = Autopilot.newerMemory(state.memory, parsed.memory);
+    await apSave(state);
+    const on = apOn(state, await apSwitches());
+    await apAlarms(state, Object.values(on).some(Boolean));
+    return { ok: true, data: await apView(state) };
+  });
+}
+
+/** A page of the live site loaded (or its switch was just turned on): run now. */
+async function autopilotRun(msg, sender) {
+  if (!LineupGuard.senderIsLiveSite(sender)) return { ok: false, reason: 'origin' };
+  return apQueue(async () => {
+    const result = await apRun({ force: msg.force === true });
+    return { ok: true, data: { result, ...(await apView(await apLoad())) } };
+  });
+}
+
+async function autopilotState(sender) {
+  if (!LineupGuard.senderIsLiveSite(sender)) return { ok: false, reason: 'origin' };
+  return { ok: true, data: await apView(await apLoad()) };
+}
+
+/** The worker woke (install, browser start, an alarm, a message): put the alarms back from what is kept. */
+function apWake() {
+  return apQueue(async () => {
+    const state = await apLoad();
+    const on = apOn(state, await apSwitches());
+    await apAlarms(state, Object.values(on).some(Boolean));
+  }).catch(() => {});
+}
+
+// Registered synchronously at the top level, which MV3 requires. (The guards
+// are for a browser with no alarms API: everything else here still works.)
+if (chrome.alarms && chrome.alarms.onAlarm) {
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (!alarm || !Autopilot.isOurAlarm(alarm.name)) return;
+    apQueue(() => apRun({ alarm: Autopilot.isKickAlarm(alarm.name) })).catch(() => {});
+  });
+}
+if (chrome.runtime.onInstalled) chrome.runtime.onInstalled.addListener(() => { apWake(); });
+if (chrome.runtime.onStartup) chrome.runtime.onStartup.addListener(() => { apWake(); });
+// A popup switch turned on or off: the alarms follow at once.
+if (chrome.storage.onChanged) {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes && Object.values(AP_SWITCH).some((key) => key in changes)) apWake();
+  });
+}
+apWake();
 
 const HANDLERS = {
   PING: async () => ({ ok: true, data: { version: chrome.runtime.getManifest().version } }),
@@ -630,6 +1362,12 @@ const HANDLERS = {
   SET_LINEUP: async (msg, sender) => setLineup(msg, sender),
 
   CAN_SET_LINEUP: async (msg, sender) => canSetLineup(sender),
+
+  AUTOPILOT_SET: async (msg, sender) => autopilotSet(msg, sender),
+
+  AUTOPILOT_RUN: async (msg, sender) => autopilotRun(msg, sender),
+
+  AUTOPILOT_STATE: async (msg, sender) => autopilotState(sender),
 };
 
 /**
@@ -667,13 +1405,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   // Only our own popup, or a page we explicitly trust, may drive this.
   //
   // A write must NOT simply join this table: any page in an allowed scope could
-  // then drop players or send trades. The one write there is — SET_LINEUP,
-  // allowed by Tim on 2026-10-11, "Yes, lineup only" — passes this gate like
-  // any other request and is then held to its own, much narrower one inside
-  // setLineup: the live site alone (never localhost, never the popup), and only
-  // after he has turned the switch on in the popup, which is the confirmation
-  // this comment always asked for. Any further write needs the same: his yes,
-  // and a gate of its own. Staging a trade is not a write — see the block
+  // then drop players or send trades. The one write a page can ask for —
+  // SET_LINEUP, allowed by Tim on 2026-10-11, "Yes, lineup only" — passes this
+  // gate like any other request and is then held to its own, much narrower one
+  // inside setLineup: the live site alone (never localhost, never the popup),
+  // and only after he has turned the switch on in the popup, which is the
+  // confirmation this comment always asked for. The pickup (2026-11-30) is not
+  // in this table at all: no message carries a player to add. Any further
+  // write needs the same: his yes, and a gate of its own. Staging a trade is not a write — see the block
   // above it — and is the only thing here any espn.com page may touch at all.
   if (sender.id !== chrome.runtime.id) return false;
   if (!senderMayAsk(msg?.type, sender)) {

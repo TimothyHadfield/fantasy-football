@@ -21,6 +21,8 @@
 // "+x a week" is while − before. Both numbers are exact ESPN figures; that the
 // rise is BECAUSE of the injury is the reading, not a measurement.
 
+import '../extension/injury-core.js';
+
 /** At most this many out weeks are averaged: the near ones are the ones ESPN has firmed up. */
 export const AVG_WEEKS = 3;
 /** A rise smaller than this is projection noise between horizons, not a role. */
@@ -41,19 +43,8 @@ const round1 = (n) => Math.round(n * 10) / 10;
  * @param {number|string} proTeamId his NFL team
  * @returns {'season'|number|null}
  */
-export function returnWeek(details, kickoffs, proTeamId) {
-  if (!details) return null;
-  if (details.outForSeason === true) return 'season';
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(details.returnDate || ''));
-  if (!m) return null;
-  // The start of that day, local time: a Sunday return is that Sunday's game.
-  const at = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
-  const games = kickoffs && kickoffs[proTeamId];
-  if (!games || typeof games !== 'object') return null;
-  const weeks = Object.keys(games).map(Number).filter(Number.isFinite).sort((a, b) => a - b);
-  for (const w of weeks) if (num(games[w]) && games[w] >= at) return w;
-  return null;
-}
+// The code is extension/injury-core.js: the extension's worker asks the same question.
+export const returnWeek = globalThis.FFInjuryCore.returnWeek;
 
 /**
  * The weeks he is out, from `from` on: until his return week, every week left

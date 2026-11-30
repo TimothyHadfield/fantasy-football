@@ -52,91 +52,30 @@
 // man leaves empty is filled from the waiver line.
 
 import { optimalLineup } from './forecast.js';
+import '../extension/value-core.js';
+
+// THE ARITHMETIC OF ONE MAN'S VALUE IS IN extension/value-core.js (2026-11-30):
+// the extension's worker prices a free agent with it while no site tab is open
+// (docs/autopilot-plan.md), and a worker cannot import a module from js/. One
+// copy, a plain script both load; the names below are the ones every page uses.
+//
+//   rawAvg       the weeks he has left, his bye left out, a 0 counted as 0 —
+//                only the LINES are made from this
+//   fillOf       the base a 0 or a bye counts as: his position's waiver line
+//   restAvg      his average over the weeks left, a 0 and his bye filled
+//   isBase/lineOf/valueOf/playerValue   the lines and the one figure
+const CORE = globalThis.FFValueCore;
 
 export const VALUE_POSITIONS = ['QB', 'RB', 'WR', 'TE', 'K', 'DST'];
 /** How many free agents make the waiver line. */
 export const WAIVER_TOP = 3;
 /** What a point between the two lines counts for. */
-export const BENCH_WEIGHT = 0.5;
-export const BASE_VERSION = 1;
+export const BENCH_WEIGHT = CORE.BENCH_WEIGHT;
+export const BASE_VERSION = CORE.BASE_VERSION;
 
-const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const { num, isBye, reader, filledAvg } = CORE;
 
-const isBye = (byeWeek, w) => byeWeek !== null && byeWeek !== undefined && Number(byeWeek) === Number(w);
-const reader = (byWeek) => (w) => (byWeek instanceof Map ? byWeek.get(w) : byWeek ? byWeek[w] : null);
-
-/**
- * THE RAW AVERAGE: the weeks he has left, his bye left out, a 0 counted as 0
- * (the rule before 2026-10-22). Only the LINES are made from this
- * (js/season.js `withRestAvg` -> `buildBase`), so they never depend on
- * themselves, and it is what `restAvg` falls back to while no line is known.
- *
- * @param {Object<number, number|null>|Map<number, number|null>} byWeek week ->
- *   ESPN's projection for him that week (null or absent: ESPN said nothing,
- *   and the week is not counted)
- * @param {number[]} weeks the weeks still to be played
- * @param {number|null} [byeWeek] his team's bye, when known
- * @returns {number|null} null when no week counts
- */
-export function rawAvg(byWeek, weeks, byeWeek = null) {
-  const get = reader(byWeek);
-  let sum = 0;
-  let n = 0;
-  for (const w of weeks || []) {
-    if (isBye(byeWeek, w)) continue;
-    const v = num(get(w));
-    if (v === null) continue;
-    sum += v;
-    n += 1;
-  }
-  return n ? sum / n : null;
-}
-
-/**
- * THE BASE A 0 OR A BYE COUNTS AS (Tim, 2026-10-22): his position's waiver
- * line, in points a week — the average where his Value is 0. null with no
- * lines or no line at his position (then nothing is filled).
- */
-export function fillOf(base, position) {
-  const line = lineOf(base, position);
-  return line ? line.waiver : null;
-}
-
-/**
- * Tim's 2026-10-22 rule over a list of weeks: a week projected 0 (or less) and
- * his bye week count as `fill`; a week with no number is skipped; a positive
- * projection is his. `fill` must be a number.
- */
-function filledAvg(byWeek, weeks, byeWeek, fill) {
-  const get = reader(byWeek);
-  let sum = 0;
-  let n = 0;
-  let read = 0;
-  for (const w of weeks || []) {
-    const v = num(get(w));
-    if (v !== null) read += 1;
-    if (isBye(byeWeek, w)) { sum += fill; n += 1; continue; }
-    if (v === null) continue;
-    sum += v > 0 ? v : fill;
-    n += 1;
-  }
-  // A man nothing at all was read for has no average, not the base.
-  return n && read ? sum / n : null;
-}
-
-/**
- * A MAN'S AVERAGE over the weeks he has left — what his Value is made from.
- *
- * With `fill` (his position's waiver line, `fillOf`): a 0 and his bye count as
- * that (Tim, 2026-10-22, see the top). Without it (no lines yet): `rawAvg`,
- * the old rule.
- *
- * @param {number|null} [fill] the base a 0 / bye counts as
- * @returns {number|null} null when no week counts
- */
-export function restAvg(byWeek, weeks, byeWeek = null, fill = null) {
-  return num(fill) !== null ? filledAvg(byWeek, weeks, byeWeek, fill) : rawAvg(byWeek, weeks, byeWeek);
-}
+export const { rawAvg, fillOf, restAvg, isBase, lineOf, valueOf, playerValue } = CORE;
 
 /**
  * THE PREVIEW'S "Proj" (Tim, 2026-10-11: "make the proj stat in a players
@@ -223,53 +162,6 @@ export function buildBase({ rostered, freeAgents, slots, teams, week = null, now
     };
   }
   return { v: BASE_VERSION, setAt: now, week, lines };
-}
-
-/** Is this a baseline this code can read? */
-export function isBase(base) {
-  return Boolean(base && base.v === BASE_VERSION && base.lines && typeof base.lines === 'object' &&
-    Object.values(base.lines).every((l) => l && num(l.waiver) !== null && num(l.starter) !== null));
-}
-
-/** The line at a position, or null. */
-export function lineOf(base, position) {
-  return isBase(base) && base.lines[position] ? base.lines[position] : null;
-}
-
-/**
- * A man's value: see the top.
- *
- * @param {object|null} base what `buildBase` returned
- * @param {string} position
- * @param {number|null} avg his `restAvg` (with the base filled in)
- * @returns {number|null} to the tenth; null when it cannot be said (no
- *   baseline, no line at his position, no average)
- */
-export function valueOf(base, position, avg) {
-  const line = lineOf(base, position);
-  const a = num(avg);
-  if (!line || a === null) return null;
-  if (a <= line.waiver) return 0;
-  const bench = Math.min(a, line.starter) - line.waiver;
-  const over = Math.max(0, a - line.starter);
-  return Math.round((bench * BENCH_WEIGHT + over) * 10) / 10;
-}
-
-/**
- * A MAN'S VALUE — THE ONE FIGURE EVERY PAGE PRINTS FOR HIM. `valueOf` his
- * `restAvg` over the weeks left, a 0 and his bye counted as his position's
- * waiver line (2026-10-22). Not the mean
- * of his weekly Values (the half-weight band and the floor at 0 bend that), and
- * not over a page's own span. js/season.js (every rostered man, the card) and
- * the Players page (a free agent) both come here, so the card, the Players
- * table and the Trade lists cannot print two Values for one man (Tim,
- * 2026-10-19: "I'm seeing players in the player section display a different
- * value than the same players in the trade section").
- *
- * @returns {number|null} as `valueOf`
- */
-export function playerValue(base, position, byWeek, weeks, byeWeek = null) {
-  return valueOf(base, position, restAvg(byWeek, weeks, byeWeek, fillOf(base, position)));
 }
 
 /**

@@ -39,6 +39,43 @@ $('allow-row').addEventListener('click', () => {
   });
 });
 
+// "Let the site add free agents" (Tim, 2026-11-30: "If a massive player on the
+// waivers pops up and you have a free spot open, automatically pick him up").
+// OFF until he turns it on here, exactly like the lineup switch: background.js
+// adds nobody while the stored value is anything but exactly `true`.
+const ALLOW_PICKUP_KEY = 'allowPickup';
+
+function paintPickup(on) {
+  $('pickup').setAttribute('aria-checked', on ? 'true' : 'false');
+}
+
+chrome.storage.local.get([ALLOW_PICKUP_KEY], (stored) => {
+  paintPickup(stored[ALLOW_PICKUP_KEY] === true);
+});
+
+$('pickup-row').addEventListener('click', () => {
+  const on = $('pickup').getAttribute('aria-checked') !== 'true';
+  chrome.storage.local.set({ [ALLOW_PICKUP_KEY]: on }, () => {
+    if (!chrome.runtime.lastError) paintPickup(on);
+  });
+});
+
+// Two more, the same way (Tim, 2026-11-30: "If a player is out for the season,
+// no-doubt, automatically drop them. Think of other obvious decisions that
+// might be able to be automated."): drops and IR moves. Each OFF until he
+// turns it on here; background.js does neither while its stored value is
+// anything but exactly `true`.
+for (const [id, key] of [['drop', 'allowDrop'], ['ir', 'allowIr']]) {
+  const paint = (on) => $(id).setAttribute('aria-checked', on ? 'true' : 'false');
+  chrome.storage.local.get([key], (stored) => paint(stored[key] === true));
+  $(`${id}-row`).addEventListener('click', () => {
+    const on = $(id).getAttribute('aria-checked') !== 'true';
+    chrome.storage.local.set({ [key]: on }, () => {
+      if (!chrome.runtime.lastError) paint(on);
+    });
+  });
+}
+
 function show(text, cls) {
   const out = $('out');
   out.textContent = text;
