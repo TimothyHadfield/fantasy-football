@@ -11,8 +11,13 @@
 //             weeks and his Value — `{ base, weeks, players }`, the shape
 //             draft-stub-season.mjs takes in `globalThis.__ffValue` / FF_VALUE.
 //             The 19 men nobody holds are NOT in it: the page works theirs out.
-//   nowOf     any drafted man's Value today, by the same arithmetic (a man
-//             ESPN projects nothing: 0).
+//   nowOf     any drafted man's Value over the WHOLE SEASON (Tim, 2026-11-29:
+//             "measure it as total value (past scoring and future proj)"):
+//             js/value.js `seasonValue` off the fixture's weeks, a finished
+//             week counting what he scored. What the Draft page ranks on.
+//   seasonOf  the same for any man of the stub, the men nobody drafted too.
+//   cardOf    a drafted man's Value today (the weeks left; a man ESPN
+//             projects nothing: 0) — what his card and the other pages show.
 //   preOf     ESPN's preseason projection a game, from the repo's own
 //             data/baselines/2026-preseason.json under ESPN's default PPR —
 //             the scoring draft-stub-season.mjs's schedule carries.
@@ -42,9 +47,23 @@ export const WEEKS = FX.weeks.filter((w) => !FX.finished.includes(w));
 const avgOf = (p) => V.restAvg(Object.fromEntries(WEEKS.map((w) => [w, (p.weeks[w] || [null])[0]])), WEEKS, null, V.fillOf(BASE, p.position));
 
 /** A drafted man's Value today (0 when ESPN projects him nothing); null for a man not in the fixtures. */
-export function nowOf(id) {
+export function cardOf(id) {
   const p = FX.players[id];
   return p ? V.valueOf(BASE, p.position, avgOf(p)) ?? 0 : null;
+}
+
+/** His weeks as the Draft page reads them: a finished week is what he scored (nothing on record: 0). */
+const DONE = new Set(FX.finished);
+const byWeekOf = (p) => Object.fromEntries(FX.weeks.map((w) => {
+  const [proj, act] = p.weeks[w] || [null, null];
+  return [w, { proj, act: DONE.has(w) ? act ?? 0 : null, done: DONE.has(w) }];
+}));
+const seasonValueOf = (p) => V.seasonValue(BASE, p.position, byWeekOf(p), FX.weeks, null);
+
+/** A drafted man's Value over the whole season (0 when it cannot be worked out); null for a man not in the fixtures. */
+export function nowOf(id) {
+  const p = FX.players[id];
+  return p ? seasonValueOf(p) ?? 0 : null;
 }
 
 export const VALUES = {
@@ -64,6 +83,12 @@ export const VALUES_UNDRAFTED = {
       .map(([id, p]) => [id, { position: p.position, avg: avgOf(p), value: V.valueOf(BASE, p.position, avgOf(p)) }])),
   },
 };
+
+/** Any man of the stub's Value over the whole season — the men nobody drafted too; null for a stranger. */
+export function seasonOf(id) {
+  const p = FX.players[id] || UNDRAFTED[id];
+  return p ? seasonValueOf(p) : null;
+}
 
 await T.loadBaseline();
 /** ESPN's preseason projection a game under default PPR, or null for a man not in the file. */

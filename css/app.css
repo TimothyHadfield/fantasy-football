@@ -1941,6 +1941,12 @@ tfoot tr.league-row td { border-top: 2px solid var(--dim); }
   font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--dim); font-weight: 600;
 }
 .dr-team-head select { width: auto; min-width: 0; max-width: 60%; flex: 0 1 190px; padding-top: 6px; padding-bottom: 6px; }
+/* WHAT "PERFECT" MAXIMISES, and that figure for the real draft and the perfect
+ * one: under the board's own switch, only while Perfect draft is on. */
+.dr-goal { margin: 0 0 12px; }
+.dr-goal[hidden] { display: none; }
+.dr-goal .segmented { margin-bottom: 10px; }
+#perfectStats { flex-wrap: nowrap; gap: 26px; }
 
 .dr-main { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); gap: 16px; align-items: start; margin-bottom: 16px; }
 .dr-main > section.panel { margin-bottom: 0; min-width: 0; }
@@ -2412,6 +2418,28 @@ header.site .wrap:not(:has(.site-bell)) nav { margin-right: 42px; }
 /* 16px: iOS zooms the page into a smaller form control when it is focused. */
 @media (max-width: 760px) { .pa-find { max-width: none; } .pa-find input { font-size: 16px; } }
 /* ====================================================== end of Player analysis */
+
+/* ==========================================================================
+ * TEAM VALUE BY WEEK (Analysis, Tim 2026-11-29): one line per team in its
+ * palette slot on the Player analysis frame above (js/team-value-history.js).
+ * A picked team is heavy and the rest dimmed, as the Stats charts do; a trade
+ * is a dotted line, strong for the picked team and faint for the others. The
+ * team chips under it are the Stats scatter's (.ff-scatter-legend).
+ * ========================================================================== */
+.tv-svg .tv-line { fill: none; stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
+.tv-svg .tv-line.on { stroke-width: 3; }
+.tv-svg .tv-line.dim { opacity: .22; stroke-width: 1.25; }
+.tv-svg .tv-bg { opacity: .22; }
+.tv-svg .tv-pt .pa-dot { stroke: var(--panel); stroke-width: 1.5; }
+.tv-svg .tv-pt.now .pa-dot { stroke: var(--text); }
+.tv-trade { stroke: var(--dim); stroke-width: 1.25; fill: none; }
+.tv-trade.on { stroke: var(--text); stroke-width: 1.5; }
+.tv-trade.dim { opacity: .4; }
+.tv-svg .tv-tr.dim .tv-mark { opacity: .4; }
+.tv-svg .tv-mark { stroke: var(--panel); stroke-width: 1; }
+.tv-key { flex: 0 0 auto; }
+#teamValue .ff-scatter-legend { margin-top: 6px; }
+/* ====================================================== end of Team value by week */
 /* ============ AUTO-SET BEST LINEUP (notifications.html, 2026-10-31)
  * The switch sits in the panel above the list, with a few dim words beside it
  * when it cannot work here. Its line in "This week" lets the moves wrap so

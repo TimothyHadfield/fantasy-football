@@ -260,5 +260,49 @@ eq(v.valueOf(base, 'K', 8), null, 'K: no line, so no value');
   eq(v.buildBase({ rostered: [], freeAgents: fa, slots: [4], teams: 1 }).lines.WR.waiver, 6, 'lines: built from raw averages (6, 6, 6)');
 }
 
+// ------------------------------------------- the whole season (Tim, 2026-11-29)
+// "don't measure value in the draft as current value (future weeks), measure it
+// as total value (past scoring and future proj)". `seasonValue`: `valueOf` of
+// the average over EVERY week — a played week what they scored, a week to come
+// ESPN's projection, a 0 or a bye (either side) their position's waiver line.
+// A week is `{ proj, act, done }`, as js/draft-page.js `assemble` keeps it.
+{
+  const has = typeof v.seasonValue === 'function' && typeof v.seasonAvg === 'function';
+  ok(has, 'season value: js/value.js exports seasonValue and seasonAvg');
+  const sv = (...a) => (has ? v.seasonValue(...a) : undefined);
+  const sa = (...a) => (has ? v.seasonAvg(...a) : undefined);
+  const wr = { v: 1, setAt: 0, week: 1, lines: { WR: { waiver: 13, starter: 15, agents: 3, starters: 30 }, DST: { waiver: 5, starter: 5, agents: 3, starters: 10 } } };
+  const played = (act, proj = 11) => ({ proj, act, done: true });
+  const coming = (proj) => ({ proj, act: null, done: false });
+  const W = [1, 2, 3, 4];
+  // Two weeks played (20 and 16; the projections 10 and 30 no longer count), two to come (18, 14).
+  const man = { 1: played(20, 10), 2: played(16, 30), 3: coming(18), 4: coming(14) };
+  eq(sa(man, W, null, 13), 17, 'season value: the average is scored weeks + projected weeks: (20+16+18+14)/4 = 17');
+  eq(sv(wr, 'WR', man, W, null), 3, 'season value: WR 17 over lines 13/15 = 2 at half + 2 in full = 3.0');
+  eq(v.playerValue(wr, 'WR', { 3: 18, 4: 14 }, [3, 4], null), 2, 'season value: (today’s Value, the weeks left only, is another number: 16 -> 2.0)');
+  // Before week 1 the two are the same figure.
+  const none = { 1: coming(18), 2: coming(17), 3: coming(0), 4: coming(19) };
+  eq(sv(wr, 'WR', none, W, 2), v.playerValue(wr, 'WR', { 1: 18, 2: 17, 3: 0, 4: 19 }, W, 2),
+    'season value: with nothing played it is today’s Value exactly (a 0 and the bye at the waiver line)');
+  // A played week they scored nothing in (out, or their bye) counts as the waiver line.
+  eq(sa({ 1: played(0), 2: played(21) }, [1, 2], null, 13), 17, 'season value: a played 0 counts as the waiver line: (13 + 21) / 2');
+  eq(sa({ 1: played(4), 2: played(21) }, [1, 2], 1, 13), 17, 'season value: a played bye counts as the waiver line, whatever was read');
+  eq(sa({ 1: played(5), 2: played(21) }, [1, 2], null, 13), 13, 'season value: a low real score is theirs: (5 + 21) / 2');
+  eq(sa({ 1: played(-2), 2: played(12) }, [1, 2], null, 5), 5, 'season value: a score below 0 (a defence) is kept: (−2 + 12) / 2');
+  eq(sa({ 1: played(20), 2: coming(0), 3: coming(9) }, [1, 2, 3], 3, 13), (20 + 13 + 13) / 3, 'season value: a coming 0 and a coming bye count as the waiver line');
+  // No number, no week.
+  eq(sa({ 1: played(20), 2: { proj: null, act: null, done: false }, 4: coming(14) }, W, null, 13), 17, 'season value: a week with no number, or absent, is skipped');
+  eq(sa({}, W, null, 13), null, 'season value: nothing read, no average');
+  eq(sv(wr, 'WR', {}, W, null), null, 'season value: nothing read, no value');
+  eq(sv(wr, 'QB', man, W, null), null, 'season value: no line at the position, no value');
+  eq(sv(null, 'WR', man, W, null), null, 'season value: no lines at all, no value');
+  eq(sa(new Map(Object.entries(man).map(([w, e]) => [Number(w), e])), W, null, 13), 17, 'season value: a Map works the same');
+  eq(sa({ 1: played(20), 2: played(0), 3: coming(10) }, [1, 2, 3], null, null), 10, 'season value: lines unknown, numbers as they are: (20 + 0 + 10) / 3');
+  // The season over: every week is a score.
+  eq(sv(wr, 'WR', { 1: played(19), 2: played(15), 3: played(0), 4: played(21) }, W, null), v.valueOf(wr, 'WR', (19 + 15 + 13 + 21) / 4),
+    'season value: the season over, it is the Value of what they scored');
+  eq(sv(wr, 'DST', { 1: played(-2), 2: played(16) }, [1, 2], null), 2, 'season value: a defence, 7 a week over a line of 5 = 2.0');
+}
+
 console.log(fail ? `\n${pass} passed, ${fail} failed` : `\nAll ${pass} assertions passed`);
 process.exit(fail ? 1 : 0);

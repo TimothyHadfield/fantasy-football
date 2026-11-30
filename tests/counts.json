@@ -21,7 +21,7 @@
       "assertions": 26
     },
     "test-value.mjs": {
-      "assertions": 107
+      "assertions": 144
     },
     "test-heat.mjs": {
       "assertions": 186
@@ -364,7 +364,10 @@
       "assertions": 242
     },
     "draft-review-check.mjs": {
-      "assertions": 485
+      "assertions": 528
+    },
+    "test-perfect-draft.mjs": {
+      "assertions": 91
     },
     "test-draft-whatif.mjs": {
       "assertions": 58
@@ -448,6 +451,12 @@
     },
     "playoff-switch-check.mjs": {
       "assertions": 42
+    },
+    "test-team-value-history.mjs": {
+      "assertions": 66
+    },
+    "team-value-check.mjs": {
+      "assertions": 46
     }
   }
 }
