@@ -22,6 +22,9 @@ function makeRepo(weeks, { dup = false } = {}) {
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   cpSync(path.join(REPO, 'js'), path.join(dir, 'js'), { recursive: true });
+  // js/espn.js imports ../extension/lineup-core.js and injury-core.js (2026-11-30),
+  // so the copy needs the extension folder beside js/.
+  cpSync(path.join(REPO, 'extension'), path.join(dir, 'extension'), { recursive: true });
   cpSync(path.join(REPO, 'stats.html'), path.join(dir, 'stats.html'));
   const demo = path.join(dir, 'js', 'demo.js');
   const src = readFileSync(demo, 'utf8');
