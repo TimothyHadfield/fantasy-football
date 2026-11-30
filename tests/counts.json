@@ -335,6 +335,12 @@
     "test-must-win.mjs": {
       "assertions": 67
     },
+    "test-bracket.mjs": {
+      "assertions": 918
+    },
+    "playoffs-bracket-check.mjs": {
+      "assertions": 1173
+    },
     "test-backup.mjs": {
       "assertions": 80
     },
