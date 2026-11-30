@@ -1,0 +1,494 @@
+{
+ "_": "Public ESPN league 1241838, season 2026: every regular-season matchup score, read from ESPN on 2026-11-30 (mMatchupScore + mTeam). Ids and points only. espnSeed / espnRecord / espnPF are ESPN's own standings at that read (through the last finished week).",
+ "readAt": "2026-11-30",
+ "lastFinishedWeek": 11,
+ "teams": [
+  {
+   "id": 8,
+   "espnSeed": 1,
+   "espnRecord": [
+    8,
+    3,
+    0
+   ],
+   "espnPF": 1401.46
+  },
+  {
+   "id": 7,
+   "espnSeed": 2,
+   "espnRecord": [
+    7,
+    4,
+    0
+   ],
+   "espnPF": 1197.24
+  },
+  {
+   "id": 2,
+   "espnSeed": 3,
+   "espnRecord": [
+    7,
+    4,
+    0
+   ],
+   "espnPF": 1337.6200000000001
+  },
+  {
+   "id": 10,
+   "espnSeed": 4,
+   "espnRecord": [
+    7,
+    4,
+    0
+   ],
+   "espnPF": 1377.7800000000002
+  },
+  {
+   "id": 6,
+   "espnSeed": 5,
+   "espnRecord": [
+    6,
+    5,
+    0
+   ],
+   "espnPF": 1248.4000000000003
+  },
+  {
+   "id": 1,
+   "espnSeed": 6,
+   "espnRecord": [
+    5,
+    6,
+    0
+   ],
+   "espnPF": 1265.52
+  },
+  {
+   "id": 4,
+   "espnSeed": 7,
+   "espnRecord": [
+    4,
+    7,
+    0
+   ],
+   "espnPF": 1277.18
+  },
+  {
+   "id": 9,
+   "espnSeed": 8,
+   "espnRecord": [
+    4,
+    7,
+    0
+   ],
+   "espnPF": 1219.9
+  },
+  {
+   "id": 3,
+   "espnSeed": 9,
+   "espnRecord": [
+    4,
+    7,
+    0
+   ],
+   "espnPF": 1307.7399999999998
+  },
+  {
+   "id": 5,
+   "espnSeed": 10,
+   "espnRecord": [
+    3,
+    8,
+    0
+   ],
+   "espnPF": 1133.24
+  }
+ ],
+ "games": [
+  {
+   "week": 1,
+   "homeId": 2,
+   "awayId": 10,
+   "homeScore": 151.16,
+   "awayScore": 94.4
+  },
+  {
+   "week": 1,
+   "homeId": 1,
+   "awayId": 4,
+   "homeScore": 121.94,
+   "awayScore": 145.86
+  },
+  {
+   "week": 1,
+   "homeId": 9,
+   "awayId": 6,
+   "homeScore": 129.02,
+   "awayScore": 125.26
+  },
+  {
+   "week": 1,
+   "homeId": 5,
+   "awayId": 8,
+   "homeScore": 128.66,
+   "awayScore": 70.16
+  },
+  {
+   "week": 1,
+   "homeId": 7,
+   "awayId": 3,
+   "homeScore": 136.9,
+   "awayScore": 131.42
+  },
+  {
+   "week": 2,
+   "homeId": 4,
+   "awayId": 6,
+   "homeScore": 80.12,
+   "awayScore": 97.48
+  },
+  {
+   "week": 2,
+   "homeId": 8,
+   "awayId": 2,
+   "homeScore": 161.96,
+   "awayScore": 136.54
+  },
+  {
+   "week": 2,
+   "homeId": 3,
+   "awayId": 10,
+   "homeScore": 116.92,
+   "awayScore": 146.08
+  },
+  {
+   "week": 2,
+   "homeId": 5,
+   "awayId": 1,
+   "homeScore": 119.52,
+   "awayScore": 120.98
+  },
+  {
+   "week": 2,
+   "homeId": 7,
+   "awayId": 9,
+   "homeScore": 99.8,
+   "awayScore": 73.46
+  },
+  {
+   "week": 3,
+   "homeId": 8,
+   "awayId": 3,
+   "homeScore": 135.54,
+   "awayScore": 108.38
+  },
+  {
+   "week": 3,
+   "homeId": 4,
+   "awayId": 5,
+   "homeScore": 84.62,
+   "awayScore": 101.76
+  },
+  {
+   "week": 3,
+   "homeId": 6,
+   "awayId": 7,
+   "homeScore": 124.74,
+   "awayScore": 109.76
+  },
+  {
+   "week": 3,
+   "homeId": 2,
+   "awayId": 1,
+   "homeScore": 118.04,
+   "awayScore": 107.54
+  },
+  {
+   "week": 3,
+   "homeId": 10,
+   "awayId": 9,
+   "homeScore": 153.76,
+   "awayScore": 125.22
+  },
+  {
+   "week": 4,
+   "homeId": 5,
+   "awayId": 7,
+   "homeScore": 104.82,
+   "awayScore": 105.58
+  },
+  {
+   "week": 4,
+   "homeId": 1,
+   "awayId": 8,
+   "homeScore": 106.1,
+   "awayScore": 148.52
+  },
+  {
+   "week": 4,
+   "homeId": 9,
+   "awayId": 3,
+   "homeScore": 161.12,
+   "awayScore": 105.68
+  },
+  {
+   "week": 4,
+   "homeId": 2,
+   "awayId": 4,
+   "homeScore": 131.26,
+   "awayScore": 128.38
+  },
+  {
+   "week": 4,
+   "homeId": 10,
+   "awayId": 6,
+   "homeScore": 119.08,
+   "awayScore": 110.34
+  },
+  {
+   "week": 5,
+   "homeId": 1,
+   "awayId": 9,
+   "homeScore": 119.62,
+   "awayScore": 126.36
+  },
+  {
+   "week": 5,
+   "homeId": 5,
+   "awayId": 2,
+   "homeScore": 124.58,
+   "awayScore": 130
+  },
+  {
+   "week": 5,
+   "homeId": 7,
+   "awayId": 10,
+   "homeScore": 157.54,
+   "awayScore": 99.72
+  },
+  {
+   "week": 5,
+   "homeId": 8,
+   "awayId": 4,
+   "homeScore": 122.7,
+   "awayScore": 131.64
+  },
+  {
+   "week": 5,
+   "homeId": 3,
+   "awayId": 6,
+   "homeScore": 166.76,
+   "awayScore": 128.24
+  },
+  {
+   "week": 6,
+   "homeId": 10,
+   "awayId": 4,
+   "homeScore": 125.48,
+   "awayScore": 125.04
+  },
+  {
+   "week": 6,
+   "homeId": 6,
+   "awayId": 8,
+   "homeScore": 136.36,
+   "awayScore": 80.82
+  },
+  {
+   "week": 6,
+   "homeId": 3,
+   "awayId": 5,
+   "homeScore": 96.4,
+   "awayScore": 76.4
+  },
+  {
+   "week": 6,
+   "homeId": 7,
+   "awayId": 1,
+   "homeScore": 121.82,
+   "awayScore": 123.68
+  },
+  {
+   "week": 6,
+   "homeId": 9,
+   "awayId": 2,
+   "homeScore": 80.66,
+   "awayScore": 122.4
+  },
+  {
+   "week": 7,
+   "homeId": 8,
+   "awayId": 10,
+   "homeScore": 134.78,
+   "awayScore": 122.1
+  },
+  {
+   "week": 7,
+   "homeId": 5,
+   "awayId": 6,
+   "homeScore": 79.88,
+   "awayScore": 90.72
+  },
+  {
+   "week": 7,
+   "homeId": 1,
+   "awayId": 3,
+   "homeScore": 85.3,
+   "awayScore": 116.46
+  },
+  {
+   "week": 7,
+   "homeId": 2,
+   "awayId": 7,
+   "homeScore": 102.62,
+   "awayScore": 111.22
+  },
+  {
+   "week": 7,
+   "homeId": 4,
+   "awayId": 9,
+   "homeScore": 131.22,
+   "awayScore": 97.52
+  },
+  {
+   "week": 8,
+   "homeId": 10,
+   "awayId": 5,
+   "homeScore": 114.28,
+   "awayScore": 145.86
+  },
+  {
+   "week": 8,
+   "homeId": 6,
+   "awayId": 1,
+   "homeScore": 99.18,
+   "awayScore": 101.8
+  },
+  {
+   "week": 8,
+   "homeId": 3,
+   "awayId": 2,
+   "homeScore": 115.32,
+   "awayScore": 126.08
+  },
+  {
+   "week": 8,
+   "homeId": 7,
+   "awayId": 4,
+   "homeScore": 106.14,
+   "awayScore": 90.4
+  },
+  {
+   "week": 8,
+   "homeId": 9,
+   "awayId": 8,
+   "homeScore": 77.7,
+   "awayScore": 185.58
+  },
+  {
+   "week": 9,
+   "homeId": 1,
+   "awayId": 10,
+   "homeScore": 104.88,
+   "awayScore": 107.12
+  },
+  {
+   "week": 9,
+   "homeId": 2,
+   "awayId": 5,
+   "homeScore": 125.76,
+   "awayScore": 93.86
+  },
+  {
+   "week": 9,
+   "homeId": 6,
+   "awayId": 9,
+   "homeScore": 132.92,
+   "awayScore": 120.78
+  },
+  {
+   "week": 9,
+   "homeId": 4,
+   "awayId": 8,
+   "homeScore": 103.58,
+   "awayScore": 122.84
+  },
+  {
+   "week": 9,
+   "homeId": 3,
+   "awayId": 7,
+   "homeScore": 126.76,
+   "awayScore": 65.08
+  },
+  {
+   "week": 10,
+   "homeId": 2,
+   "awayId": 6,
+   "homeScore": 85.26,
+   "awayScore": 129.68
+  },
+  {
+   "week": 10,
+   "homeId": 4,
+   "awayId": 1,
+   "homeScore": 112.08,
+   "awayScore": 145.12
+  },
+  {
+   "week": 10,
+   "homeId": 10,
+   "awayId": 3,
+   "homeScore": 171.86,
+   "awayScore": 112.12
+  },
+  {
+   "week": 10,
+   "homeId": 8,
+   "awayId": 5,
+   "homeScore": 121.16,
+   "awayScore": 74.24
+  },
+  {
+   "week": 10,
+   "homeId": 9,
+   "awayId": 7,
+   "homeScore": 128.06,
+   "awayScore": 106.14
+  },
+  {
+   "week": 11,
+   "homeId": 4,
+   "awayId": 3,
+   "homeScore": 144.24,
+   "awayScore": 111.52
+  },
+  {
+   "week": 11,
+   "homeId": 2,
+   "awayId": 8,
+   "homeScore": 108.5,
+   "awayScore": 117.4
+  },
+  {
+   "week": 11,
+   "homeId": 7,
+   "awayId": 6,
+   "homeScore": 77.26,
+   "awayScore": 73.48
+  },
+  {
+   "week": 11,
+   "homeId": 1,
+   "awayId": 5,
+   "homeScore": 128.56,
+   "awayScore": 83.66
+  },
+  {
+   "week": 11,
+   "homeId": 9,
+   "awayId": 10,
+   "homeScore": 100,
+   "awayScore": 123.9
+  }
+ ]
+}

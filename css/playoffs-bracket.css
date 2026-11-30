@@ -24,14 +24,17 @@
    sits between the two that feed it. On a phone the rounds stack. */
 .br-rounds {
   display: grid;
-  grid-template-columns: repeat(calc(var(--br-rounds) + 1), minmax(0, 1fr));
-  gap: 0 18px;
-  --br-num: 58px;
+  /* The champion's column holds one figure, so it gives the rounds its spare
+     width (they carry three). */
+  grid-template-columns: repeat(var(--br-rounds), minmax(0, 1fr)) minmax(0, 0.6fr);
+  gap: 0 14px;
+  --br-num: 50px;
+  --br-proj: 56px;
 }
 .br-round { display: flex; flex-direction: column; min-width: 0; }
 .br-head, .br-team {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) var(--br-num) var(--br-num);
+  grid-template-columns: 20px minmax(0, 1fr) var(--br-proj) var(--br-num) var(--br-num);
   align-items: center;
   column-gap: 6px;
   padding: 0 10px;
@@ -80,6 +83,10 @@ button.br-team:hover:not(:disabled) { background: none; }
 .br-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .br-num { text-align: right; font-variant-numeric: tabular-nums; }
 .br-mark { font-weight: 700; }
+/* Projected points that week: the Teams table's cell, tint and all (the tint
+   is css/app.css's `.heat-*`, drawn behind the figure). */
+.br-proj { white-space: nowrap; padding: 2px 4px; border-radius: 4px; }
+.br-proj:empty { padding: 0; }
 
 /* Their own team, as a table's `tr.me`. */
 .br-team.me, button.br-team.me:hover:not(:disabled) { background-color: #14261a; }
@@ -131,9 +138,16 @@ button.br-team:hover:not(:disabled) { background: none; }
 #poRootTable td.d-down { color: var(--err); font-weight: 600; }
 #poRootTable td.d-zero { color: var(--dim); }
 
+@media (min-width: 761px) and (max-width: 1319px) {
+  /* A narrow laptop or a tablet: four columns of three figures would squeeze
+     the names out, so the rounds go two to a row. */
+  .br-rounds { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 14px; }
+}
 @media (max-width: 760px) {
   /* Rounds stacked: the bracket never asks the page to scroll sideways. */
-  .br-rounds { grid-template-columns: minmax(0, 1fr); gap: 16px 0; --br-num: 54px; }
+  .br-rounds { grid-template-columns: minmax(0, 1fr); gap: 16px 0; --br-num: 50px; --br-proj: 55px; }
+  /* Three figures a row at 393 px: a little off each gap keeps a long name whole. */
+  .br-head, .br-team { column-gap: 5px; }
   .br-games { gap: 6px; }
   #poGuidePanel .select-wide { width: 100%; }
   #poBracketPanel h2.h2-inline, #poGuidePanel h2.h2-inline { margin-bottom: 0; }
