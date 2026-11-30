@@ -115,6 +115,42 @@
 .modal-x { flex: 0 0 auto; min-height: 44px; }
 .modal-card .lede { margin-top: 0; }
 
+/* OVER TIME: ten lines on the house graph (`.pa-svg` in app.css). The reader's
+ * own line and a highlighted one are heavier; with either, the rest are dimmed.
+ * The graph keeps its height while it is empty, so nothing below it moves. */
+#trendToggle { margin: 0 0 12px; }
+#trendChart { min-height: 240px; }
+.st-svg .st-line { fill: none; stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
+.st-svg .st-line.mine, .st-svg .st-line.hi { stroke-width: 3; }
+.st-svg .st-line.dim, .st-svg .st-pt.dim .st-dot { opacity: 0.6; }
+.st-svg.st-picked .st-line.dim, .st-svg.st-picked .st-pt.dim .st-dot { opacity: 0.25; }
+.st-svg .st-dot { stroke: var(--panel); stroke-width: 1; }
+.st-svg .st-pt { cursor: pointer; outline: none; }
+.st-svg .st-pt:hover .st-dot, .st-svg .st-pt:focus-visible .st-dot { stroke: var(--text); stroke-width: 2; opacity: 1; }
+.st-svg .st-zero { stroke: var(--line-2); }
+.st-legend {
+  display: grid;
+  /* 160px: two names a row on a phone, four on a laptop, a full name in each. */
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 6px;
+  max-width: 720px;
+  margin-top: 10px;
+}
+.st-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 10px;
+  background: transparent;
+  font-size: 13px;
+  text-align: left;
+}
+.st-chip i { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; }
+.st-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-chip.mine span { font-weight: 700; }
+.st-chip.on { border-color: var(--text); background: var(--panel-3); }
+
 /* LUCK, title and loser all read better with the digits aligned. */
 #summaryTable td.num, #summaryTable th.num { text-align: right; font-variant-numeric: tabular-nums; }
 /* The Chance column's tag: which figure the cell is (BYE / PLAYOFF / LOSER). */
@@ -243,6 +279,28 @@ div.panel-note > p:last-child { margin-bottom: 0; }
     </details>
   </section>
 
+  <!-- OVER TIME (Tim, 2026-11-29: "add graphs that show … how user's place or
+       other things have changed over time throughout the week"). One line a
+       manager, week by week, one graph at a time. It opens on Place; the two
+       chances simulate their past weeks only when asked for. Drawn by
+       js/summary-trend.js from this page's own numbers. -->
+  <section class="panel" id="trendPanel">
+    <h2>Over time</h2>
+    <p class="lede">How each manager has moved, week by week.</p>
+    <div class="segmented" id="trendToggle">
+      <button type="button" data-metric="place" class="on">Place</button>
+      <button type="button" data-metric="title">Title %</button>
+      <button type="button" data-metric="playoffs">Playoff %</button>
+      <button type="button" data-metric="luck">Luck</button>
+    </div>
+    <div class="pa-chart" id="trendChart"></div>
+    <div class="st-legend" id="trendLegend"></div>
+    <p class="panel-note" id="trendStatus"></p>
+    <details class="explain">
+      <summary>How this works</summary>
+      <div class="panel-note" id="trendNote"></div>
+    </details>
+  </section>
 
 </div>
 

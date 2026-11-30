@@ -28,7 +28,9 @@
 // the same league.
 
 import { generateDemoLeague } from './demo.js';
-import { computeLeagueStats, WEEK_LUCK_LIMIT } from './stats.js';
+// LUCK itself (`computeLeagueStats`) is read through js/summary-trend.js's
+// `luckThrough`, so the table and the Luck graph share the one calculation.
+import { WEEK_LUCK_LIMIT } from './stats.js';
 import { fetchSeasonData, fetchSchedule, fetchWeeksRosters } from './season.js';
 // THE POSITIONAL FLOOR. This page MUST apply it exactly as the Schedule page
 // does: `tests/cross-sim-check.mjs` records what each hands the simulation and
@@ -64,6 +66,11 @@ import {
 } from './summary-table.js';
 import { scope } from './prefs.js';
 import { savedConfig, onConnection } from './connection.js';
+// THE "OVER TIME" GRAPHS (Tim, 2026-11-29): the maths and the drawing. This
+// page hands them its own numbers week by week and draws nothing itself.
+import {
+  finishedWeeks, placesAfter, luckThrough, seriesOf, pointSpec, trendSvg,
+} from './summary-trend.js';
 
 const $ = (id) => document.getElementById(id);
 const prefs = scope('summary');
@@ -260,6 +267,21 @@ const state = {
   sim: null,           // { key, result, ms }
   simPending: null,    // key of a run currently in flight
   simToken: 0,         // a run that lands after the data moved is thrown away
+  // The "Over time" box. `simCache` holds the PAST weeks' runs it asked for
+  // (key -> { key, result, ms }); the table reads it too, so "Before week N"
+  // prints the very run the graph drew for week N - 1.
+  simCache: new Map(),
+  trend: {
+    metric: 'place',   // which graph: place | title | playoffs | luck
+    hi: null,          // a team id picked out by name, as a string
+    running: false,    // the past weeks are being simulated, one a task
+    ran: 0, ms: 0,     // how many of them, and how long they took here
+    last: null,        // { league, view, rows, sim } the box was last drawn from
+    series: null,      // the lines on screen, for a point's preview
+    drawn: 'place',    // the graph those lines are
+    luck: null,        // { league, byWeek } LUCK through each past week
+    inputs: null,      // { league, ready, byWeek } a past week's simulation inputs
+  },
   // The three red/green scales the table was last drawn with, so the tucked
   // note can print their thresholds without recomputing them — and therefore
   // without any chance of the key describing a scale the table did not use.
@@ -318,6 +340,10 @@ function isRemaining(g) {
   return g.week > state.throughWeek || capture.gameState(g) !== 'final';
 }
 
+/** The same rule for any cut-off week — what the graphs' past weeks use. */
+const remainingAfter = (through) => (g) =>
+  g.week > through || capture.gameState(g) !== 'final';
+
 /**
  * The Schedule page's saved reading for `week` — the projections and the
  * spread as they stood BEFORE that week was played — or null.
@@ -349,10 +375,11 @@ function archiveOnce() {
   if (!cfg || !cfg.leagueId) return Promise.resolve();
   const key = `${cfg.leagueId}.${cfg.season}`;
   if (!state.archive || state.archive.key !== key) {
-    state.archive = {
-      key,
-      promise: snapshots.fetchRemote(String(cfg.leagueId), Number(cfg.season)).catch(() => null),
-    };
+    const entry = { key, ready: false, promise: null };
+    entry.promise = snapshots.fetchRemote(String(cfg.leagueId), Number(cfg.season))
+      .catch(() => null)
+      .then((got) => { entry.ready = true; return got; });
+    state.archive = entry;
   }
   return state.archive.promise;
 }
@@ -669,8 +696,6 @@ function buildView() {
   if (!L) return null;
 
   const through = state.throughWeek;
-  const banked = L.played.filter((g) => g.week <= through);
-  const weeksPlayed = new Set(banked.map((g) => g.week)).size;
 
   // LUCK comes from js/stats.js, computed over the banked half of the season and
   // nowhere else. `luckScore` is the sheet's own LUCK column, recovered verbatim
@@ -678,16 +703,12 @@ function buildView() {
   // the same function. Note the league-average term inside it is computed from
   // the games handed in, so restricting to weeks 1..N genuinely gives LUCK AS OF
   // week N rather than the whole season's answer with some rows removed.
-  const stats = computeLeagueStats({
-    season: L.season, name: L.name, isDemo: L.isDemo,
-    weeks: weeksPlayed, teams: L.teams, games: banked, injuries: [],
-  });
   // A manager with no banked game has no LUCK — stats.js averages his empty
   // season to 0, which is not a score. It happens in week 1 once one matchup
   // is final and his own is still being played.
-  const has = (t) => t.weekly.length > 0;
-  const luckById = new Map(stats.teams.map((t) => [t.id, has(t) ? t.luckScore : null]));
-  const luckMarginById = new Map(stats.teams.map((t) => [t.id, has(t) ? t.margins?.luckScore ?? null : null]));
+  // `luckThrough` (js/summary-trend.js) is that calculation, moved out whole so
+  // the Luck graph's earlier weeks are this column and not a second one.
+  const { banked, weeksPlayed, stats, luckById, luckMarginById } = luckThrough(L, through);
 
   return {
     through,
@@ -764,8 +785,43 @@ function recordsOf(data) {
  * played out.
  */
 function simInputs(view) {
+  return inputsAt(view.through);
+}
+
+/**
+ * The simulation's inputs for the season as it stood after week `through` —
+ * ONE function for the table ("Before week N") and for every point of the
+ * Title % and Playoff % graphs, so a point and the table can only agree.
+ *
+ * The week the picker is on is built from what the page holds (`state.proj`,
+ * the saved spread, the week in progress). Any OTHER week is a past one: the
+ * demo carries its own projections; a real league is built from the reading
+ * saved before the next week, and with no reading there is no honest figure —
+ * null, which the graph draws as a gap.
+ */
+function inputsAt(through) {
   const L = state.league;
   if (!L || !L.teams.length) return null;
+  const picked = through === state.throughWeek;
+  if (!picked) {
+    const memo = trendMemo('inputs');
+    if (!memo.byWeek.has(through)) memo.byWeek.set(through, buildInputs(through, false));
+    return memo.byWeek.get(through);
+  }
+  return buildInputs(through, true);
+}
+
+function buildInputs(through, picked) {
+  const L = state.league;
+  const rem = remainingAfter(through);
+  let proj = state.proj;
+  let saved = picked ? state.asOf && state.asOf.spread : null;
+  if (!picked && !L.isDemo) {
+    const reading = savedBefore(through + 1);
+    if (!reading) return null;
+    proj = reading.proj;
+    saved = reading.spread;
+  }
 
   // Only banked games feed the spread: a forecast may not learn from the games
   // it is being asked to forecast. Each banked score is set against its started
@@ -773,8 +829,7 @@ function simInputs(view) {
   // twelve of them calibrateSigma says it assumed rather than pretending.
   // Before a week already played, with a saved reading: the spread saved with
   // it, as the Schedule page's replay uses — not one measured since.
-  const spread = (state.asOf && state.asOf.spread)
-    || capture.leagueSpread(L.data, (g) => !isRemaining(g), L.started);
+  const spread = saved || capture.leagueSpread(L.data, (g) => !rem(g), L.started);
 
   // THE SCHEDULE PAGE'S OWN BUILDER. Title % here and there is one question
   // about one league, so it is asked with one banked table, one set of
@@ -783,15 +838,37 @@ function simInputs(view) {
   // cut-off; stepped back, it is a week like any other still to play.
   const built = capture.simulationInputs({
     data: L.data,
-    isRemaining,
-    proj: state.proj,
+    isRemaining: rem,
+    proj,
     sigma: spread.sigma,
-    live: L.isDemo || state.throughWeek < L.lastDecided ? null : state.liveWeek || null,
+    live: !picked || L.isDemo || through < L.lastDecided ? null : state.liveWeek || null,
   });
   if (!built) return null;
 
-  const key = JSON.stringify([SIM_RUNS, view.through, ...built.keyParts]);
+  const key = JSON.stringify([SIM_RUNS, through, ...built.keyParts]);
   return { ...built, spread, key };
+}
+
+/** One season simulation, timed: the table's run and each past week's. */
+function simulate(inputs) {
+  const t0 = Date.now();
+  const result = forecast.simulateSeason({
+    teamIds: inputs.teamIds,
+    banked: inputs.banked,
+    games: inputs.games,
+    sigma: inputs.spread.sigma,
+    runs: SIM_RUNS,
+    seed: SIM_SEED,
+    playoff: inputs.playoff,
+  });
+  return { key: inputs.key, result, ms: Date.now() - t0 };
+}
+
+/** rAF then a task: the work lands after the browser has painted. */
+function afterPaint(fn) {
+  const later = () => setTimeout(fn, 0);
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(later);
+  else later();
 }
 
 /**
@@ -810,28 +887,13 @@ function runSimulation(inputs) {
   const token = ++state.simToken;
   state.simPending = inputs.key;
 
-  const later = (fn) => setTimeout(fn, 0);
-  const kick = typeof requestAnimationFrame === 'function'
-    ? (fn) => requestAnimationFrame(() => later(fn))
-    : later;
-
-  kick(() => {
+  afterPaint(() => {
     if (token !== state.simToken || !state.league) return;
-    const t0 = Date.now();
-    const result = forecast.simulateSeason({
-      teamIds: inputs.teamIds,
-      banked: inputs.banked,
-      games: inputs.games,
-      sigma: inputs.spread.sigma,
-      runs: SIM_RUNS,
-      seed: SIM_SEED,
-      playoff: inputs.playoff,
-    });
-    const ms = Date.now() - t0;
+    const run = simulate(inputs);
     if (token !== state.simToken || !state.league) return;
     // Cached even when null, so a league the model cannot handle is reported
     // once rather than retried on every repaint.
-    state.sim = { key: inputs.key, result, ms };
+    state.sim = run;
     state.simPending = null;
     render();
   });
@@ -848,6 +910,12 @@ function render() {
 
   const view = buildView();
   const inputs = simInputs(view);
+
+  // A week the "Over time" box has already simulated is that very run: same
+  // inputs, same seed, same answer — so it is used, not run again.
+  if (inputs && (!state.sim || state.sim.key !== inputs.key) && state.simCache.has(inputs.key)) {
+    state.sim = state.simCache.get(inputs.key);
+  }
 
   // Kick a run only when the answer on screen is not already the right one —
   // and never while the projections it would need are still being read, because
@@ -870,6 +938,214 @@ function render() {
   renderTable(view, rows, sim, inputs);
   renderNote(view, sim, inputs);
   renderCard(view, rows, sim, inputs);
+  state.trend.last = { league: L, view, rows, sim };
+  paintTrend();
+}
+
+// ------------------------------------------------------------------ over time
+//
+// Tim, 2026-11-29: "add graphs that show … how user's place or other things
+// have changed over time throughout the week." Read as week by week: one line
+// a manager, one graph at a time (Place | Title % | Playoff % | Luck).
+//
+// EVERY POINT IS A NUMBER THIS PAGE ALREADY HAS A FUNCTION FOR. The last point
+// of each line is the table's own figure (`rows`, `view.luckById`); an earlier
+// week is that same function asked about that week — `inputsAt(w)` + the one
+// simulation for the two chances, `luckThrough` for LUCK, the finished weeks'
+// results for Place. A week with no figure is a gap.
+//
+// THE PAST WEEKS' SIMULATIONS COST NOTHING UNTIL ASKED FOR: the box opens on
+// Place, and Title % / Playoff % run them one a task, newest week first, with
+// the box saying how far along it is. They are kept (`state.simCache`), so the
+// other chance, and "Before week N", reuse them.
+
+const SIM_METRICS = new Set(['title', 'playoffs']);
+
+/** A per-league memo on `state.trend` — dropped when the league (or, for the
+ *  inputs, what the committed readings hold) changes. */
+function trendMemo(name) {
+  const L = state.league;
+  const ready = readingsReady();
+  const have = state.trend[name];
+  if (have && have.league === L && have.ready === ready) return have;
+  return (state.trend[name] = { league: L, ready, byWeek: new Map() });
+}
+
+/** LUCK through a past week: `luckThrough`, the table's own. */
+function luckAt(week) {
+  const memo = trendMemo('luck');
+  if (!memo.byWeek.has(week)) memo.byWeek.set(week, luckThrough(state.league, week).luckById);
+  return memo.byWeek.get(week);
+}
+
+/** Has this league's committed archive of readings been asked for and answered? */
+function readingsReady() {
+  const L = state.league;
+  if (!L || L.isDemo) return true;
+  const cfg = espn.getConfig();
+  if (!cfg || !cfg.leagueId) return true;   // nothing to ask for
+  return !!(state.archive && state.archive.ready
+    && state.archive.key === `${cfg.leagueId}.${cfg.season}`);
+}
+
+/** The past weeks whose simulation the graph on screen still needs. */
+function trendPending() {
+  const L = state.league;
+  if (!L || !SIM_METRICS.has(state.trend.metric) || state.projPending) return [];
+  return L.weeks.filter((w) => w < state.throughWeek).filter((w) => {
+    const inputs = inputsAt(w);
+    return inputs && !state.simCache.has(inputs.key);
+  });
+}
+
+/** The lines for the graph the switch is on, and what is still missing. */
+function trendModel(view, rows) {
+  const L = state.league;
+  const metric = state.trend.metric;
+  const weeks = view.enough ? L.weeks.filter((w) => w <= view.through) : [];
+  const pending = [];
+  const blank = [];
+  let valueAt;
+  if (metric === 'place') {
+    // A week still being played has no standings yet.
+    const done = new Set(finishedWeeks(L.data, view.through));
+    valueAt = (w) => (done.has(w) ? placesAfter(L.data, w) : (blank.push(w), null));
+  } else if (metric === 'luck') {
+    valueAt = (w) => (w === view.through ? view.luckById : luckAt(w));
+  } else {
+    const now = new Map(rows.map((r) => [r.id, r[metric]]));
+    valueAt = (w) => {
+      if (w === view.through) return now;
+      const inputs = inputsAt(w);
+      if (!inputs) { blank.push(w); return null; }
+      const run = state.simCache.get(inputs.key);
+      if (!run) { pending.push(w); return null; }
+      const at = new Map();
+      for (const raw of (run.result && run.result.teams) || []) {
+        const row = adaptSimTeam(raw);
+        if (row) at.set(row.teamId, row[metric]);
+      }
+      return at;
+    };
+  }
+  return { metric, weeks, pending, blank, series: seriesOf(L.teams, weeks, valueAt) };
+}
+
+/** Draw the box from what the page last rendered. Cheap; called freely. */
+function paintTrend() {
+  const L = state.league;
+  const T = state.trend;
+  const chart = $('trendChart');
+  if (!L || !chart || !T.last || T.last.league !== L) return;
+  const { view, rows, sim } = T.last;
+
+  $('trendToggle').querySelectorAll('button')
+    .forEach((b) => b.classList.toggle('on', b.dataset.metric === T.metric));
+
+  const model = trendModel(view, rows);
+  const cfg = L.isDemo ? null : savedConfig();
+  const mine = cfg && cfg.teamId != null ? cfg.teamId : null;
+  T.series = model.series;
+  T.drawn = model.metric;
+  chart.innerHTML = trendSvg(model.series, {
+    metric: model.metric,
+    width: Math.min(720, Math.max(240, chart.clientWidth || 340)),
+    mine,
+    hi: T.hi,
+  });
+
+  // The names: one a line, in the lines' own colours. Built once a league and
+  // then only re-marked, so a tap never moves or replaces what was tapped.
+  const legend = $('trendLegend');
+  const sig = L.teams.map((t) => `${t.id}:${t.name}`).join('|');
+  if (legend.getAttribute('data-sig') !== sig) {
+    legend.setAttribute('data-sig', sig);
+    legend.innerHTML = L.teams.map((t, i) =>
+      `<button type="button" class="st-chip" data-team="${esc(t.id)}">` +
+      `<i style="background:var(--series-${(i % 10) + 1})"></i><span>${esc(t.name)}</span></button>`).join('');
+  }
+  legend.querySelectorAll('[data-team]').forEach((chip) => {
+    const id = chip.getAttribute('data-team');
+    chip.classList.toggle('mine', mine !== null && String(mine) === id);
+    chip.classList.toggle('on', T.hi === id);
+    chip.setAttribute('aria-pressed', T.hi === id ? 'true' : 'false');
+  });
+
+  // ONE short line: what the box is doing, or what is missing, or the hint.
+  const sims = SIM_METRICS.has(model.metric);
+  let status = '';
+  if (!view.enough) {
+    status = '';
+  } else if (sims && !readingsReady()) {
+    status = 'Reading saved projections…';
+  } else if (sims && model.pending.length) {
+    const total = model.weeks.length - model.blank.length;
+    status = `Simulating… ${total - model.pending.length} of ${total} weeks.`;
+  } else if (sims && !sim) {
+    status = 'Simulating…';
+  } else if (sims && model.blank.length) {
+    status = `No saved projections for ${model.blank.length} of ${model.weeks.length} weeks.`;
+  } else if (model.metric === 'place' && model.blank.length) {
+    status = `Week ${model.blank[0]} is still being played.`;
+  } else {
+    status = 'Tap a name to highlight its line.';
+  }
+  $('trendStatus').textContent = status;
+
+  const notes = [
+    '<strong>Place</strong> is the standings after each finished week: wins (a tie is half a ' +
+    'win), then points scored. ESPN may split ties another way.',
+    '<strong>Title %</strong> and <strong>Playoff %</strong> are the chart’s own simulation as ' +
+    'the season stood after each week — the figures “Before week” shows for it.' +
+    (L.isDemo ? '' : ' A past week is drawn only where projections were saved before the next ' +
+      'one, by the Schedule page’s time machine; the rest is left blank, not guessed.'),
+    '<strong>Luck</strong> is the chart’s LUCK counted through each week.',
+  ];
+  if (T.ran) {
+    notes.push(`${plural(T.ran, 'past week')} simulated in ${(T.ms / 1000).toFixed(1)}s on this device.`);
+  }
+  $('trendNote').innerHTML = notes.map((t) => `<p>${t}</p>`).join('');
+
+  // Not while the picked week's projections are being read: `trendPending`
+  // waits for them, and their landing draws this box again.
+  if (view.enough && sims && !T.running && !state.projPending
+      && (model.pending.length || !readingsReady())) runTrend();
+}
+
+/**
+ * Simulate the past weeks the graph needs, ONE A TASK, so the page paints and
+ * answers between them. It keeps no list: each step asks what is still missing
+ * for whatever is on screen now, so a week pick, a league change or a switch
+ * to another graph mid-way needs no cancelling.
+ */
+function runTrend() {
+  const T = state.trend;
+  if (T.running) return;
+  T.running = true;
+  const step = async () => {
+    try {
+      const L = state.league;
+      // A real league's past weeks come from saved readings: this browser's,
+      // plus the committed archive, asked for once.
+      if (L && !L.isDemo && SIM_METRICS.has(T.metric)) await archiveOnce();
+      const todo = trendPending();
+      if (!todo.length) {
+        T.running = false;
+        paintTrend();
+        return;
+      }
+      // Newest first: the line grows back from now.
+      const run = simulate(inputsAt(todo[todo.length - 1]));
+      state.simCache.set(run.key, run);
+      T.ran += 1;
+      T.ms += run.ms;
+      paintTrend();
+      afterPaint(step);
+    } catch {
+      T.running = false;
+    }
+  };
+  afterPaint(step);
 }
 
 /**
@@ -1954,6 +2230,11 @@ async function selectSource(src) {
       state.sim = null;
       state.simPending = null;
       state.simToken++;
+      // The same goes for the graphs' past weeks, and for a highlighted team.
+      state.simCache.clear();
+      state.trend.hi = null;
+      state.trend.ran = 0;
+      state.trend.ms = 0;
       render();
     }
   } finally {
@@ -2018,6 +2299,52 @@ enableSort($('summaryTable'));
 // One delegated set of listeners for the chart's cards; the rows are redrawn
 // freely underneath it.
 wirePops($('summaryTable'));
+
+// THE "OVER TIME" BOX: its switch, its names, and a preview on every point.
+$('trendToggle').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-metric]');
+  if (!btn || btn.dataset.metric === state.trend.metric) return;
+  state.trend.metric = btn.dataset.metric;
+  paintTrend();
+});
+$('trendLegend').addEventListener('click', (e) => {
+  const chip = e.target.closest('[data-team]');
+  if (!chip) return;
+  const id = chip.getAttribute('data-team');
+  state.trend.hi = state.trend.hi === id ? null : id;
+  paintTrend();
+});
+// Built when asked for, from the lines on screen: who, which week, the figure,
+// and how it moved since the last week that has one (`pointSpec`).
+wirePops($('trendChart'), {
+  selector: 'g.st-pt',
+  card: (el) => {
+    const T = state.trend;
+    const line = (T.series || []).find((s) => String(s.id) === el.getAttribute('data-team'));
+    if (!line) return null;
+    const at = (week) => (line.pts.find((p) => p.week === week) || { v: null }).v;
+    const week = Number(el.getAttribute('data-week'));
+    const prevWeek = el.hasAttribute('data-prev') ? Number(el.getAttribute('data-prev')) : null;
+    return pointSpec({
+      metric: T.drawn,
+      name: line.name,
+      week,
+      v: at(week),
+      prev: prevWeek === null ? null : at(prevWeek),
+      prevWeek,
+      of: T.series.length,
+    });
+  },
+});
+// The graph is drawn to the box's width; a turned phone or a resized window
+// draws it again (the Players page's rule: 150 ms after the last change).
+let trendResize = null;
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('resize', () => {
+    clearTimeout(trendResize);
+    trendResize = setTimeout(paintTrend, 150);
+  });
+}
 
 // ------------------------------------------------------------------- boot
 

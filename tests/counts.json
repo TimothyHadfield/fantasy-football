@@ -176,6 +176,12 @@
     "summary-asof-check.mjs": {
       "assertions": 58
     },
+    "test-summary-trend.mjs": {
+      "assertions": 51
+    },
+    "summary-trend-check.mjs": {
+      "assertions": 43
+    },
     "touch-check.mjs": {
       "assertions": 353,
       "scenarios": 4
