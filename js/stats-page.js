@@ -40,6 +40,9 @@ import {
 // ROSTER STRENGTH AND FUTURE PROJ DIFF (Tim, 2026-10-08): a squad's best-lineup
 // week, the very arithmetic the Analysis page's Weekly totals are made of.
 import { lineupWeekTotals, futureAverages, futureDiffs } from './lineup-avg.js';
+// THE PLAYOFFS SWITCH on Roster strength (Tim, 2026-11-29): the one rule for
+// which weeks an average counts, and the site's one saved choice.
+import { countedWeeks, playoffsOn, wireSwitches } from './count-weeks.js';
 // THE STANDINGS TABLE'S ROWS, and the cell helpers they are made of, live in
 // their own module since 2026-10-05 so a second page (the Decisions review)
 // draws the identical table. `heatCell` and the formatters are imported back
@@ -101,6 +104,13 @@ const state = {
   // What the Preseason vs now panel needs off that same schedule read: the
   // league's scoring rules and the current week. Nothing extra is asked.
   sched: null,          // { key, scoringItems, week }
+
+  // The playoff weeks' rosters, for Roster strength with its Playoffs switch
+  // on. Read only once the switch is on (one request per playoff week, as the
+  // regular weeks cost); never read while it is off. See `ensurePoTeams`.
+  po: null,             // { key, map: Map<week, teams[]> } or { key, error }
+  poPending: null,      // key of a read in flight
+  poToken: 0,
 };
 
 // "Which team am I" is the same answer every visit, so it is remembered; the
@@ -1253,6 +1263,12 @@ function buildOppProj(key, schedule, weekTeams, floors = null, floorWeek = null)
       fixtures: restFixtures,
     },
     future: buildFuture(schedule, weekTeams, restWeeks, floors),
+    // For Roster strength with the playoff weeks in (`strengthWithPlayoffs`):
+    // the weeks it counts today, the league's playoff weeks not yet decided
+    // (`capture.playoffWeeksLeft`, the site's one definition), and the inputs.
+    restWeeks,
+    poWeeks: playoffWeeksOf(schedule, key),
+    futureFrom: { weekTeams, floors },
     scheduleWeeks: schedule.weeks,
     projectedWeeks: built.weeks,
     countsKnown: built.countsKnown,
@@ -1261,6 +1277,15 @@ function buildOppProj(key, schedule, weekTeams, floors = null, floorWeek = null)
     // none was applied.
     floorSaid: describeFloors(floors, { week: floorWeek }),
   };
+}
+
+/** The league's playoff weeks still to be decided, read off its own schedule. */
+function playoffWeeksOf(schedule, key) {
+  try {
+    return capture.playoffWeeksLeft(capture.normalizeSchedule(schedule, { isDemo: key === 'demo' }));
+  } catch {
+    return [];
+  }
 }
 
 /** Everything that shows a schedule-luck number, repainted where it stands. */
@@ -2046,6 +2071,89 @@ function buildFuture(schedule, weekTeams, restWeeks, floors) {
   };
 }
 
+// ---------------------------------------------- the Playoffs switch
+//
+// Tim, 2026-11-29: "make the roster strenght have a switch for it to include
+// playoffs or not". OFF is the box as it was: the regular-season weeks not yet
+// started. ON adds the league's playoff weeks still to come — the same best
+// lineup, the same floor, the same `lineupWeekTotals` — so a regular week's
+// total is the same number either way and the switch only adds weeks.
+//
+// WHICH WEEKS COUNT is `countedWeeks` (js/count-weeks.js), the one rule: it is
+// handed the weeks left of both kinds and keeps the playoff ones only when on.
+// A PLAYOFF WEEK IS LEFT while the bracket has not decided it and nobody in it
+// has finished a game (`done`): once a man has played, his number is a score.
+//
+// Schedule luck and Future proj diff beside it have no switch: both need an
+// opponent, and a playoff week has none until the bracket is seeded.
+
+/** The playoff weeks' rosters for this league, read once the switch is on. */
+function ensurePoTeams() {
+  const d = state.oppProj;
+  if (!playoffsOn() || !d || d.error || !d.poWeeks || !d.poWeeks.length) return;
+  const key = d.key;
+  if ((state.po && state.po.key === key) || state.poPending === key) return;
+  if (key === 'demo') {
+    state.po = { key, map: new Map(d.poWeeks.map((w) => [w, generateDemoWeekRosters(w).teams])) };
+    return;
+  }
+  const token = ++state.poToken;
+  state.poPending = key;
+  fetchWeeksRosters(d.poWeeks)
+    .then((map) => { if (token === state.poToken) state.po = { key, map }; })
+    .catch(() => { if (token === state.poToken) state.po = { key, error: true }; })
+    .finally(() => {
+      if (token !== state.poToken) return;
+      state.poPending = null;
+      if (scheduleKey() === key) renderFuturePanels();
+    });
+}
+
+/** Is Roster strength waiting on the playoff weeks' rosters? */
+const poWaiting = () => playoffsOn() && Boolean(state.oppProj) && !state.oppProj.error &&
+  Boolean(state.oppProj.poWeeks && state.oppProj.poWeeks.length) && state.poPending === state.oppProj.key;
+
+/** The weeks Roster strength counts: the regular weeks left, and the playoff weeks left when the rule says so. */
+function strengthWeeks(d, poLeft, on = playoffsOn()) {
+  return countedWeeks([...d.restWeeks, ...poLeft], d.poWeeks, on);
+}
+
+/** Roster strength over the regular weeks left AND the playoff weeks; null until those are read. */
+function strengthWithPlayoffs(d) {
+  const po = state.po && state.po.key === d.key && state.po.map ? state.po.map : null;
+  if (!po || !d.futureFrom) return null;
+  if (d.strengthPo && d.strengthPo.from === po) return d.strengthPo.byTeam;
+  const anyDone = (teams) => (teams || []).some((t) => (t.players || []).some((p) => p.done === true));
+  const left = d.poWeeks.filter((w) => po.has(w) && !anyDone(po.get(w)));
+  const weeks = strengthWeeks(d, left);
+  const all = new Map([...d.futureFrom.weekTeams, ...left.map((w) => [w, po.get(w)])]);
+  const totals = lineupWeekTotals(all, weeks, d.futureFrom.floors);
+  const byTeam = futureAverages(totals, weeks.filter((w) => totals.has(w)), state.stats.teams.map((t) => t.id));
+  d.strengthPo = { from: po, byTeam };
+  return byTeam;
+}
+
+/**
+ * A box's numbers by team — what its rows AND its previews are both made of,
+ * so a preview always adds up to its cell. Roster strength asks the one rule
+ * whether the playoff weeks count; Future proj diff never counts them.
+ */
+function futureOf(kind) {
+  const d = state.oppProj;
+  if (!d || d.error || !d.future) return null;
+  if (kind === 'strength' && playoffsOn() && d.poWeeks && d.poWeeks.length) {
+    return strengthWithPlayoffs(d) || d.future.strength;
+  }
+  return d.future[kind];
+}
+
+/** Show the switch only for a league with a playoff week still to come. */
+function syncPlayoffSwitch() {
+  const d = state.oppProj;
+  const has = Boolean(d && !d.error && d.poWeeks && d.poWeeks.length) && !state.oppPending;
+  setHidden($('strengthPlayoffsWrap'), !has);
+}
+
 /** The two boxes: where each draws, what its rows are and what its number says. */
 const FUTURE_BOXES = [
   {
@@ -2066,8 +2174,7 @@ const FUTURE_BOXES = [
 
 /** A box's rows, best first: sorted on the unrounded mean, printed to the tenth. */
 function futureRows(kind) {
-  const d = state.oppProj;
-  const byTeam = d && !d.error && d.future ? d.future[kind] : null;
+  const byTeam = futureOf(kind);
   if (!byTeam || !state.stats) return [];
   return state.stats.teams
     .map((t) => {
@@ -2081,6 +2188,8 @@ function futureRows(kind) {
 }
 
 function renderFuturePanels() {
+  ensurePoTeams();
+  syncPlayoffSwitch();
   for (const box of FUTURE_BOXES) {
     const chart = $(box.chart);
     const note = $(box.note);
@@ -2099,6 +2208,7 @@ function renderFuturePanels() {
     const d = state.oppProj;
     if (state.oppPending || !d) { plain('<p class="empty">Loading the schedule&hellip;</p>'); continue; }
     if (d.error) { plain('<p class="empty">No projections to rank.</p>'); continue; }
+    if (box.kind === 'strength' && poWaiting()) { plain('<p class="empty">Loading the playoff weeks&hellip;</p>'); continue; }
     const rows = futureRows(box.kind);
     if (!rows.length) { plain('<p class="empty">No weeks left to play.</p>'); continue; }
 
@@ -2140,9 +2250,9 @@ function futureBars(box, rows, scale) {
 
 /** The preview behind a number: its weeks, then their average — the number. */
 function futurePopSpec(kind, teamId) {
-  const d = state.oppProj;
   const team = state.stats && state.stats.teams.find((t) => String(t.id) === String(teamId));
-  const got = team && d && d.future && d.future[kind] ? d.future[kind].get(team.id) : null;
+  const byTeam = futureOf(kind);
+  const got = team && byTeam ? byTeam.get(team.id) : null;
   if (!got) return null;
   const card = (weeks, tableHtml) => ({
     title: team.name, sub: restSpan(weeks), tableHtml, href: teamHref(team.id), hrefLabel: 'Open roster',
@@ -3256,6 +3366,9 @@ $('highlightTeam').addEventListener('change', (e) => {
   renderFit();
   renderWeeklyTable();
 });
+
+// Roster strength's Playoffs switch (js/count-weeks.js): only that box moves.
+wireSwitches(['strengthPlayoffs'], () => { hidePop(); renderFuturePanels(); });
 
 // A league connected on another page (or in the bar above) should show up here
 // without a second click on a toggle that says the same thing.

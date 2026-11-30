@@ -429,7 +429,10 @@
       "assertions": 36
     },
     "value-change-check.mjs": {
-      "assertions": 18
+      "assertions": 36
+    },
+    "playoff-switch-check.mjs": {
+      "assertions": 42
     }
   }
 }
