@@ -3196,7 +3196,10 @@ async function check(scenario, boot) {
     JSON.stringify(panelOrder) === JSON.stringify(
       // Weekly totals added under All teams 2026-10-02 (Tim's new chart);
       // Proj changes "right below the season by week chart" 2026-10-05.
-      ['Data source', 'All teams', 'Weekly totals', 'Season by week', 'Proj changes', 'Who to start, week by week', 'Roster detail']),
+      // Team value by week 2026-11-30 (Tim: "make a graph in the analysis that
+      // shows team value over time"); put with the other all-league boxes,
+      // placement not yet confirmed by him.
+      ['Data source', 'All teams', 'Weekly totals', 'Team value by week', 'Season by week', 'Proj changes', 'Who to start, week by week', 'Roster detail']),
     JSON.stringify(panelOrder));
   c.ok('and there is exactly ONE all-teams panel, not the two it used to be',
     panelOrder.filter((h) => h.startsWith('All teams')).length === 1,

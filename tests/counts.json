@@ -430,6 +430,12 @@
     },
     "value-change-check.mjs": {
       "assertions": 18
+    },
+    "test-team-value-history.mjs": {
+      "assertions": 66
+    },
+    "team-value-check.mjs": {
+      "assertions": 46
     }
   }
 }
