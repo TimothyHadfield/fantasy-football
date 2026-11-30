@@ -1049,7 +1049,13 @@ function checkAvg(page, name, figure, said, rounds) {
     ok(z.done && z.picks === 16, 'room: sixteen picks finish the draft', [z.done, z.picks]);
     eq(z.grade && z.grade.head, `Grade ${z.badge}`, 'room: the grade opens what it is made of');
     ok(adds(z.grade) && z.grade.rows[0][0] === 'Your lineup' && z.grade.rows[1][0] === 'League average', 'room: your lineup less the league’s average', z.grade);
-    ok(z.grade && z.sub.includes(`lineup: ${Math.round(n(z.grade.rows[0][1]))} points`), 'room: the lineup the page states', [z.sub, z.grade && z.grade.rows[0]]);
+    // The line states the total to the whole point and the card to a tenth: two
+    // roundings of ONE number, so they sit within 0.55 of each other. (Until
+    // 2026-11-30 this rounded the card's tenth again: a total of 2023.46 reads
+    // "2023" on the line and "2023.5" on the card, and Math.round(2023.5) is
+    // 2024 — a failure about one practice draft in twenty.)
+    const stated = z.sub && /lineup: (\d+) points/.exec(z.sub);
+    ok(z.grade && stated && Math.abs(Number(stated[1]) - n(z.grade.rows[0][1])) <= 0.55, 'room: the lineup the page states', [z.sub, z.grade && z.grade.rows[0]]);
     ok(z.grade && /^\d+(st|nd|rd|th) of 10 · best [\d.]+$/.test(z.grade.foot), 'room: and the finish', z.grade && z.grade.foot);
     ok(adds(z.edge.card) && n(z.edge.card.total[1]) === n(z.edge.cell) && z.edge.card.rows[0][1] === z.edge.proj && z.edge.card.head.startsWith(z.edge.name),
       'room: Edge is his projection less the league average at the slot', z.edge);
