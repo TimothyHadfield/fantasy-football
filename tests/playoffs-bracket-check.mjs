@@ -150,14 +150,29 @@ const screen = () => all('#poBracket .br-round').map((col) => ({
     cells: [...row.children].map((c) => text(c)),
   }))),
 }));
+// PROJ (Tim, 2026-11-30: "show what each team is proj each week so you know
+// what you're up against"): the Teams table's own cell for that team in that
+// round's week — the same text, end-of-scale mark and colour step.
+const heatCls = (el) => (el?.getAttribute('class') || '').split(/\s+/).filter((c) => /^heat/.test(c)).sort().join(' ');
+const teamsRow = (id) => all('#poTeams tbody tr').find((tr) => Number(tr.getAttribute('data-team')) === id);
+const fromTeams = (week, id) => {
+  const td = teamsRow(id)?.cells[3 + weeks.indexOf(week)];
+  return { text: text(td), cls: heatCls(td) };
+};
+// The same from the page's one function for the figure (`weekFigures`).
+const fromFigures = (fig) => (week, id) => {
+  const f = fig(week, id);
+  return f ? { text: f.text + (f.heat && f.heat.mark ? ` ${f.heat.mark}` : ''), cls: heatCls({ getAttribute: () => (f.heat ? f.heat.cls : '') }) }
+    : { text: '—', cls: '' };
+};
 // The same shape from a bracket.js view.
-const wanted = (view) => {
+const wanted = (view, projOf = fromTeams) => {
   const cols = view.rounds.map((r, round) => ({
-    head: `${round === rounds - 1 ? 'Final' : round === rounds - 2 ? 'Semi-finals' : `Round ${round + 1}`} · Wk ${r.week} Gets here Wins`,
+    head: `${round === rounds - 1 ? 'Final' : round === rounds - 2 ? 'Semi-finals' : `Round ${round + 1}`} · Wk ${r.week} Proj Gets here Wins`,
     games: r.matches.map((m) => [m.a, m.b].filter(Boolean).map((s) => ({
       id: s.teamId,
       button: !m.bye && !m.locked,
-      cells: [String(s.seed), nameOf.get(s.teamId), pct(s.reach),
+      cells: [String(s.seed), nameOf.get(s.teamId), m.bye ? '' : projOf(r.week, s.teamId).text, pct(s.reach),
         m.bye ? 'bye' : s.state === 'in' ? '✓' : s.state === 'out' ? '✕' : pct(s.win)],
     }))),
   }));
@@ -179,6 +194,22 @@ const snapshot = () => ['poBracket', 'poSeedTable', 'poRootTable', 'poGuideKey',
   .map((id) => $(id).innerHTML.replace(/ data-pop="[^"]*"/g, '')).join('\n@@\n');
 const tap = (el) => el.dispatchEvent(new window.Event('click', { bubbles: true }));
 const rowOf = (round, teamId) => $('poBracket').querySelector(`.br-round[data-round="${round}"] .br-team[data-team="${teamId}"]`);
+// Every team row of every round: its Proj cell is the Teams table's cell for
+// that team in that round's week (figure, mark and colour step); a bye week
+// shows nothing.
+function checkProj(view, what, projOf = fromTeams) {
+  let seen = 0;
+  view.rounds.forEach((r, round) => r.matches.forEach((m) => [m.a, m.b].filter(Boolean).forEach((s) => {
+    const cell = rowOf(round, s.teamId)?.children[2];
+    const at = `${what}: round ${round + 1} (wk ${r.week}) ${nameOf.get(s.teamId)}`;
+    if (m.bye) return ok(text(cell) === '' && heatCls(cell) === '', `${at}: sitting out, so no projection`, text(cell));
+    const want = projOf(r.week, s.teamId);
+    seen++;
+    ok(Boolean(cell) && text(cell) === want.text, `${at}: Proj is the Teams table’s figure for that week`, `${text(cell)} vs ${want.text}`);
+    ok(heatCls(cell) === want.cls, `${at}: and its colour step`, `${heatCls(cell)} vs ${want.cls}`);
+  })));
+  return seen;
+}
 
 // ------------------------------------------------------------ 1. it draws
 ok(fetchCalls.length === 0, 'no network call on the sample league', fetchCalls[0]);
@@ -190,14 +221,36 @@ const r1 = first[0].games.flat();
 ok(JSON.stringify(r1.map((t) => Number(t.cells[0])).sort()) === JSON.stringify([1, 2, 3, 4, 5, 6]), 'round one shows seeds 1 to 6, each once');
 ok(new Set(r1.map((t) => t.id)).size === field, 'no team is drawn twice in round one');
 ok(first[0].games.filter((g) => g.length === 1).length === byes, `${byes} byes in round one`);
-ok(first[0].games.filter((g) => g.length === 1).every((g) => Number(g[0].cells[0]) <= byes && g[0].cells[3] === 'bye' && !g[0].button),
+ok(first[0].games.filter((g) => g.length === 1).every((g) => Number(g[0].cells[0]) <= byes && g[0].cells[4] === 'bye' && !g[0].button),
   'the byes are the top seeds, say “bye” and cannot be tapped');
+// Proj: what each team is projected that round's week, off the Teams table.
+ok(first.slice(0, rounds).every((c) => /Proj/.test(c.head)) && !/Proj/.test(first[rounds].head), 'every round has a Proj column; the champion slot has none');
+ok(checkProj(baseView, 'no picks') === baseView.rounds.reduce((n, r) => n + r.matches.reduce((k, m) => k + (m.bye ? 0 : 2), 0), 0),
+  'every team in a game has a projection checked');
+baseView.rounds.forEach((r) => r.matches.forEach((m) => [m.a, m.b].filter(Boolean).forEach((s) => {
+  const v = proj.get(r.week).get(s.teamId);
+  ok(fromTeams(r.week, s.teamId).text.split(' ')[0] === v.toFixed(1), `${nameOf.get(s.teamId)} wk ${r.week}: the Teams table’s cell is the best-lineup projection`, `${fromTeams(r.week, s.teamId).text} vs ${v.toFixed(1)}`);
+})));
+ok(new Set(baseView.rounds.map((r) => r.week)).size === rounds && baseView.rounds.every((r) => weeks.includes(r.week)), 'each round is its own playoff week of the Teams table');
+// And they are the two figures "Wins" is made of: the game the simulation plays.
+baseView.rounds.forEach((r) => r.matches.filter((m) => !m.bye).forEach((m) => {
+  const p = forecast.winProbability(proj.get(r.week).get(m.a.teamId), proj.get(r.week).get(m.b.teamId), inputs.sigma);
+  ok(Math.abs(m.a.win - p) < 1e-12 && Math.abs(m.b.win - (1 - p)) < 1e-12,
+    `wk ${r.week} ${nameOf.get(m.a.teamId)} v ${nameOf.get(m.b.teamId)}: “Wins” is the chance from the two projections shown`, `${m.a.win} vs ${p}`);
+}));
+{
+  // Not one number repeated: a team reaching two rounds shows each week's own figure.
+  const two = baseView.rounds[1].matches.flatMap((m) => [m.a, m.b]).find((s) => baseView.rounds[0].matches.some((m) => !m.bye && [m.a, m.b].some((x) => x.teamId === s.teamId)));
+  ok(Boolean(two) && proj.get(weeks[0]).get(two.teamId).toFixed(1) !== proj.get(weeks[1]).get(two.teamId).toFixed(1) &&
+    text(rowOf(0, two.teamId).children[2]) !== text(rowOf(1, two.teamId).children[2]),
+  'a team drawn in two rounds shows a different projection in each (each week’s own)');
+}
 ok(first[0].games.filter((g) => g.length === 2).every((g) => g.every((t) => t.button)), 'every team in a real game is a button');
 // Against the odds made WITHOUT the record, and against the Teams table itself.
 const teamsCell = (id) => text(all('#poTeams tbody tr').find((tr) => Number(tr.getAttribute('data-team')) === id)?.cells[1]);
 for (const t of r1) {
-  ok(t.cells[2] === pct(plainOf.get(t.id).pPlayoffs), `${nameOf.get(t.id)}: “Gets here” in round one is forecast.js’s Playoffs %`, t.cells[2]);
-  ok(teamsCell(t.id).startsWith(t.cells[2]), `${nameOf.get(t.id)}: and what the Teams table prints`, `${teamsCell(t.id)} vs ${t.cells[2]}`);
+  ok(t.cells[3] === pct(plainOf.get(t.id).pPlayoffs), `${nameOf.get(t.id)}: “Gets here” in round one is forecast.js’s Playoffs %`, t.cells[3]);
+  ok(teamsCell(t.id).startsWith(t.cells[3]), `${nameOf.get(t.id)}: and what the Teams table prints`, `${teamsCell(t.id)} vs ${t.cells[3]}`);
 }
 const champ = first[rounds].games[0][0];
 ok(champ.cells[2] === pct(plainOf.get(champ.id).pTitle), 'the champion slot’s figure is forecast.js’s Title %', champ.cells[2]);
@@ -309,13 +362,27 @@ ok(/\bout\b/.test(rowOf(0, fav.teamId).getAttribute('class')), 'the other team i
 ok(!$('poBracketReset').hasAttribute('disabled'), '“Clear picks” comes on');
 const next = rowOf(1, dog.teamId);
 ok(Boolean(next), 'the picked team is drawn in the next round');
-ok(text(next.children[2]) === pct(plainOf.get(dog.teamId).pPlayoffs), 'they reach the next round as often as they make the playoffs', text(next?.children[2]));
+ok(text(next.children[3]) === pct(plainOf.get(dog.teamId).pPlayoffs), 'they reach the next round as often as they make the playoffs', text(next?.children[3]));
+// What you are up against: the lower seed moved on shows ITS projection for
+// the next round's week, the Teams table's cell.
+const lowSeed = dog.seed > fav.seed ? dog : fav;
+let lowSeedSeen = false;
+const movedOn = (team, view, what) => {
+  const cell = rowOf(1, team.teamId)?.children[2];
+  ok(text(cell) === fromTeams(view.rounds[1].week, team.teamId).text && text(cell).split(' ')[0] === proj.get(weeks[1]).get(team.teamId).toFixed(1),
+    `${what}: seed ${team.seed} moved on shows its own projection for the next round’s week`, text(cell));
+  if (team === lowSeed) lowSeedSeen = true;
+};
+movedOn(dog, view1, 'one pick');
+checkProj(view1, 'one pick');
 ok(!all('#poBracket .br-round').slice(1).some((col) => col.querySelector(`.br-team[data-team="${fav.teamId}"]`)), 'the team marked out is drawn in no later round');
 ok(sim1.teams.find((t) => t.teamId === fav.teamId).pTitle === 0, 'and their title chance is 0');
 ok(Math.abs(sim1.teams.reduce((a, t) => a + t.pTitle, 0) - 1) < 1e-9, 'title chances still add up to 100%');
 ok(JSON.stringify(after1.slice(1)) !== JSON.stringify(first.slice(1)), 'the pick changed figures downstream');
-ok(JSON.stringify(after1[0].games.flat().map((t) => t.cells[2])) === JSON.stringify(first[0].games.flat().map((t) => t.cells[2])),
+ok(JSON.stringify(after1[0].games.flat().map((t) => t.cells[3])) === JSON.stringify(first[0].games.flat().map((t) => t.cells[3])),
   'the pick left round one’s playoff chances alone');
+ok(JSON.stringify(after1[0].games.flat().map((t) => t.cells[2])) === JSON.stringify(first[0].games.flat().map((t) => t.cells[2])),
+  'and round one’s projections');
 ok($('poTeams').innerHTML === teamsBefore, 'and the Teams table alone');
 checkGuide(sim1, data.teams[0].id, 'one pick');
 ok(snapshot() !== initial, 'the screen is no longer the first one');
@@ -326,6 +393,11 @@ const choice2 = bracket.toggleChoice(choice1, 0, game.index, fav.teamId);
 const sim2 = bracket.runBracket(inputs, { ...RUN, picks: bracket.bracketView(base, choice2).picks });
 same(screen(), wanted(bracket.bracketView(sim2, choice2)), 'tapping the other team swaps the pick');
 ok(/\bin\b/.test(rowOf(0, fav.teamId).getAttribute('class')) && /\bout\b/.test(rowOf(0, dog.teamId).getAttribute('class')), 'the marks swap with it');
+movedOn(fav, bracket.bracketView(sim2, choice2), 'the other team');
+checkProj(bracket.bracketView(sim2, choice2), 'the other team');
+ok(lowSeedSeen && lowSeed.seed === Math.max(dog.seed, fav.seed), 'the lower seed of the game was moved on and its next-round projection checked', `seed ${lowSeed.seed}`);
+ok(proj.get(weeks[1]).get(dog.teamId).toFixed(1) !== proj.get(weeks[1]).get(fav.teamId).toFixed(1),
+  'the two teams of that game are projected differently the next week, so the swap changed the figure the next opponent faces');
 // The same team again: cleared.
 tap(rowOf(0, fav.teamId));
 ok(snapshot() === initial, 'tapping the picked team again clears it: the first screen, character for character');
@@ -341,6 +413,8 @@ ok(picks3.length === 4, 'two picks are four fixed results');
 const sim3 = bracket.runBracket(inputs, { ...RUN, picks: picks3 });
 same(screen(), wanted(bracket.bracketView(sim3, choice3)), 'two picks: the bracket is the run with both fixed');
 ok(Boolean(rowOf(2, dog.teamId)), 'the team moved on twice is drawn in the final');
+ok(text(rowOf(2, dog.teamId).children[2]).split(' ')[0] === proj.get(weeks[2]).get(dog.teamId).toFixed(1), 'with its projection for the final’s week', text(rowOf(2, dog.teamId).children[2]));
+checkProj(bracket.bracketView(sim3, choice3), 'two picks');
 checkGuide(sim3, data.teams[0].id, 'two picks');
 tap($('poBracketReset'));
 ok(snapshot() === initial, '“Clear picks” puts the first screen back, character for character');
@@ -373,9 +447,24 @@ const htmlPct = (p) => pct(p).replace('<', '&lt;').replace('>', '&gt;');
 const inputsAt = (week) => capture.simulationInputs({
   data, isRemaining: (g) => g.week >= week, proj, sigma: capture.leagueSpread(data, (g) => g.week < week, null).sigma,
 });
-const hand = (d, inp, sim, key, myTeamId, message = '') => updateBracket({
-  data: d, inputs: inp ? { ...inp, key } : null, sim, myTeamId, message, runs: RUN.runs, seed: RUN.seed, pct: htmlPct,
+// The page's one function for a team's week figure, as it hands it over.
+const { weekFigures } = await import(pathToFileURL(path.join(REPO, 'js/playoffs-page.js')).href);
+ok(typeof weekFigures === 'function', 'the page has one function for a team’s playoff-week figure');
+const figures = (p) => (typeof weekFigures === 'function' ? weekFigures(data.teams, p, weeks) : () => null);
+const hand = (d, inp, sim, key, myTeamId, message = '', fig = figures(proj)) => updateBracket({
+  data: d, inputs: inp ? { ...inp, key } : null, sim, myTeamId, message, runs: RUN.runs, seed: RUN.seed, pct: htmlPct, proj: fig,
 });
+{
+  // That function IS the Teams table: every cell of its week columns.
+  const fig = fromFigures(figures(proj));
+  let n = 0;
+  for (const t of data.teams) for (const w of weeks) {
+    const a = fig(w, t.id), b = fromTeams(w, t.id);
+    n++;
+    ok(a.text === b.text && a.cls === b.cls, `${nameOf.get(t.id)} wk ${w}: the page’s function gives the Teams table’s cell`, `${JSON.stringify(a)} vs ${JSON.stringify(b)}`);
+  }
+  ok(n === data.teams.length * weeks.length, 'every Teams-table week cell compared');
+}
 {
   const late = inputsAt(weeks[0] - 2);
   ok(late.games.length === 10, 'two weeks left in the sample league is ten games', String(late.games.length));
@@ -384,6 +473,7 @@ const hand = (d, inp, sim, key, myTeamId, message = '') => updateBracket({
   const mine = view.seeds[0].teamId;
   hand({ ...data, isDemo: false, leagueName: 'Two weeks left' }, late, sim, 'late', mine);
   same(screen(), wanted(view), 'LATE: the bracket is the run handed over');
+  checkProj(view, 'LATE');
   ok(chosen() === mine, 'LATE: the guide opens on the reader’s own team', String(chosen()));
   const meRows = all('#poBracket .br-team.me');
   ok(meRows.length >= 1 && meRows.every((r) => Number(r.getAttribute('data-team')) === mine), 'LATE: their team is marked in the bracket, and only theirs');
@@ -412,12 +502,20 @@ const hand = (d, inp, sim, key, myTeamId, message = '') => updateBracket({
   const d = { ...data, isDemo: false, leagueName: 'Playoffs under way', playoffGames };
   const locks = bracket.locksFrom(playoffGames, inp.playoff.weeks);
   ok(locks.results.length === 2 && locks.decided.length === 1, 'two real results, one round decided');
-  hand(d, inp, null, 'over', winners[0], 'The regular season is decided: nothing left to play out.');
+  // The page's projections then: none for the decided week, as its Teams table.
+  const figReal = figures(inp.playoff.proj);
+  const realProj = fromFigures(figReal);
+  hand(d, inp, null, 'over', winners[0], 'The regular season is decided: nothing left to play out.', figReal);
   const sim = bracket.runBracket(inp, { ...RUN, locks });
   const view = bracket.bracketView(sim, {}, locks);
-  same(screen(), wanted(view), 'REAL: the bracket is drawn from the real results, with no odds from the page');
+  same(screen(), wanted(view, realProj), 'REAL: the bracket is drawn from the real results, with no odds from the page');
+  checkProj(view, 'REAL', realProj);
+  ok(view.rounds[0].matches.filter((m) => !m.bye).every((m) => [m.a, m.b].every((s) => text(rowOf(0, s.teamId).children[2]) === '—')),
+    'REAL: a week already played has no projection, so its rows show “—”');
+  ok(view.rounds[1].matches.every((m) => [m.a, m.b].every((s) => /^\d+\.\d$/.test(text(rowOf(1, s.teamId).children[2]).split(' ')[0]))),
+    'REAL: the next round shows each team’s projection');
   ok(all('#poBracket .br-round[data-round="0"] button').length === 0, 'REAL: a game already final cannot be tapped');
-  ok(winners.every((id) => /\bin\b/.test(rowOf(0, id).getAttribute('class')) && text(rowOf(1, id).children[2]) === '100%'),
+  ok(winners.every((id) => /\bin\b/.test(rowOf(0, id).getAttribute('class')) && text(rowOf(1, id).children[3]) === '100%'),
     'REAL: each real winner is marked and is in the next round for certain');
   ok($('poBracketReset').hasAttribute('disabled'), 'REAL: a real result is not a pick to clear');
   ok(all('#poBracket .br-round[data-round="1"] button').length === 4, 'REAL: the next round can still be picked');
@@ -430,10 +528,13 @@ const hand = (d, inp, sim, key, myTeamId, message = '') => updateBracket({
   const choice = bracket.toggleChoice({}, 1, semi.index, winners[0]);
   const picks = bracket.bracketView(sim, choice, locks).picks;
   const picked = bracket.runBracket(inp, { ...RUN, picks, locks });
-  same(screen(), wanted(bracket.bracketView(picked, choice, locks)), 'REAL: a pick in the next round sits on top of the real results');
+  same(screen(), wanted(bracket.bracketView(picked, choice, locks), realProj), 'REAL: a pick in the next round sits on top of the real results');
   ok(!$('poBracketReset').hasAttribute('disabled'), 'REAL: and can be cleared');
   tap($('poBracketReset'));
-  same(screen(), wanted(view), 'REAL: clearing it leaves the real results in place');
+  same(screen(), wanted(view, realProj), 'REAL: clearing it leaves the real results in place');
+  // A page that hands over no projection function (nothing read yet): no figure, no error.
+  updateBracket({ data: d, inputs: { ...inp, key: 'over' }, sim: null, myTeamId: winners[0], message: '', runs: RUN.runs, seed: RUN.seed, pct: htmlPct });
+  ok(all('#poBracket .br-round[data-round="1"] .br-team').every((row) => text(row.children[2]) === '—'), 'with no projection handed over every row shows “—”');
   // Nothing known yet for a league: both boxes say what the Teams table says.
   hand({ ...data, isDemo: false, leagueName: 'Still reading' }, null, null, 'none', null, 'Reading ESPN’s projections…');
   ok(all('#poBracket .br-round').length === 0 && /Reading ESPN/.test(text($('poBracket'))), 'WAITING: the bracket box says it is still reading');

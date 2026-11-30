@@ -13,6 +13,7 @@
 
 import * as bracket from './bracket.js';
 import { statCard, clearPops, wirePops } from './pop.js';
+import { heatMarkHtml } from './heat.js';
 
 // The player list's short manager names ("Andrew L"), so one manager reads the
 // same in both boxes. Loaded the way the page loads that file — on its own, so
@@ -96,7 +97,21 @@ function currentRun() {
 
 // --------------------------------------------------------------- the bracket
 
-function teamRow(m, s, round, names, myId) {
+/**
+ * A team's projected points in that round's week: the page's own figure for
+ * its Teams table (`ctx.proj`, js/playoffs-page.js `weekFigures`), drawn as that
+ * table draws it — one decimal, the same colour step and end-of-scale mark.
+ * Nothing in a week the team sits out; "—" where the page has no projection.
+ */
+function projCell(m, s, week) {
+  if (m.bye) return '<span class="br-num br-proj"></span>';
+  const f = state.ctx && typeof state.ctx.proj === 'function' && week != null ? state.ctx.proj(week, s.teamId) : null;
+  if (!f) return '<span class="br-num br-proj muted">—</span>';
+  const h = f.heat;
+  return `<span class="br-num br-proj${h ? ` ${h.cls}` : ''}">${f.text}${heatMarkHtml(h)}</span>`;
+}
+
+function teamRow(m, s, round, week, names, myId) {
   const name = names.get(s.teamId) || `Team ${s.teamId}`;
   const cls = ['br-team', s.state || '', s.teamId === myId ? 'me' : ''].filter(Boolean).join(' ');
   const win = m.bye ? '<span class="br-num muted">bye</span>'
@@ -105,6 +120,7 @@ function teamRow(m, s, round, names, myId) {
         : `<span class="br-num">${s.win === null ? '—' : pct(s.win)}</span>`;
   const inner =
     `<span class="br-seed">${s.seed}</span><span class="br-name">${esc(name)}</span>` +
+    projCell(m, s, week) +
     `<span class="br-num">${pct(s.reach)}</span>${win}`;
   if (m.bye || m.locked) return `<div class="${cls}" data-team="${esc(s.teamId)}">${inner}</div>`;
   // No aria-label: the button's own text (seed, name, both figures) is what
@@ -118,11 +134,12 @@ function bracketHtml(view, names, myId) {
   const cols = view.rounds.map((r, round) => {
     const games = r.matches.map((m) =>
       `<div class="br-match${m.bye ? ' bye' : ''}${m.locked ? ' final' : ''}" data-round="${round}" data-index="${m.index}">` +
-      [m.a, m.b].filter(Boolean).map((s) => teamRow(m, s, round, names, myId)).join('') +
+      [m.a, m.b].filter(Boolean).map((s) => teamRow(m, s, round, r.week, names, myId)).join('') +
       '</div>').join('');
     return `<div class="br-round" data-round="${round}">` +
       `<div class="br-head"><span class="br-wk">${roundName(round, rounds)}` +
       `${r.week != null ? ` <span class="muted">· Wk ${r.week}</span>` : ''}</span>` +
+      '<span class="br-col" title="Their projected points that week: the Teams table’s figure.">Proj</span>' +
       '<span class="br-col" title="How often this team reached this round in the simulated seasons.">Gets here</span>' +
       '<span class="br-col" title="Their chance of beating the team shown that week.">Wins</span></div>' +
       `<div class="br-games">${games}</div></div>`;
@@ -145,6 +162,8 @@ function bracketNote(sim, view, ctx) {
   const parts = [
     `Seeds: the ${field} teams with the highest Playoffs %, in order of their average place in the final table over the ` +
     `${count(sim.runs)} simulated seasons, each drawn once. In any one season the seeds can differ.`,
+    'Proj is that team’s projected points in that round’s week: the figure, and the colour, of the Teams table’s column for that week. ' +
+    'Move a team on and the next round shows what they are projected there.',
     'Gets here is how often that team reached that round in those seasons: Playoffs % in the first round, ' +
     'Title % in the champion’s slot. Wins is the chance of beating the team shown, from the two projected totals that week and the league’s spread.',
     'With no pick, the side more likely to win is drawn in the next round. A pick fixes that game in every simulated season: ' +
@@ -359,6 +378,9 @@ function wire() {
  * @param {number} ctx.runs
  * @param {number} ctx.seed
  * @param {(p:number)=>string} ctx.pct the page's whole-per-cent text
+ * @param {(week:number, teamId:*)=>({text:string, heat:Object|null}|null)} [ctx.proj]
+ *        a team's projected points in a playoff week, as the Teams table
+ *        prints it (js/playoffs-page.js `weekFigures`)
  * @param {string} [ctx.message] what the Teams table says when it has no odds
  */
 export function updateBracket(ctx) {

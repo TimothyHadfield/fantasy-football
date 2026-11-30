@@ -38,3 +38,11 @@ One run: `simulateSeason`, the Playoffs page's inputs, 10,000 seasons, Schedule'
 - Reseeding brackets, divisions, head-to-head seeding tie-breaks, consolation games.
 - More than 10,000 seasons for the guide (it would stop matching Playoffs % on the same page).
 - Saving picks between visits.
+
+## Follow-up 2026-11-30: Proj in the bracket
+Tim: "in the playoff bracket, show what each team is proj each week so you know what you're up against depending on what happens."
+- Every team row of every round gets a **Proj** cell before "Gets here": that team's projected points in that round's week. A bye row's cell is empty; a week with no projection shows "—"; the champion slot has none.
+- ONE number: `weekFigures(teams, proj, weeks)` in `js/playoffs-page.js` makes the figure (best-lineup projection, one decimal, the league scale for that week). The Teams table's week columns and the bracket both draw from it (`ctx.proj`), so the bracket cell is the Teams table's cell: same text, colour step and end-of-scale mark. The Teams table's markup is byte-identical to before.
+- A pick changes who is drawn in the next round, so the next round shows the moved-on team's own figure for that week.
+- "Wins" beside it is the chance from the two Proj figures shown and the league's spread (checked in the page suite). Exception: a week ESPN has not projected for every team is played with a stand-in average (`roundBasis: 'modelled'`), while Proj shows what the Teams table shows for that week.
+- Layout: five columns a row (seed, name, Proj, Gets here, Wins). 393 px: one line, no sideways scroll, a 19-letter name whole. 761–1319 px: the rounds go two to a row (four across squeezed names to 30–70 px). 1320 px and up: four across, the champion's column narrower.

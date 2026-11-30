@@ -348,7 +348,7 @@
       "assertions": 918
     },
     "playoffs-bracket-check.mjs": {
-      "assertions": 1173
+      "assertions": 1367
     },
     "test-backup.mjs": {
       "assertions": 80
