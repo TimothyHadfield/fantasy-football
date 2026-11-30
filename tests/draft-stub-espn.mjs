@@ -57,7 +57,28 @@ export async function fetchDraft() {
     raw.draftDetail.picks = [];
     raw.draftDetail.drafted = false;
   }
+  // A DRAFT IN PROGRESS: `globalThis.__drPicks = n` and ESPN has only the first
+  // n picks so far (the Draft room following along; set by the child itself).
+  if (Number.isFinite(globalThis.__drPicks)) {
+    const all = raw.draftDetail.picks.slice().sort((x, y) => x.overallPickNumber - y.overallPickNumber);
+    raw.draftDetail.picks = all.slice(0, globalThis.__drPicks);
+    raw.draftDetail.drafted = globalThis.__drPicks >= all.length;
+  }
   return raw;
+}
+
+// THE ROOM'S LIVE POOL (js/draft-page.js `loadLivePool`): the 170 drafted men,
+// each with his season's projection, and no byes. Nothing on the wire.
+export async function fetchPlayers() {
+  return Object.entries(FX.players).map(([id, p]) => ({
+    id: Number(id), name: p.name, position: p.position, proTeam: '', proTeamId: p.proTeamId,
+    projected: Object.values(p.weeks).reduce((a, [proj]) => a + (proj || 0), 0),
+    adp: null, percentOwned: 50, injuryStatus: p.injuryStatus || 'ACTIVE',
+  }));
+}
+
+export async function fetchByeWeeks() {
+  return {};
 }
 
 export async function fetchPlayersWeek(ids, week) {

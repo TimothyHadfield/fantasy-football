@@ -219,6 +219,29 @@ block('the room: the weeks already played', () => {
   eq(all.without, [], 'the room: nobody is named when everyone has numbers');
   eq(R.playedWeeks([10, 11], roomMan, [], TINY_SLOTS), { rows: [], avg: null, without: [] }, 'the room: no week finished, nothing to show');
 });
+block('the room: whose picks are mine in a followed draft', () => {
+  // The coordinator, 2026-11-30: in follow mode the room marked no pick as
+  // yours, so "Your roster" and "Your weeks so far" stayed empty.
+  eq(typeof R.followedTeam, 'function', 'follow: js/draft-review.js has `followedTeam`');
+  // A snake of three teams: team 7 picks first, team 4 second, team 9 third, and back.
+  const picks = [7, 4, 9, 9, 4, 7].map((teamId, i) => ({ overall: i + 1, round: Math.floor(i / 3) + 1, roundPick: (i % 3) + 1, teamId, playerId: 100 + i, bid: null, keeper: false }));
+  const snake = { type: 'snake', done: false, order: [7, 4, 9], picks };
+  const auction = { type: 'auction', done: false, order: [7, 4, 9], picks: picks.map((p) => ({ ...p, bid: 5 })) };
+  const mine = { leagueId: '55', season: 2026, teamId: 4 };
+  // THE SITE'S OWN TEAM for the league (the connection's) comes first, whatever the slot says.
+  eq(R.followedTeam({ draft: snake, leagueId: '55', slot: 1, connection: mine }), 4, 'follow: the connected league — the team the site already has as mine');
+  eq(R.followedTeam({ draft: auction, leagueId: 55, slot: 1, connection: mine }), 4, 'follow: an auction too, and a league id given as a number');
+  eq(R.followedTeam({ draft: { type: 'snake', done: false, order: [], picks: [] }, leagueId: '55', slot: 1, connection: mine }), 4, 'follow: known before the first pick');
+  eq(R.followedTeam({ draft: snake, leagueId: '55', slot: 3, connection: { ...mine, teamId: '4' } }), 4, 'follow: a team id kept as text is the same team');
+  // ANOTHER LEAGUE, or no team chosen: the room's own "your slot" — the team picking there in a snake's first round.
+  eq(R.followedTeam({ draft: snake, leagueId: '66', slot: 3, connection: mine }), 9, 'follow: another league than the connected one — the team in my slot (3rd: team 9)');
+  eq(R.followedTeam({ draft: snake, leagueId: '55', slot: 1, connection: { leagueId: '55', season: 2026, teamId: null } }), 7, 'follow: connected with no team chosen — my slot (1st: team 7)');
+  eq(R.followedTeam({ draft: snake, leagueId: '55', slot: 2, connection: null }), 4, 'follow: nothing connected — my slot (2nd: team 4)');
+  eq(R.followedTeam({ draft: { ...snake, picks: picks.slice(0, 2) }, leagueId: '66', slot: 3, connection: mine }), null, 'follow: my slot has not picked yet — nobody yet');
+  // An auction has no slots: without the site's own team nobody is mine (the room as it was).
+  eq(R.followedTeam({ draft: auction, leagueId: '66', slot: 3, connection: mine }), null, 'follow: an auction of another league — nobody');
+  eq(R.followedTeam({ draft: null, leagueId: '66', slot: 3, connection: null }), null, 'follow: no draft read — nobody');
+});
 block('the room: the practice pool’s men by name', () => {
   // The practice pool's names against ESPN's: one key for a man.
   eq(typeof R.nameKey, 'function', 'the room: js/draft-review.js has `nameKey`');

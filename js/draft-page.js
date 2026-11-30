@@ -1002,14 +1002,19 @@ async function syncDraft() {
     const picks = raw?.draftDetail?.picks || [];
     if (!picks.length || picks.length < state.drafted.length) return;
 
-    const mineTeamId = state.myTeamId;
+    // WHOSE PICKS ARE MINE: the site's own team for this league, else the team
+    // in my slot (`draftReview.followedTeam`). Until 2026-11-30 nothing set
+    // this, so a followed draft left "Your roster" empty.
+    const mineTeamId = state.myTeamId = draftReview.followedTeam({
+      draft: draftReview.parseDraft(raw), leagueId: state.leagueId, slot: state.slot, connection: savedConfig(),
+    });
     state.drafted = picks
       .filter((p) => p.playerId)
       .sort((a, b) => (a.overallPickNumber || 0) - (b.overallPickNumber || 0))
       .map((p) => ({
         playerId: p.playerId,
         overall: p.overallPickNumber,
-        mine: mineTeamId != null && p.teamId === mineTeamId,
+        mine: mineTeamId != null && Number(p.teamId) === mineTeamId,
       }));
     state.syncMode = 'live';
     save();

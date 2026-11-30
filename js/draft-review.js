@@ -882,6 +882,31 @@ export function playedWeeks(ids, manOf, weeks, slots) {
 }
 
 /**
+ * WHOSE PICKS ARE MINE in a draft the room is following. The site's own team
+ * for that league comes first: the one the connection holds (js/connection.js
+ * `savedConfig().teamId`, what every page pre-picks "your team" from) when the
+ * draft is the connected league's. Otherwise the room's own "your slot": the
+ * team that made that pick of a snake's first round, once it has. Null when
+ * neither says — an auction has no slots.
+ *
+ * @param {Object} o
+ * @param {{type:string, picks:Array}|null} o.draft `parseDraft(...)`
+ * @param {string|number} o.leagueId the league being followed
+ * @param {number} o.slot the room's "your slot" (1 = first pick)
+ * @param {{leagueId, teamId}|null} o.connection `savedConfig()`
+ * @returns {number|null} the team id
+ */
+export function followedTeam({ draft, leagueId, slot, connection }) {
+  if (connection && connection.teamId !== null && connection.teamId !== undefined && connection.teamId !== '' &&
+      String(connection.leagueId) === String(leagueId) && Number.isFinite(Number(connection.teamId))) {
+    return Number(connection.teamId);
+  }
+  if (!draft || draft.type !== 'snake') return null;
+  const at = (draft.picks || []).find((p) => p.overall === Number(slot));
+  return at ? at.teamId : null;
+}
+
+/**
  * ONE KEY FOR A MAN BY NAME, for a pool that carries no ESPN ids (the practice
  * pool, js/draft-demo.js): lower case, letters and digits only, a trailing
  * Jr / Sr / II–V dropped, with his position. Null without a name.

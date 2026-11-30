@@ -750,6 +750,43 @@ const CHILDREN = {
     return { ok, entered, shown, before, start, steps, calls, again, fetches: p.fetchCalls.filter((u) => /espn/i.test(u)), errors: p.errors };
   },
 
+  // THE ROOM FOLLOWING ESPN'S DRAFT, mid-season: the picks come in from ESPN
+  // (60 of them, then all 170) and those of MY team are mine. DR_FOLLOW=team:
+  // the followed league is the connected one, whose own team is 8. DR_FOLLOW=slot:
+  // another league is connected, so it is the team in my slot (4) of the snake,
+  // which is team 9. The slot is 4 in both, so neither rule can pass for the other.
+  async roomFollow() {
+    const conn = process.env.DR_FOLLOW === 'slot' ? { leagueId: '999', season: 2026, teamId: 8 } : CONN;
+    globalThis.__drPicks = 60;
+    const p = await boot({ store: { 'ff.connection': conn, 'ff-draft-room-v1': { mode: 'live', source: 'live', leagueId: '1241838', slot: 4, teams: 10, rounds: 17 } } });
+    const { document } = p;
+    await sleep(50);
+    p.fire(p.$('viewToggle').querySelector('button[data-view="room"]'), 'click');
+    p.fire(p.$('startBtn'), 'click');
+    const logged = () => document.querySelectorAll('#pickLog .log-pick').length;
+    const snap = () => ({
+      logged: logged(),
+      mine: [...document.querySelectorAll('#pickLog .log-pick.mine')].map((el) => Number(String(el.getAttribute('data-dcard')).split(':')[1])).reverse(),
+      roster: text(p.$('rosterNote')),
+      starters: [...document.querySelectorAll('#rosterSlots .slot:not(.empty) .slot-name')].map(text),
+      hidden: !p.$('pastBox') || p.$('pastBox').hasAttribute('hidden'),
+      tiles: [...document.querySelectorAll('#pastWeeks .slot')].map((s) => [text(s.querySelector('.slot-tag')), text(s.querySelector('.slot-name'))]),
+      note: text(p.$('pastNote')),
+      bar: text(p.$('draftBar')),
+      status: text(p.$('setupStatus')),
+    });
+    const entered = Boolean(await waitFor(() => !p.$('room').classList.contains('hidden') && logged() === 60, 20000));
+    const shown = Boolean(await waitFor(() => p.$('pastBox') && !p.$('pastBox').hasAttribute('hidden'), 20000));
+    await sleep(150);
+    const first = snap();
+    // The rest of the draft arrives: the room asks ESPN again every four seconds.
+    globalThis.__drPicks = 170;
+    const all = Boolean(await waitFor(() => logged() === 170, 15000));
+    await sleep(150);
+    const last = snap();
+    return { entered, shown, all, first, last, fetches: p.fetchCalls.filter((u) => /espn/i.test(u)), errors: p.errors };
+  },
+
   // THE GOAL IS REMEMBERED: the page opened with Perfect draft and Best worst week stored.
   async goalStored() {
     const p = await boot({ store: { 'ff.prefs': { 'draft.source': 'live', 'draft.team.1241838-2026': 3, 'draft.box': 'perfect', 'draft.goal': 'low' }, 'ff.connection': CONN } });
@@ -1952,15 +1989,15 @@ function checkAvg(page, name, figure, said, rounds) {
       return wk && wk[0] !== null ? { pos: m.pos, proj: wk[0], act: wk[1] ?? 0 } : null;
     };
     // The league's lineup, filled by projection: QB, 2 RB, 3 WR, TE, D/ST, K, then one more RB/WR/TE. What they scored counts.
-    const weekOf = (ids, w) => {
-      const men = ids.map((id) => lineOf(id, w)).filter(Boolean).sort((a, b) => b.proj - a.proj);
+    const weekOf = (ids, w, line = lineOf) => {
+      const men = ids.map((id) => line(id, w)).filter(Boolean).sort((a, b) => b.proj - a.proj);
       const used = new Set();
       const take = (poss, n) => { for (const x of men) if (n > 0 && poss.includes(x.pos) && !used.has(x)) { used.add(x); n--; } };
       take(['QB'], 1); take(['RB'], 2); take(['WR'], 3); take(['TE'], 1); take(['DST'], 1); take(['K'], 1); take(['RB', 'WR', 'TE'], 1);
       return [...used].reduce((a, x) => a + x.act, 0);
     };
-    const want = (ids) => {
-      const wk = FX.finished.map((w) => weekOf(ids, w));
+    const want = (ids, line = lineOf) => {
+      const wk = FX.finished.map((w) => weekOf(ids, w, line));
       return [['AVG', (wk.reduce((a, b) => a + b, 0) / wk.length).toFixed(1)], ...FX.finished.map((w, i) => [`WK ${w}`, wk[i].toFixed(1)])];
     };
     const none = (ids) => ids.filter((id) => !FX.finished.some((w) => lineOf(id, w))).map((id) => pool.get(id).name);
@@ -1992,6 +2029,43 @@ function checkAvg(page, name, figure, said, rounds) {
     // Another practice draft: the league's weeks are not read again.
     eq([r.again.calls.schedule, r.again.calls.squads, r.again.calls.loose || 0], [r.calls.schedule, r.calls.squads, r.calls.loose || 0], 'weeks: a second practice draft reads nothing again');
     eq([r.again.hidden, r.again.tiles.map((t) => t[1])], [false, ['0.0', '0.0', '0.0', '0.0', '0.0']], 'weeks: and starts from 0.0');
+
+    // FOLLOWING A REAL DRAFT (ESPN stubbed): the picks of MY team are mine, as
+    // they arrive. Until 2026-11-30 nothing said which team was mine, so "Your
+    // roster" stayed empty and every tile 0.0.
+    const ESPN = await import('./draft-stub-espn.mjs');
+    const sent = (await ESPN.fetchDraft()).draftDetail.picks.slice().sort((a, b) => a.overallPickNumber - b.overallPickNumber);
+    const seasonOf = (id) => Object.values(FX.players[id].weeks).reduce((a, [proj]) => a + (proj || 0), 0);
+    const lineOfId = (id, w) => {
+      const x = FX.players[id];
+      const wk = x && x.weeks[w];
+      return wk && wk[0] !== null ? { pos: x.position, proj: wk[0], act: wk[1] ?? 0 } : null;
+    };
+    // My men among ESPN's first n picks (the room's pool holds a man with a projection).
+    const teamMen = (teamId, n) => sent.slice(0, n).filter((x) => x.teamId === teamId && seasonOf(x.playerId) > 0).map((x) => x.playerId);
+    // The room's slot is 4 in both runs, and the 4th pick is another team's than
+    // the connection's: so each run can only pass by its own rule.
+    ok(sent[3].teamId !== CONN.teamId, 'follow: (the team in slot 4 is not the connection’s team)', [sent[3].teamId, CONN.teamId]);
+    for (const [how, env, teamId, why] of [
+      ['team', {}, CONN.teamId, `the team the site has as mine for the connected league (${CONN.teamId}), not the slot’s`],
+      ['slot', { DR_SNAKE: '1' }, sent[3].teamId, `the team in my slot, 4th of the snake (${sent[3].teamId}): another league is the connected one`],
+    ]) {
+      const f = run('roomFollow', { DR_FOLLOW: how, ...env });
+      ok(!f.boot, `follow, ${how}: boots`, f.boot);
+      if (f.boot) continue;
+      eq([f.entered, f.shown, f.all, f.errors, f.fetches], [true, true, true, [], []], `follow, ${how}: the room follows ESPN’s draft (60 picks, then all 170), no errors, nothing around the stubs`);
+      ok(/ESPN live/.test(f.first.bar) && f.first.status === '', `follow, ${how}: on ESPN’s own pool, not the built-in one`, [f.first.bar, f.first.status]);
+      for (const [when, s, n] of [['60 picks in', f.first, 60], ['the draft done', f.last, 170]]) {
+        const mine = teamMen(teamId, n);
+        const noneId = mine.filter((id) => !FX.finished.some((w) => lineOfId(id, w))).map((id) => FX.players[id].name);
+        eq(s.mine, mine, `follow, ${how}, ${when}: my picks are those of ${why}`);
+        ok(mine.length > 0 && s.roster.startsWith(`${mine.length} of 17 drafted`), `follow, ${how}, ${when}: “Your roster” counts them (${mine.length})`, s.roster);
+        ok(s.starters.length > 0 && s.starters.every((nm) => mine.some((id) => FX.players[id].name === nm)), `follow, ${how}, ${when}: and its slots hold them`, s.starters);
+        eq(s.tiles, want(mine, lineOfId), `follow, ${how}, ${when}: “Your weeks so far” is that roster, week by week`);
+        eq(s.note, SAYS + (noneId.length ? ` No weekly numbers: ${noneId.join(', ')}.` : ''), `follow, ${how}, ${when}: the note`);
+      }
+      ok(teamMen(teamId, 170).length > teamMen(teamId, 60).length, `follow, ${how}: (more of them at the end than after 60 picks)`);
+    }
   }
 }
 
