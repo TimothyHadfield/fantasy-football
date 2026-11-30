@@ -523,11 +523,11 @@ const neverRises = (c) => c.y.every((v, i) => i === 0 || v <= c.y[i - 1] + 1e-12
   ok(rv.curve.y[0] > 10 && rv.curve.y[24] > 4 && rv.curve.y[24] < 8 && rv.curve.y[99] < 2 && rv.curve.y[169] < 0.5, 'real: about 13 at the top, 6 at 25, under 2 by 100, nothing at the end',
     [1, 25, 50, 100, 170].map((p) => rv.curve.y[p - 1].toFixed(2)).join(' '));
   ok(rv.rows.every((r) => r.expected === Math.round(R.expectedAt(rv.curve, r.at) * 10) / 10), 'real: every pick is read at its price’s rank');
-  eq(rv.rows.filter((r) => r.valueNow !== nowOf(r.playerId)).length, 0, 'real: every man’s Value today');
+  eq(rv.rows.filter((r) => r.valueNow !== nowOf(r.playerId)).length, 0, 'real: every man’s Value over the whole season');
   // A dear man hurt since is the miss; a dollar man who starts is the steal.
   const achane = by("De'Von Achane");
   const hubbard = by('Chuba Hubbard');
-  ok(achane.bid === 44 && achane.valueNow === 0 && achane.valueDiff < -5, 'real: Achane, $44 and worth nothing now, is a big miss', JSON.stringify([achane.expected, achane.valueNow, achane.valueDiff]));
+  ok(achane.bid === 44 && achane.valueNow < 0.5 && achane.valueDiff < -5, 'real: Achane, $44 and worth next to nothing over the season, is a big miss', JSON.stringify([achane.expected, achane.valueNow, achane.valueDiff]));
   ok(hubbard.bid === 1 && hubbard.valueDiff > 3 && hubbard.expected < 1, 'real: Hubbard, $1 and a starter, is a steal', JSON.stringify([hubbard.expected, hubbard.valueNow, hubbard.valueDiff]));
   const totals = R.teamValues(rv.rows);
   eq(totals.size, 10, 'real: a total for each of the ten teams');
@@ -594,6 +594,10 @@ const neverRises = (c) => c.y.every((v, i) => i === 0 || v <= c.y[i - 1] + 1e-12
 }
 
 // ------------------------------------------------------------- the perfect draft
+// (2026-11-29: the pick-by-pick window rule these were written for is now the
+// TRUE MAXIMUM — at each pick the team may take any man still on the board.
+// Tim's own example comes out the same; the checks that were about the window
+// say what the maximum does instead. The proofs are tests/test-perfect-draft.mjs.)
 // Tim, 2026-10-22: "I picked Omarian Hampton at 14 and Jenty at 27. The perfect
 // draft simply chooses the player with the highest value between position
 // 12-26 … I would hypothetically choose Walker (pos 23), and positions 14-22
@@ -644,21 +648,19 @@ const neverRises = (c) => c.y.every((v, i) => i === 0 || v <= c.y[i - 1] + 1e-12
   const restSorted = [...rest].sort((a, b) => a - b);
   eq(rest, restSorted, 'perfect: the men in the other teams’ slots stay in their old order — none of them is re-picked');
   const mine = w7.filter((p) => p.teamId === 7);
-  ok(mine.every((p) => {
-    const i = p.overall - 1;
-    const next = snakePicks.findIndex((q, j) => j > i && q.teamId === 7);
-    const end = next < 0 ? 40 : next;
-    // (Not counting his next pick's own man, who is in his window but may slide there.)
-    return w7.slice(i + 1, end).every((q) => wild(q.playerId) <= wild(p.playerId));
-  }), 'perfect: each of its picks is worth at least anyone left in its window when it picks');
+  // No man left on the board at its LAST pick is worth more than the least of its four.
+  const least = Math.min(...mine.map((p) => wild(p.playerId)));
+  ok(w7.slice(34).every((q) => wild(q.playerId) <= least), 'perfect: nobody still on the board at its last pick is worth more than any man it took');
 
-  // HIS NEXT PICK IS IN THE WINDOW (Tim, 2026-10-22: "include youre next draft
-  // position as a potential selection"): "Jenty" at 27, worth most, is his at 14.
+  // HIS OWN LATER PICK, worth most ("Jenty" at 27): he holds him already, and
+  // no man still on the board at any of his picks beats the one he took — nothing moves.
   const jenty = (id) => (id === 1027 ? 150 : falling(id));
   const j = R.perfectOrder(snakePicks, jenty, 7);
-  eq([j[13].playerId, j[13].teamId], [1027, 7], 'perfect: the man at his next pick (27), worth most, is his at 14');
-  eq(ids(j).slice(14, 27), Array.from({ length: 13 }, (_, i) => 14 + i), 'perfect: and 14-26 slide to 15-27');
-  eq(j[26].playerId, 1026, 'perfect: at 27 the man who slid there is the best left in 27-34');
+  eq([j[13].playerId, j[26].playerId, j[26].teamId], [1014, 1027, 7], 'perfect: his own man at his next pick (27), worth most, stays his at 27');
+  eq(ids(j), upTo40, 'perfect: and nothing moves');
+  // A man the old window could not reach: taken 30th, worth most. He may take ANY man on the board at 14.
+  const far = R.perfectOrder(snakePicks, (id) => (id === 1030 ? 150 : falling(id)), 7);
+  eq([far[26].playerId, far[13].playerId, far[33].playerId], [1030, 1014, 1034], 'perfect: a man three past his next pick is his at 27 (where the fewest men move), and 14 and 34 keep their own');
   // One past his next pick is not his: a man taken 28th waits for pick 27.
   const past = (id) => (id === 1028 ? 150 : falling(id));
   const pz = R.perfectOrder(snakePicks, past, 7);
@@ -669,10 +671,10 @@ const neverRises = (c) => c.y.every((v, i) => i === 0 || v <= c.y[i - 1] + 1e-12
   // 10, and the 10th man, slid to 11, is still in play there.
   const turn = (id) => (id === 1011 ? 95 : id === 1010 ? 94 : falling(id));
   const b = R.perfectOrder(snakePicks, turn, 10);
-  eq([b[9].playerId, b[10].playerId, b[9].teamId, b[10].teamId], [1011, 1010, 10, 10], 'perfect (back to back): the better man at 10, and the one slid to 11 kept there as best of 11-30');
+  eq([b[9].playerId, b[10].playerId, b[9].teamId, b[10].teamId], [1010, 1011, 10, 10], 'perfect (back to back): it holds both men either way, so neither moves');
   const turn2 = (id) => (id === 1011 ? 95 : id === 1010 ? 94 : id === 1025 ? 99 : falling(id));
   const b2 = R.perfectOrder(snakePicks, turn2, 10);
-  eq([b2[9].playerId, b2[10].playerId], [1011, 1025], 'perfect (back to back): at 11 the window runs to 30, so a better man there beats the one slid to 11');
+  eq([b2[9].playerId, b2[10].playerId], [1025, 1011], 'perfect (back to back): a better man taken 25th comes to 10, and its own better man stays at 11');
   eq(ids(b2).slice(11, 26), [10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26], 'perfect (back to back): the men between slide one later');
   // Team 9 picks 9 then 12: his window 9-12 reaches over team 10's turn.
   const t9 = R.perfectOrder(snakePicks, (id) => (id === 1011 ? 95 : falling(id)), 9);
@@ -695,7 +697,8 @@ const neverRises = (c) => c.y.every((v, i) => i === 0 || v <= c.y[i - 1] + 1e-12
   const tie = (id) => (id === 1008 ? 200 : id === 1014 || id === 1020 ? 150 : falling(id));
   eq(R.perfectOrder(snakePicks, tie, 7)[13].playerId, 1014, 'perfect: of two equal, the earlier man is kept (no move)');
   const tie2 = (id) => (id === 1018 || id === 1020 ? 150 : falling(id));
-  eq(R.perfectOrder(snakePicks, tie2, 7)[13].playerId, 1018, 'perfect: of two equal, the earlier taken comes up');
+  const both = R.perfectOrder(snakePicks, tie2, 7);
+  eq([both[6].playerId, both[13].playerId], [1018, 1020], 'perfect: two late men worth most — it takes BOTH (at 7 and 14), which pick by pick never could');
 
   // A man with no figure is never taken over a man with one.
   const blank = (id) => (id === 1015 ? null : id === 1016 ? 1 : id < 1014 ? falling(id) : -50);
