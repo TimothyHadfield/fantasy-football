@@ -21,7 +21,7 @@
       "assertions": 26
     },
     "test-value.mjs": {
-      "assertions": 107
+      "assertions": 144
     },
     "test-heat.mjs": {
       "assertions": 186
@@ -172,6 +172,15 @@
     },
     "summary-pick-check.mjs": {
       "assertions": 44
+    },
+    "summary-asof-check.mjs": {
+      "assertions": 58
+    },
+    "test-summary-trend.mjs": {
+      "assertions": 51
+    },
+    "summary-trend-check.mjs": {
+      "assertions": 43
     },
     "touch-check.mjs": {
       "assertions": 353,
@@ -335,6 +344,12 @@
     "test-must-win.mjs": {
       "assertions": 67
     },
+    "test-bracket.mjs": {
+      "assertions": 918
+    },
+    "playoffs-bracket-check.mjs": {
+      "assertions": 1367
+    },
     "test-backup.mjs": {
       "assertions": 80
     },
@@ -349,7 +364,10 @@
       "assertions": 242
     },
     "draft-review-check.mjs": {
-      "assertions": 485
+      "assertions": 583
+    },
+    "test-perfect-draft.mjs": {
+      "assertions": 128
     },
     "test-draft-whatif.mjs": {
       "assertions": 58
@@ -429,7 +447,16 @@
       "assertions": 36
     },
     "value-change-check.mjs": {
-      "assertions": 18
+      "assertions": 36
+    },
+    "playoff-switch-check.mjs": {
+      "assertions": 42
+    },
+    "test-team-value-history.mjs": {
+      "assertions": 66
+    },
+    "team-value-check.mjs": {
+      "assertions": 46
     },
     "test-pickup-guard.mjs": {
       "assertions": 159

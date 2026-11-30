@@ -33,7 +33,7 @@ import {
 } from './player-card.js';
 // Player Value (docs/value-plan.md): the arithmetic, and ESPN's preseason
 // projection re-scored under the league's rules.
-import { valueOf, restAvg, lineOf, valueText, fillOf } from './value.js';
+import { valueOf, restAvg, lineOf, valueText, fillOf, seasonValue } from './value.js';
 import { loadBaseline, baselineOf, scoringForSeason } from './proj-trend.js';
 import { shortName } from './actual-season-table.js';
 import { scope } from './prefs.js';
@@ -695,6 +695,165 @@ function render() {
   renderWait();
   renderBoard();
   renderLog();
+  renderPast();
+  askPast();
+}
+
+// ------------------------------------------------- the weeks already played
+//
+// Tim, 2026-11-30: "in the draft room, if you draft midway through the season,
+// show what you would have scored each week if you played the player with the
+// highest proj for all the weeks that have already finished."
+//
+// One box under "Your roster", only once a week of the season is over: the
+// roster drafted so far, each finished week, by `draftReview.playedWeeks` — the
+// same weekly lineups as the Perfect draft's goals and the What if.
+//
+// WHERE THE WEEKS COME FROM. The room's pool carries season totals only, so a
+// league is read: the one being followed, else the one connected (none: no
+// box). Its finished weeks' squads (`season.fetchWeeksRosters`, what Our draft
+// reads) give every man somebody held that week, and the league's lineup; a man
+// on nobody's squad that week is asked for by `season.fetchLooseWeeks` (the
+// player card's read; never on the phone's synced copy). The practice pool has
+// no ESPN ids, so its men are found BY NAME in the preseason file and those
+// squads (`draftReview.nameIndex`). A man still without a projection in a week
+// sits that week out; one with none at all is named under the box.
+
+/** The room's own lineup, for a league whose lineups cannot be read: QB RB RB WR WR TE FLEX D/ST K. */
+const ROOM_SLOTS = [0, 2, 2, 4, 4, 6, 23, 16, 17];
+
+const past = { key: null, league: null, ready: false, loading: null, weeks: [], slots: [], squads: new Map(), names: null, asked: new Set(), asking: 0 };
+
+/** The league whose weeks the room reads, or null. */
+function pastLeague() {
+  const lg = state.source === 'live' && state.leagueId
+    ? { leagueId: String(state.leagueId), season: new Date().getFullYear() }
+    : savedConfig();
+  return lg && /^\d+$/.test(String(lg.leagueId)) ? { leagueId: String(lg.leagueId), season: lg.season } : null;
+}
+
+/** Read the league's finished weeks once a room; the box stays shut on any failure. */
+function loadPast() {
+  const lg = pastLeague();
+  const key = lg ? `${lg.leagueId}-${lg.season}-${state.source}` : null;
+  if (key && past.key === key && (past.ready || past.loading)) return past.loading;
+  Object.assign(past, { key, league: lg, ready: false, loading: null, weeks: [], slots: [], squads: new Map(), names: null, asked: new Set() });
+  renderPast();
+  if (!lg) return null;
+  past.loading = (async () => {
+    try {
+      configure(lg);
+      const data = capture.normalizeSchedule(await season.fetchSchedule(), { isDemo: false });
+      const { weeks, finished } = weeksOf(data);
+      const done = weeks.filter((w) => finished.has(w));
+      if (!done.length) return;
+      configure(lg);
+      const rosters = await season.fetchWeeksRosters(done);
+      if (past.key !== key) return;
+      const squads = new Map();
+      const seen = [];
+      for (const w of done) {
+        const men = new Map();
+        for (const t of rosters.get(w) || []) {
+          for (const p of t.players || []) {
+            if (men.has(Number(p.playerId))) continue;
+            men.set(Number(p.playerId), p);
+            seen.push({ playerId: Number(p.playerId), name: p.name, position: p.position });
+          }
+        }
+        squads.set(w, men);
+      }
+      // The practice pool's men, by name: the preseason file, then anyone a squad held.
+      let names = null;
+      if (state.source !== 'live') {
+        const base = await loadBaseline();
+        const filed = Object.entries((base && base.players) || {})
+          .map(([id, b]) => ({ playerId: Number(id), name: b.n, position: BASELINE_POSITIONS[b.p] }));
+        names = draftReview.nameIndex([...filed, ...seen]);
+        if (past.key !== key) return;
+      }
+      const lineupWeek = [...done].reverse().find((w) => (rosters.get(w) || []).length);
+      const slots = draftReview.slotsFromLineups(rosters.get(lineupWeek) || []);
+      Object.assign(past, { weeks: done, squads, names, slots: slots.length ? slots : ROOM_SLOTS, ready: true });
+    } catch { /* no weeks to be had: the room stays as it was */ } finally {
+      if (past.key === key) past.loading = null;
+      renderPast();
+      askPast();
+    }
+  })();
+  return past.loading;
+}
+
+/** ESPN's position ids as the preseason file writes them. */
+const BASELINE_POSITIONS = { 1: 'QB', 2: 'RB', 3: 'WR', 4: 'TE', 5: 'K', 16: 'DST' };
+
+/** A pool man's ESPN id: his own when ESPN's pool is in the room, else by name. Null when he cannot be found. */
+function pastId(p) {
+  if (!p) return null;
+  if (state.source === 'live') return Number(p.id);
+  const id = past.names ? past.names.get(draftReview.nameKey(p.name, p.pos)) : undefined;
+  return id === undefined ? null : Number(id);
+}
+
+/** A drafted man's finished weeks, as `draftReview.playedWeeks` takes them. */
+function pastMan(poolId) {
+  const p = playerById(poolId);
+  if (!p) return null;
+  const id = pastId(p);
+  const byWeek = {};
+  if (id !== null) {
+    for (const w of past.weeks) {
+      const held = past.squads.get(w) && past.squads.get(w).get(id);
+      if (held) { byWeek[w] = squadWeek(held, true); continue; }
+      const line = season.looseLine(id, w);
+      if (!line) continue;
+      const score = finite(line.actual) ?? 0;
+      byWeek[w] = { proj: finite(line.projected), act: score, counts: score, done: true };
+    }
+  }
+  return { position: p.pos, byWeek };
+}
+
+/** Ask ESPN for the weeks of my men that no squad carries. Each man's week is asked once a room. */
+function askPast() {
+  if (!past.ready || !past.league) return;
+  configure(past.league);
+  const ids = new Set();
+  const weeks = new Set();
+  for (const p of myPlayerIds().map(playerById)) {
+    const id = pastId(p);
+    if (id === null) continue;
+    for (const w of past.weeks) {
+      const k = `${w}:${id}`;
+      if (past.asked.has(k) || (past.squads.get(w) && past.squads.get(w).has(id))) continue;
+      past.asked.add(k);
+      if (season.looseLine(id, w) !== undefined) continue;
+      ids.add(id);
+      weeks.add(w);
+    }
+  }
+  if (!ids.size) return;
+  const key = past.key;
+  past.asking++;
+  const settle = () => { past.asking--; if (past.key === key) renderPast(); };
+  season.fetchLooseWeeks([...ids], [...weeks]).then(settle, settle);
+}
+
+function renderPast() {
+  const box = $('pastBox');
+  if (!box) return;
+  const on = past.ready && past.weeks.length > 0;
+  box.hidden = !on;
+  if (!on) return;
+  configure(past.league);
+  const got = draftReview.playedWeeks(myPlayerIds(), pastMan, past.weeks, past.slots);
+  const tile = (tag, v) => `<div class="slot"><span class="slot-tag">${esc(tag)}</span>` +
+    `<span class="slot-name">${v === null ? '—' : v.toFixed(1)}</span></div>`;
+  $('pastWeeks').innerHTML = tile('AVG', got.avg) + got.rows.map((r) => tile(`WK ${r.week}`, r.pts)).join('');
+  // Named only once every read is back: a man being read is not a man without numbers.
+  const none = past.asking ? [] : got.without.map(playerById).filter(Boolean).map((p) => p.name);
+  $('pastNote').textContent = 'Each finished week, the best lineup by projection and what it really scored.' +
+    (none.length ? ` No weekly numbers: ${none.join(', ')}.` : '');
 }
 
 // ------------------------------------------------------------------- results
@@ -843,14 +1002,19 @@ async function syncDraft() {
     const picks = raw?.draftDetail?.picks || [];
     if (!picks.length || picks.length < state.drafted.length) return;
 
-    const mineTeamId = state.myTeamId;
+    // WHOSE PICKS ARE MINE: the site's own team for this league, else the team
+    // in my slot (`draftReview.followedTeam`). Until 2026-11-30 nothing set
+    // this, so a followed draft left "Your roster" empty.
+    const mineTeamId = state.myTeamId = draftReview.followedTeam({
+      draft: draftReview.parseDraft(raw), leagueId: state.leagueId, slot: state.slot, connection: savedConfig(),
+    });
     state.drafted = picks
       .filter((p) => p.playerId)
       .sort((a, b) => (a.overallPickNumber || 0) - (b.overallPickNumber || 0))
       .map((p) => ({
         playerId: p.playerId,
         overall: p.overallPickNumber,
-        mine: mineTeamId != null && p.teamId === mineTeamId,
+        mine: mineTeamId != null && Number(p.teamId) === mineTeamId,
       }));
     state.syncMode = 'live';
     save();
@@ -1021,6 +1185,7 @@ async function enterRoom() {
   $('room').classList.remove('hidden');
 
   if (state.mode === 'practice') runOpponents();
+  loadPast();
   render();
   if (state.mode === 'live') startSync();
 }
@@ -1181,6 +1346,11 @@ const review = {
   // and every total as js/draft-review.js `perfectOrder` re-drafts it. Snake
   // drafts only; on an auction it falls back to 'drafted'.
   box: ['own', 'perfect'].includes(prefs.get('box')) ? prefs.get('box') : 'drafted',
+  // WHAT "PERFECT" MAXIMISES (Tim, 2026-11-29: "make a couple different settings
+  // on how to measure "perfect""): 'value' (Most value — the default, not
+  // stored), 'low' (Best worst week) or 'avg' (Best average week):
+  // js/draft-review.js `PERFECT_GOALS`.
+  goal: draftReview.PERFECT_GOALS.includes(prefs.get('goal')) ? prefs.get('goal') : 'value',
   /** ESPN reads this page load asked for, by kind — printed nowhere, read by tests and by hand. */
   reads: { draft: 0, players: 0, squads: 0, ranks: 0 },
   // WHAT IF (Tim, 2026-10-26): the swaps made, in order — `{overall, playerId}`
@@ -1203,15 +1373,17 @@ const boxOn = () => (boxPerfect() ? 'perfect' : boxOwn() ? 'own' : 'drafted');
  * are) and team totals; with a what-if on, the what-if's; everything else is
  * the same world's.
  */
+/** The goal on show: a draft with no weekly lineups to score has Most value only. */
+const goalOn = () => (review.world && review.world.perfectWeekly && review.goal !== 'value' ? review.goal : 'value');
 const shown = () => (wiOn() ? { ...review.world, ...wiBoard() }
-  : boxPerfect() ? { ...review.world, ...review.world.perfectFor(review.teamId) } : review.world);
+  : boxPerfect() ? { ...review.world, ...review.world.perfectFor(review.teamId, goalOn()) } : review.world);
 // "VS WORTH NOW" ON VALUE (Tim, 2026-10-09: "Instead of basing the "vs worth
 // now" on position in the draft, base it off of their current value - their
 // expected value based on their rank in the draft."). Only when the league's
 // frozen lines are known and the expected-value line could be drawn
 // (`world.valued`); otherwise the view is the place-based one it was.
 const onValue = () => !isPre() && Boolean(review.world && review.world.valued);
-// THE TWO PLAIN VIEWS — "Expected value" and "Value now": one figure a pick,
+// THE TWO PLAIN VIEWS — "Expected value" and "Season value" (was "Value now"): one figure a pick,
 // not a difference. They need Value; without it the page is on Value
 // difference whatever is stored (and the two tabs are hidden).
 const view = () => (isPre() ? 'pre' : onValue() && (review.compare === 'exp' || review.compare === 'val') ? review.compare : 'now');
@@ -1277,6 +1449,18 @@ function weeksOf(data) {
 }
 
 /**
+ * One man's week off a squad read (js/season.js), as every weekly figure here
+ * takes it. The week in play: a man who has finished carries his score as
+ * `projected` and what was projected as `pregame`.
+ */
+function squadWeek(p, over) {
+  const played = over || p.done === true;
+  const score = played ? (finite(p.actual) ?? (over ? 0 : finite(p.projected)) ?? 0) : null;
+  const proj = p.done === true ? finite(p.pregame) : finite(p.projected);
+  return { proj, act: score, counts: played ? score : proj, done: played };
+}
+
+/**
  * Put a draft and its weeks together: every drafted man's season week by week,
  * then the review itself.
  *
@@ -1310,12 +1494,8 @@ function assemble({ draft, data, rosters, gapOf, byes, isDemo, ranks = null, val
         m.name = p.name || m.name;
         m.position = p.position || m.position;
         m.proTeamId = p.proTeamId ?? m.proTeamId;
-        // The week in play: a man who has finished carries his score as
-        // `projected` and what was projected as `pregame` (js/season.js).
-        const played = over || p.done === true;
-        const score = played ? (finite(p.actual) ?? (over ? 0 : finite(p.projected)) ?? 0) : null;
-        const proj = p.done === true ? finite(p.pregame) : finite(p.projected);
-        m.byWeek[w] = { proj, act: score, counts: played ? score : proj, done: played };
+        m.byWeek[w] = squadWeek(p, over);
+        const proj = m.byWeek[w].proj;
         if (w <= currentWeek || m.injuryStatus === null) m.injuryStatus = p.injuryStatus || m.injuryStatus;
         if (w === currentWeek) m.glance = { avg: p.seasonAvg, proj, rank: p.posRank, pos: p.position };
       }
@@ -1344,22 +1524,32 @@ function assemble({ draft, data, rosters, gapOf, byes, isDemo, ranks = null, val
     players.set(id, { name: m.name, position: m.position, ...draftReview.seasonOf(m.byWeek, weeks) });
   }
 
-  // HIS VALUE TODAY (docs/value-plan.md). A man on a squad: the league's own
-  // figure. A man nobody holds: the same arithmetic on his own weeks left, which
-  // this page has already read (a 0 and his bye at his position's waiver line,
-  // 2026-10-22). Unknown stays unknown: no entry, a dash, and nothing in a sum.
+  // HIS VALUE OVER THE WHOLE SEASON (Tim, 2026-11-29: "don't measure value in
+  // the draft as current value (future weeks), measure it as total value (past
+  // scoring and future proj)"): js/value.js `seasonValue` off the weeks this
+  // page has already read — what he scored in the weeks played, ESPN's
+  // projection for the weeks to come, the league's same frozen lines. It is the
+  // page's ONE figure for him (`valueNow`, the name it has always had here):
+  // the column, the totals, steals and misses, the colours, the perfect draft
+  // and the what-if's list. Unknown stays unknown: no entry, a dash, and
+  // nothing in a sum.
+  // HIS CARD keeps the site's own Value (the weeks left): looked up for a man on
+  // a squad, worked out here for a man nobody holds (`cardValue`).
   const base = values && values.base ? values.base : null;
   const valueNow = new Map();
+  const cardValue = new Map();
   const held = (id) => Boolean(values && values.byId && (values.byId.has(id) || values.byId.has(Number(id))));
   if (base) {
     for (const [id, m] of men) {
       if (!m.position || !lineOf(base, m.position)) continue;
+      const bye = byeWeekOf(m, byes);
+      const v = seasonValue(base, m.position, m.byWeek, weeks, bye);
+      if (typeof v === 'number' && Number.isFinite(v)) valueNow.set(id, v);
+      if (held(id)) continue;
       const proj = {};
       for (const wk of values.weeks || []) proj[wk] = m.byWeek[wk] ? m.byWeek[wk].proj : null;
-      const own = () => valueOf(base, m.position,
-        restAvg(proj, values.weeks || [], byeWeekOf(m, byes), fillOf(base, m.position)));
-      const v = (held(id) ? values.lookup(id) : null) ?? own();
-      if (typeof v === 'number' && Number.isFinite(v)) valueNow.set(id, v);
+      const c = valueOf(base, m.position, restAvg(proj, values.weeks || [], bye, fillOf(base, m.position)));
+      if (typeof c === 'number' && Number.isFinite(c)) cardValue.set(id, c);
     }
   }
   const worth = base && preOf ? { base, now: valueNow, pre: preOf } : null;
@@ -1409,15 +1599,22 @@ function assemble({ draft, data, rosters, gapOf, byes, isDemo, ranks = null, val
   const ownRows = [...rv.rows, ...extra].filter((r) => ownerNow.has(r.playerId))
     .map((r) => ({ ...r, teamId: ownerNow.get(r.playerId) }));
 
-  // THE PERFECT DRAFT (Tim, 2026-10-22; js/draft-review.js `perfectOrder`): the
-  // SELECTED team alone, at each of its picks, takes the man worth most today
-  // from that pick to its next — his Value now when the lines are known, else
-  // his worth over the bar (`value`, what "Now" ranks on); the men in between
-  // slide one pick later. No man's numbers change, so the scales are the
-  // world's own; only the board and the team totals are new. Made for a team
-  // when it is first shown, then kept. A snake only: an auction's picks are the
-  // order men were put up, not an order anybody chose from.
+  // THE PERFECT DRAFT (Tim, 2026-10-22 and 2026-11-29; js/draft-review.js): the
+  // SELECTED team alone drafts again, taking at each of its picks any man still
+  // on the board; the men it passes over slide one pick later. What it
+  // maximises is the goal: 'value' — the largest total of what its men are
+  // worth (Season value when the lines are known, else worth over the bar,
+  // `value`), exact (`perfectOrder`); 'low' / 'avg' — the best lowest / average
+  // week of the roster held all season (`rosterWeeks`), searched in slices so
+  // the page never freezes (`perfectSearchSteps`): until it is found the entry
+  // is `pending` on the real board, then `perfectReady` draws it. No man's
+  // numbers change, so the scales are the world's own; only the board and the
+  // team totals are new. Made for a team and goal when first shown, then kept.
+  // A snake only: an auction's picks are the order men were put up, not an
+  // order anybody chose from.
   let perfectFor = null;
+  let perfectWeekly = false;
+  let perfectWeeks = 0;
   // A board in another order — the perfect draft's, or the what-if's (below):
   // its rows (every man's numbers as they are), its board and its team totals.
   const reboard = (order) => {
@@ -1431,14 +1628,52 @@ function assemble({ draft, data, rosters, gapOf, byes, isDemo, ranks = null, val
     return { rv: { ...rv, rows }, board: draftReview.boardOf({ ...draft, picks: rows }), totals: { drafted: perKey, own: perKey } };
   };
   if (draft.type !== 'auction' && rv.rows.length) {
-    const worthNow = new Map(rv.rows.map((r) => [r.playerId, valued ? r.valueNow : r.value]));
+    const worthKey = valued ? 'valueNow' : 'value';
+    const worthNow = new Map(rv.rows.map((r) => [r.playerId, r[worthKey]]));
+    const worthOf = (id) => worthNow.get(id);
+    const manOf = (id) => men.get(id) || men.get(Number(id)) || null;
+    // The weeks a roster is scored on: every week of the season (playoffs too) ESPN has projected.
+    const lineupWeeks = draftReview.countedWeeks(weeks, manOf, draft.picks.map((p) => p.playerId));
+    perfectWeekly = lineupWeeks.length > 0 && slots.length > 0;
+    perfectWeeks = lineupWeeks.length;
+    /** WHAT A GOAL MAXIMISES, for a team on a board's rows — the one figure the box prints both ways. */
+    const figureOf = (goal, rows, teamId) => {
+      if (goal === 'value') {
+        const hit = [...draftReview.teamValues(rows, worthKey)].find(([id]) => same(id, teamId));
+        return hit ? hit[1] : null;
+      }
+      const ids = rows.filter((r) => same(r.teamId, teamId)).map((r) => r.playerId);
+      const fig = draftReview.rosterFigures(draftReview.rosterWeeks(ids, manOf, lineupWeeks, slots));
+      return goal === 'low' ? fig.low : fig.avg;
+    };
     const made = new Map();
-    perfectFor = (teamId) => {
-      const key = String(teamId);
+    const waiting = new Map();
+    const entry = (goal, teamId, order, pending) => {
+      const b = reboard(order);
+      return {
+        ...b, goal, pending,
+        figures: { real: figureOf(goal, rv.rows, teamId), perfect: pending ? null : figureOf(goal, b.rv.rows, teamId) },
+      };
+    };
+    perfectFor = (teamId, goal = 'value') => {
+      const g = perfectWeekly && draftReview.PERFECT_GOALS.includes(goal) ? goal : 'value';
+      const key = `${teamId}|${g}`;
       if (made.has(key)) return made.get(key);
-      const p = reboard(draftReview.perfectOrder(draft.picks, (id) => worthNow.get(id), teamId));
-      made.set(key, p);
-      return p;
+      if (g === 'value') {
+        made.set(key, entry(g, teamId, draftReview.perfectOrder(draft.picks, worthOf, teamId), false));
+        return made.get(key);
+      }
+      if (!waiting.has(key)) {
+        // (The real board, in the perfect draft's shape, until the search ends.)
+        waiting.set(key, entry(g, teamId, draftReview.whatIfOrder(draft.picks, []), true));
+        runSliced(draftReview.perfectSearchSteps({ picks: draft.picks, teamId, goal: g, manOf, weeks: lineupWeeks, slots, worthOf }), (found) => {
+          const order = draftReview.perfectBoard(draft.picks, teamId, found.ids) || draftReview.whatIfOrder(draft.picks, []);
+          made.set(key, entry(g, teamId, order, false));
+          waiting.delete(key);
+          perfectReady(perfectFor, teamId, g);
+        });
+      }
+      return waiting.get(key);
     };
   }
 
@@ -1490,14 +1725,41 @@ function assemble({ draft, data, rosters, gapOf, byes, isDemo, ranks = null, val
     scale: heatScale(rv.rows.map((r) => r.diff)),
     preScale: heatScale(rv.rows.map((r) => r.preDiff)),
     // On Value: the differences, and each team's total against the other teams'.
-    valued, valueNow, held, lookup: values && base ? values.lookup : null,
+    valued, valueNow, cardValue, held, lookup: values && base ? values.lookup : null,
     valueScale: heatScale(rv.rows.map((r) => r.valueDiff)),
     totals,
-    // "Expected value" and "Value now": each figure against every pick's.
+    // "Expected value" and "Season value": each figure against every pick's.
     expScale: heatScale(rv.rows.map((r) => r.expected)),
     nowScale: heatScale(rv.rows.map((r) => r.valueNow)),
-    ownerNow, extra, ownRows, perfectFor, whatIf,
+    ownerNow, extra, ownRows, perfectFor, perfectWeekly, perfectWeeks, whatIf,
   };
+}
+
+/** How long one slice of the perfect draft's search may hold the page (ms). */
+const PERFECT_SLICE_MS = 12;
+
+/** Run a search generator a slice at a time, letting the page breathe between slices; `done(result)` at the end. */
+function runSliced(it, done) {
+  const clock = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now());
+  const tick = () => {
+    const t0 = clock();
+    for (;;) {
+      const step = it.next();
+      if (step.done) { done(step.value); return; }
+      if (clock() - t0 >= PERFECT_SLICE_MS) break;
+    }
+    setTimeout(tick, 0);
+  };
+  setTimeout(tick, 0);
+}
+
+/** A searched perfect draft is found: if it is the one on show, the board slides to it. */
+function perfectReady(madeBy, teamId, goal) {
+  const w = review.world;
+  if (!w || w.perfectFor !== madeBy || !boxPerfect() || !same(review.teamId, teamId) || goalOn() !== goal) return;
+  const before = boardRects();
+  renderReview();
+  slide(before);
 }
 
 /** How many games a sample man's season projection is spread over (he has no preseason file). */
@@ -1706,7 +1968,7 @@ function cardAttr(r) {
     // His Value, first on the card: looked up for a man on a squad, handed in
     // for one nobody holds (worked out here from his own weeks).
     ...(w.held && w.held(r.playerId) ? { playerId: r.playerId }
-      : w.valueNow && w.valueNow.has(r.playerId) ? { value: w.valueNow.get(r.playerId) } : {}),
+      : w.cardValue && w.cardValue.has(r.playerId) ? { value: w.cardValue.get(r.playerId) } : {}),
   }, 'dr');
   w.cards.set(r.playerId, key);
   return tipAttr(key, { go: true });
@@ -1741,6 +2003,13 @@ function renderReview() {
     // An auction has no pick order to re-draft.
     if (b.dataset.box === 'perfect') b.hidden = !w.perfectFor;
   }
+  // What "perfect" maximises: only while Perfect draft is on show.
+  $('perfectBox').hidden = !(any && boxPerfect());
+  for (const b of $('goalToggle').querySelectorAll('button')) {
+    b.classList.toggle('on', b.dataset.goal === goalOn());
+    // The two weekly goals need weeks and a lineup to score.
+    if (b.dataset.goal !== 'value') b.hidden = !w.perfectWeekly;
+  }
   $('drMain').hidden = !any;
   $('drExplain').hidden = !any;
   if (!any) { $('pageSub').textContent = w.name || ''; drawWhatIf(); return; }
@@ -1753,8 +2022,9 @@ function renderReview() {
   ].filter(Boolean).join(' · ');
   $('thAt').textContent = auction ? 'Rank' : 'Pick';
   // The plain views show the pair of figures, the one picked last.
-  $('thThen').textContent = isPre() ? 'Pre' : view() === 'val' ? 'Expected' : 'Now';
-  $('thDiff').textContent = view() === 'exp' ? 'Expected' : view() === 'val' ? 'Now' : '+/−';
+  // ("Season": his Value over the whole season. Without Value, "Now" is his place by worth now.)
+  $('thThen').textContent = isPre() ? 'Pre' : view() === 'val' ? 'Expected' : onValue() ? 'Season' : 'Now';
+  $('thDiff').textContent = view() === 'exp' ? 'Expected' : view() === 'val' ? 'Season' : '+/−';
   // ("Expected" is a wider heading than "+/−": css/app.css keeps the table in its panel.)
   $('teamTable').classList.toggle('dr-plain', isPlain());
   $('teamTable').querySelector('th.dr-paid').hidden = !auction;
@@ -1765,10 +2035,19 @@ function renderReview() {
   const whose = own ? 'has now' : perf ? 'takes in the perfect draft' : 'drafted';
   const nobody = '<p>Players nobody drafted are listed under the last round' +
     (w.valued && !isPre() ? ', with an expected value of 0' : '') + '.</p>';
+  // The perfect draft, in words: who may be taken, then what the goal on show maximises
+  // (exact for Most value; the two weekly goals are the best a search found).
+  const weekly = `Each week the best lineup by projection plays, for all ${w.perfectWeeks} weeks. A played week counts what it scored, a week to come its projection. `;
+  const goalSaid = goalOn() === 'low'
+    ? `<p><strong>Best worst week</strong>: ${weekly}This is the draft found with the highest lowest week. It is the best a search found, not proven best.</p>`
+    : goalOn() === 'avg'
+      ? `<p><strong>Best avg week</strong>: ${weekly}This is the draft found with the highest average week. It is the best a search found, not proven best.</p>`
+      : `<p><strong>Most value</strong> is the highest total ${w.valued ? 'Season value' : 'worth now'} those picks can reach. It is exact.</p>`;
   const counts = own ? nobody : perf
-    ? '<p><strong>Perfect draft</strong>: at each of its picks, the selected team takes the player with the highest ' +
-      `${w.valued ? 'Value now' : 'worth now'} from that pick up to and including its next one; the players in between each move one pick later. ` +
-      'No other team changes its picks, and every player keeps their numbers.</p>'
+    ? '<p><strong>Perfect draft</strong>: only the selected team drafts again. At each of its picks it may take any player still on the board. ' +
+      'Every other team takes players in the order they really went, so the players passed over each move one pick later. ' +
+      'Every player keeps their numbers.</p>' + goalSaid +
+      '<p><strong>Drafted</strong> and <strong>Perfect</strong> are that figure for the real draft and for this one.</p>'
     : wiOn()
       ? '<p><strong>What if</strong>: a player counts for the team whose pick they sit at, and keeps their numbers.</p>'
       : '<p>A player counts for the team that drafted them, wherever they are now.</p>';
@@ -1784,7 +2063,7 @@ function renderReview() {
       : '<p><strong>Value</strong> on the board adds up each drafted player’s preseason Value.</p>') : '') +
     (own || perf ? counts : '')
     : isPlain()
-      ? '<p><strong>Now</strong> is their Value today, in points a week.' +
+      ? '<p><strong>Season</strong> is their Value over the whole season, in points a week: scores for weeks played, projections for weeks to come.' +
       (view() === 'val' ? ' Green and red compare it with every pick in the draft.' : '') + '</p>' +
       '<p><strong>Expected value</strong> starts from the players drafted, in ESPN preseason-rank order. ' +
       'Their preseason Values make one smoothed line. ' +
@@ -1793,17 +2072,17 @@ function renderReview() {
       (auction
         ? '<p><strong>Rank</strong> is their price’s place in the draft: the most expensive player is 1, and players who cost the same share a place.</p>'
         : '') +
-      `<p><strong>Value</strong> on the board adds up ${view() === 'exp' ? 'expected value' : 'Now'} for every player a team ${whose}.</p>` +
+      `<p><strong>Value</strong> on the board adds up ${view() === 'exp' ? 'expected value' : 'Season'} for every player a team ${whose}.</p>` +
       counts
     : onValue()
-      ? '<p><strong>Now</strong> is their Value today, in points a week.</p>' +
+      ? '<p><strong>Season</strong> is their Value over the whole season, in points a week: scores for weeks played, projections for weeks to come.</p>' +
       '<p><strong>Expected value</strong> starts from the players drafted, in ESPN preseason-rank order. ' +
       'Their preseason Values make one smoothed line. ' +
       `It is read at ${auction ? 'their price rank' : 'their pick'}.</p>` +
       (auction
         ? '<p><strong>Rank</strong> is their price’s place in the draft: the most expensive player is 1, and players who cost the same share a place.</p>'
         : '') +
-      '<p><strong>+/−</strong> is Now minus expected value. Above zero is a steal, below zero a miss. ' +
+      '<p><strong>+/−</strong> is Season minus expected value. Above zero is a steal, below zero a miss. ' +
       'Green and red compare it with every pick in the draft.</p>' +
       `<p><strong>Value</strong> on the board adds up +/− for every player a team ${whose}.</p>` +
       counts
@@ -1822,8 +2101,31 @@ function renderReview() {
   clearRuns('dr');
   w.cards = new Map();
   drawBoard();
+  drawPerfect();
   drawTeam();
   drawWhatIf();
+}
+
+/**
+ * THE PERFECT DRAFT'S OWN FIGURES (Tim, 2026-11-29): what the goal on show
+ * maximises — the picks' total value, the lowest week or the average week —
+ * for the draft the team really made and for the perfect one, and the
+ * difference: its two printed ends subtracted (rounded first, then signed).
+ */
+function drawPerfect() {
+  const el = $('perfectStats');
+  if (!el) return;
+  if (!review.world || review.world.empty || !boxPerfect()) { el.innerHTML = ''; return; }
+  const p = review.world.perfectFor(review.teamId, goalOn());
+  const r1v = (v) => (finite(v) === null ? null : Math.round(v * 10) / 10);
+  const real = r1v(p.figures.real);
+  const perfect = p.pending ? null : r1v(p.figures.perfect);
+  const tile = (k, v, key) => `<div class="stat" data-fig="${key}"><div class="k">${k}</div>` +
+    `<div class="v${v === '—' || v === '…' ? ' muted' : ''}">${v}</div></div>`;
+  const blank = p.pending ? '…' : '—';
+  el.innerHTML = tile('Drafted', real === null ? '—' : valueText(real), 'real') +
+    tile('Perfect', perfect === null ? blank : valueText(perfect), 'perfect') +
+    tile('+/−', real === null || perfect === null ? blank : signedValue(r1v(perfect - real)), 'diff');
 }
 
 function drawBoard() {
@@ -1993,7 +2295,7 @@ function pickTeam(id) {
   const on = typeof popCard.popOpenOn === 'function' ? popCard.popOpenOn() : null;
   // On Perfect draft the board is the picked team's own, so it is drawn again
   // (and any card on it closed); otherwise it keeps its cells.
-  if (boxPerfect()) { closePop(); drawBoard(); } else if (!(on && on.classList && on.classList.contains('dr-pick-team'))) closePop();
+  if (boxPerfect()) { closePop(); drawBoard(); drawPerfect(); } else if (!(on && on.classList && on.classList.contains('dr-pick-team'))) closePop();
   closePicker();
   drawTeam();
   drawWhatIf();
@@ -2053,7 +2355,7 @@ function whySpec(pid) {
       rows: [
         ...went,
         { label: 'Expected value', value: valueText(r.expected) },
-        { label: 'Value now', value: valueText(r.valueNow) },
+        { label: 'Season value', value: valueText(r.valueNow) },
       ],
       total: word ? { label: word, value: signedValue(d) } : null,
       // (A man nobody drafted is not one of the picks it stands among.)
@@ -2192,7 +2494,7 @@ const manName = (pid) => {
   const r = rowById(pid);
   return r ? shortName({ name: nameOf(r), position: r.position }) : `Player ${pid}`;
 };
-/** The figure a man is weighed by in the list: Value now on Value, else his place by worth now. */
+/** The figure a man is weighed by in the list: his Season value on Value, else his place by worth now. */
 const wiFig = (r) => (review.world.valued ? r.valueNow : r.now);
 
 // ----------------------------------------------------------------- the list
@@ -2278,7 +2580,7 @@ function candSpec(pid) {
       { label: 'Now at', value: `Pick ${at.overall}` },
       { label: 'Moves to', value: `Pick ${slot.overall}` },
       { label: 'Slide one pick later', note: `picks ${slot.overall}–${at.overall - 1}`, value: `${slide} player${slide === 1 ? '' : 's'}` },
-      { label: valued ? 'Value now' : 'Worth now', value: fig(r) },
+      { label: valued ? 'Season value' : 'Worth now', value: fig(r) },
       ...(cur ? [{ label: shortName({ name: nameOf(cur), position: cur.position }), note: 'there now', value: fig(cur) }] : []),
     ],
   };
@@ -2682,8 +2984,21 @@ function initReview() {
     review.box = ['own', 'perfect'].includes(btn.dataset.box) ? btn.dataset.box : 'drafted';
     prefs.set('box', review.box === 'drafted' ? null : review.box);
     // The totals, the men nobody drafted and the words follow the box (Tim,
-    // 2026-10-22), so the board is drawn again; the men in it are the same.
+    // 2026-10-22), so the board is drawn again; the men in it are the same, and
+    // those the perfect draft moves slide to their picks (and back).
+    const before = boardRects();
     renderReview();
+    slide(before);
+  });
+  // What "perfect" maximises (Tim, 2026-11-29). Remembered; the board slides to the goal's own draft.
+  $('goalToggle').addEventListener('click', (e) => {
+    const btn = e.target.closest && e.target.closest('button[data-goal]');
+    if (!btn || btn.dataset.goal === goalOn()) return;
+    review.goal = draftReview.PERFECT_GOALS.includes(btn.dataset.goal) ? btn.dataset.goal : 'value';
+    prefs.set('goal', review.goal === 'value' ? null : review.goal);
+    const before = boardRects();
+    renderReview();
+    slide(before);
   });
   wireWhatIf();
   $('draftBoard').addEventListener('click', (e) => {

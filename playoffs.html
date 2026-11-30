@@ -16,6 +16,7 @@
 <script src="js/site-status.js" defer></script>
 <link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/playoffs-players.css">
+<link rel="stylesheet" href="css/playoffs-bracket.css">
 <style>
 /* Page-local styles. Everything else comes from css/app.css. */
 #poTeams td:not(.name), #poTeams th:not(.name) { text-align: right; }
@@ -54,6 +55,48 @@
 
   <h1>Playoffs <span id="modeBadge" class="badge demo">Demo</span></h1>
   <p class="sub" id="pageSub">A generated sample league, as of week 4.</p>
+
+  <!-- 0. The bracket and one team's guide (js/playoffs-bracket.js draws both
+          from the simulated seasons behind the Teams table below). -->
+  <section class="panel" id="poBracketPanel">
+    <div class="row spread mb-12">
+      <h2 class="h2-inline">Bracket</h2>
+      <button type="button" id="poBracketReset" disabled>Clear picks</button>
+    </div>
+    <p class="lede">The most likely bracket. Tap a team to move them on.</p>
+    <div id="poBracket"></div>
+    <details class="explain">
+      <summary>How this works</summary>
+      <div class="panel-note" id="poBracketNote"></div>
+    </details>
+  </section>
+
+  <section class="panel" id="poGuidePanel">
+    <div class="row spread mb-12">
+      <h2 class="h2-inline">Team guide</h2>
+      <div class="form-select select-wide">
+        <label for="poGuideTeam">Guide for</label>
+        <select id="poGuideTeam"></select>
+      </div>
+    </div>
+    <p class="lede">Their best seed, and who to root for in the games left.</p>
+    <p class="br-empty" id="poGuideEmpty" hidden></p>
+    <div class="br-guide" id="poGuide" hidden>
+      <div>
+        <h3>Best position</h3>
+        <div class="table-scroll"><table id="poSeedTable"></table></div>
+      </div>
+      <div>
+        <h3>Who to root for</h3>
+        <div class="table-scroll"><table id="poRootTable"></table></div>
+      </div>
+    </div>
+    <p class="panel-note" id="poGuideKey" hidden></p>
+    <details class="explain">
+      <summary>How this works</summary>
+      <div class="panel-note" id="poGuideNote"></div>
+    </details>
+  </section>
 
   <!-- 1. Every team: its chance of the playoffs and of a bye (the Schedule
           page's simulation, same inputs and seed), then its projected points

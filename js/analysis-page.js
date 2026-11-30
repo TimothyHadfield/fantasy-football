@@ -51,7 +51,6 @@ import './loose-weeks.js';
 // A PLAYER'S VALUE (Tim, 2026-10-09): pure arithmetic; the frozen lines come
 // from js/season.js. See the "Proj | Value" block below.
 import { valueOf, runValue } from './value.js';
-import * as valueChange from './value-change.js';
 import { scope } from './prefs.js';
 import { optimalLineup, slotsFromCounts } from './forecast.js';
 import { slotCountsFromLineups } from './projection.js';
@@ -120,6 +119,9 @@ import {
   HEAT_CUES_KEY, andList, standingFoot, avgTotalCard, teamSlotAverages,
   slotAvgScales as gridScales, projAvgWeeks, projAvgSeasonOver, floorsKey,
 } from './proj-avg-grid.js';
+// THE PLAYOFFS SWITCH on All teams' Proj avg (Tim, 2026-11-29): the site's one
+// rule for which weeks an average counts, and its one saved choice.
+import { playoffsOn, weekCounts, wireSwitches } from './count-weeks.js';
 
 const $ =(id) => document.getElementById(id);
 const prefs = scope('analysis');
@@ -245,7 +247,10 @@ configureStarters({
   valueBase: () => state.valueBase,
   nowSays: 'the week picked above',
 });
-configureProjAvg({ floors: () => state.floors, valueOn, asValue, valueBase: () => state.valueBase, sheetWords: true });
+configureProjAvg({
+  floors: () => state.floors, valueOn, asValue, valueBase: () => state.valueBase, sheetWords: true,
+  countPlayoffs: playoffsOn,
+});
 
 // Cache per week so flipping back to a week already loaded is instant.
 const cache = new Map(); // `${source}:${week}` -> {week, teams}
@@ -282,50 +287,20 @@ function signed(n, digits = 1) {
 /** The four switches, one per panel. */
 const SHOW_SWITCHES = ['overviewShow', 'seasonShow', 'startersShow', 'rosterShow'];
 
-/** Is the page showing Value? Never before the lines are known. */
+/**
+ * Is the page showing Value? Never before the lines are known.
+ *
+ * A saved 'change' counts as Value: from 2026-11-10 to 11-29 this switch had a
+ * third button, Change in value, which now lives on the Trade page only (Tim,
+ * 2026-11-29: "I don't think change in value is really doing anything anywhere
+ * else than the trade section."). A reader who left it there opens on Value.
+ */
 function valueOn() {
   return Boolean(state.valueBase) && (prefs.get('show') === 'value' || prefs.get('show') === 'change');
 }
 
-/**
- * CHANGE IN VALUE (Tim, 2026-11-10): everything as on Value, except a figure
- * that is ONE MAN'S OWN — a cell of All teams, Avg/wk in the roster detail,
- * Who to start's Avg — which becomes his Value now minus his Value before his
- * last game (js/value-change.js). Week-by-week cells stay Values.
- */
-function changeOn() {
-  return Boolean(state.valueBase) && prefs.get('show') === 'change';
-}
-
-/** Which of the three the switches show. */
-const shownNow = () => (changeOn() ? 'change' : valueOn() ? 'value' : 'proj');
-
-/** His change in value, the whole answer (js/value-change.js), or null. */
-function ownChange(p) {
-  const fn = state.valueLookup && typeof state.valueLookup.change === 'function' ? state.valueLookup.change : null;
-  return p && fn ? fn(p.playerId) : null;
-}
-/** Just the number, or null. */
-const changeNum = (p) => {
-  const c = ownChange(p);
-  return c && typeof c.change === 'number' ? c.change : null;
-};
-
-/** His change in a few words for a card's identity line: "Change +0.7: Value 4.3 → 5.0 since week 8". */
-function changeWords(p) {
-  const c = ownChange(p);
-  if (!c || c.change === null) return `Change —: ${valueChange.whyText(c)}`;
-  return `Change ${valueChange.changeText(c.change)}: Value ${c.then.toFixed(1)} → ${c.now.toFixed(1)} since week ${c.asOf}`;
-}
-
-/** One man's change as a cell: signed, on the one scale, his preview (then → now) on hover/tap. */
-function changeTd(p, scale, prefix = 'rc') {
-  const c = ownChange(p);
-  const v = c && typeof c.change === 'number' ? c.change : null;
-  const h = v === null ? null : heatOf(v, scale, { what: `a starting ${p.position} around the league` });
-  return `<td${h ? ` class="${h.cls}"` : ''}${v === null ? '' : ` data-v="${v}"`}` +
-    `${statCard(valueChange.changeCard(p.name, c), { prefix })}>${valueChange.changeText(v)}${heatMarkHtml(h)}</td>`;
-}
+/** Which of the two the switches show. */
+const shownNow = () => (valueOn() ? 'value' : 'proj');
 
 /** A man's projection figure as Value: to the tenth, never below 0, null when it cannot be said. */
 function asValue(p, x) {
@@ -334,7 +309,6 @@ function asValue(p, x) {
 
 /** His Value as his card prints it (js/season.js `fetchPlayerValues`), or null. */
 function ownValue(p) {
-  if (changeOn()) return changeNum(p);
   if (!p || typeof state.valueLookup !== 'function') return null;
   const v = state.valueLookup(p.playerId);
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
@@ -345,9 +319,7 @@ function valueNote(history = false) {
   if (!state.valueBase) return '';
   return '<strong>Value</strong> is points a week over the waiver line. ' +
     'Points below the starter line count half. Both lines are fixed for the season.' +
-    (history ? ' Scores under “Actual history” stay scores.' : '') +
-    ` <strong>Change in value</strong>: ${valueChange.CHANGE_NOTE} It replaces a man’s own figure ` +
-    '(a cell of All teams, Avg/wk); week-by-week cells stay Values.';
+    (history ? ' Scores under “Actual history” stay scores.' : '');
 }
 
 /** Show or hide the switches, and light the button the code says is on. */
@@ -1026,8 +998,6 @@ function gridMeasure(entry, weekGrid) {
  */
 function withValue(entry) {
   if (!entry || !valueOn()) return entry;
-  // On Change in value the cell is the man's own change (one man, one figure).
-  if (changeOn()) return { ...entry, val: changeNum(entry.p), chg: true };
   return { ...entry, val: typeof entry.v === 'number' ? asValue(entry.p, entry.v) : null };
 }
 
@@ -1079,8 +1049,7 @@ function gridCell(entry, { withPosition = false, weekGrid = false, index = null,
   // season under it, drawn by the tip card rather than crammed into a `title`.
   const ident =
     `${p.name} · ${p.position} · ${p.proTeam}${tier ? ` · ${p.injuryStatus}` : ''}` +
-    (entry.chg ? ` · ${changeWords(entry.p)}`
-      : asVal && v !== null && !bye ? ` · Value ${fmt(v)} on a projection of ${fmt(raw)}` : '') +
+    (asVal && v !== null && !bye ? ` · Value ${fmt(v)} on a projection of ${fmt(raw)}` : '') +
     (bye ? ' · on bye this week, which is what ESPN’s 0.00 means' : '') +
     (zero === 'out' ? ' · projected at 0.0 because they are ruled out, not on bye' : '');
 
@@ -1118,9 +1087,7 @@ function gridCell(entry, { withPosition = false, weekGrid = false, index = null,
   const cardIdent = heat && !run ? `${ident} · ${heat.words}` : ident;
   const key = registerRun({ ident: cardIdent, run, href, id, glance: glanceFor(p), playerId: p.playerId }, tipKey || 'g');
 
-  const shown = entry.chg
-    ? valueChange.changeText(v)
-    : v === null
+  const shown = v === null
     ? '—'
     : bye
       ? 'Bye'
@@ -2035,12 +2002,20 @@ function renderMeasureToggle(grid) {
       ? 'Every squad’s best lineup and bench, side by side.'
       : 'Every squad’s set lineup and bench.';
   }
+  // THE PLAYOFFS SWITCH: only where there is an average to change (Proj avg),
+  // and only while a playoff week is still to come.
+  const po = $('overviewPlayoffsWrap');
+  if (po) {
+    const hist = historyWeeks();
+    po.classList.toggle('hidden',
+      !(grid.key === 'avg' && spanWeeks().some((w) => isPlayoff(w) && !hist.has(w))));
+  }
   const hint = $('measureHint');
   if (hint) {
     // Once a week is history the sheet's Avg holds real scores and this does not.
     hint.textContent = grid.key === 'avg'
       ? `One column per lineup slot, averaged week by week — ` +
-        (!historyWeeks().size ? `the Avg column of Season by week, for every squad.`
+        (!historyWeeks().size && !playoffsOn() ? `the Avg column of Season by week, for every squad.`
           : projAvgSeasonOver(spanWeeks()) ? `no week is left, so the whole season.`
             : `weeks still to come only.`) +
         ` The week still sets the rest of the page.`
@@ -2067,7 +2042,8 @@ function renderOverviewNote(grid) {
   // below would have it describing a table that is not on the screen.
   if (grid.slotGrid) {
     const weeks = spanWeeks();
-    const counted = new Set(projAvgWeeks(weeks).filter((w) => !isPlayoff(w)));
+    const po = playoffsOn();
+    const counted = new Set(projAvgWeeks(weeks).filter((w) => weekCounts(w, isPlayoff, po)));
     const read = [...state.seasonWeeks.keys()].filter((w) => counted.has(w)).length;
     const regular = counted.size;
     const over = projAvgSeasonOver(weeks);
@@ -2083,6 +2059,7 @@ function renderOverviewNote(grid) {
         ? `<strong>Only weeks still to come count</strong>; a played week, or one under way, is ` +
           `left out. So this is not the Avg column of Season by week below, which averages the ` +
           `scores shown there too.`
+        : po ? ''
         : `<strong>This is the Avg column of Season by week ` +
           `below, computed for all ten squads</strong> — the same weeks, the same slots, the same ` +
           `waiver floor — so a row here and that panel cannot disagree.`)
@@ -2092,15 +2069,16 @@ function renderOverviewNote(grid) {
       `It replaced a per-player average (each man’s full-season ${season} projection over ` +
       `${SEASON_GAMES} games) because that could not see the things that decide a season: a bye ` +
       `week, a squad with two useful backs who never both start, or a slot with nobody in it. ` +
-      `<strong>${read} of ${regular} regular-season week${regular === 1 ? '' : 's'}${over ? '' : ' to come'}</strong> ` +
+      `<strong>${read} of ${regular} ${po ? '' : 'regular-season '}week${regular === 1 ? '' : 's'}${over ? '' : ' to come'}</strong> ` +
       `${read === 1 ? 'is' : 'are'} in these averages so far${read < regular
-        ? ' — the rest fill in as they arrive.' : '.'} Playoff weeks are never counted.`
+        ? ' — the rest fill in as they arrive.' : '.'} ` +
+      (po ? 'Playoff weeks are counted.' : 'Playoff weeks are never counted.')
     );
 
     parts.push(
       `<strong>Total</strong> is the whole starting lineup in an average week — each week’s lineup ` +
       `added up, then those totals averaged` +
-      (historyWeeks(weeks).size ? '' : `, which is exactly the “Starting lineup” band in the panel below`) +
+      (historyWeeks(weeks).size || po ? '' : `, which is exactly the “Starting lineup” band in the panel below`) +
       `. Rounding can leave it a tenth away from adding the columns across.`
     );
 
@@ -2569,7 +2547,6 @@ function renderRoster() {
 
   // Only this table's cards: the grids above register their own under 'g'.
   clearRuns('r');
-  clearPops('rc');
   const index = seasonIndexFor(team.id);
   // Each man's card key, so the best-lineup line above the table opens the
   // very card his row does rather than a second copy of it.
@@ -2631,9 +2608,7 @@ function renderRoster() {
           open || typeof line.actual !== 'number' ? null : round1(line.actual),
           tint.actual(p.position), `a starting ${posLabel(p)} around the league in week ${state.week}`)}
         <td data-v="${d === null ? '' : d}">${open ? '' : signed(d)}</td>
-        ${changeOn()
-          ? changeTd(p, tint.avg(p.position))
-          : heatTd(fmt(avgShown), avgShown, avg ? tint.avg(p.position) : null, `a starting ${posLabel(p)} around the league, per week`)}
+        ${heatTd(fmt(avgShown), avgShown, avg ? tint.avg(p.position) : null, `a starting ${posLabel(p)} around the league, per week`)}
         ${heatTd(fmt(p.seasonProjected, 0),
           typeof p.seasonProjected === 'number' && p.seasonProjected > 0 ? p.seasonProjected : null,
           tint.season(p.position), `a starting ${posLabel(p)} around the league, over the season`)}
@@ -2649,11 +2624,6 @@ function renderRoster() {
     if (!th) continue;
     if (th.dataset.says === undefined) th.dataset.says = th.getAttribute('title') || '';
     th.setAttribute('title', th.dataset.says + valueWords());
-  }
-  // On Change in value, Avg/wk holds each man's change and says so.
-  if (heads[7]) {
-    if (heads[7].dataset.head === undefined) heads[7].dataset.head = heads[7].textContent;
-    heads[7].textContent = changeOn() ? 'Change' : heads[7].dataset.head;
   }
   $('rosterStarters').innerHTML = starters.map(row).join('');
   $('rosterSplit').innerHTML = splitRow(projTotal, team.projectedTotal, held, columns);
@@ -5624,6 +5594,10 @@ $('measureToggle').addEventListener('click', (e) => {
   renderOverview();
 });
 
+// PLAYOFFS (Tim, 2026-11-29): whether All teams' Proj avg counts the playoff
+// weeks. A repaint: the playoff weeks are already read for Season by week.
+wireSwitches(['overviewPlayoffs'], () => repaintShown());
+
 // PROJ | VALUE (Tim, 2026-10-09): one choice for the page, a switch on each
 // panel it changes. Nothing is fetched: every number is already held.
 for (const id of SHOW_SWITCHES) {
@@ -5632,9 +5606,9 @@ for (const id of SHOW_SWITCHES) {
   box.addEventListener('click', (e) => {
     const btn = e.target.closest ? e.target.closest('button[data-show]') : null;
     if (!btn || !state.valueBase) return;
-    const show = btn.dataset.show === 'value' || btn.dataset.show === 'change' ? btn.dataset.show : 'proj';
+    const show = btn.dataset.show === 'value' ? 'value' : 'proj';
     if (show === shownNow()) return;
-    prefs.set('show', show === 'proj' ? null : show);
+    prefs.set('show', show === 'value' ? 'value' : null);
     syncShow();
     repaintShown();
   });

@@ -2697,9 +2697,9 @@ async function checkValue(c, scenario) {
   if (!(P && PA && VA && V && VP && B)) return c.out;
 
   // ---- the switch itself
-  c.ok('VALUE: with lines known, each of the four panels shows a Proj | Value | Change in value switch (Tim, 2026-11-10), Proj lit',
+  c.ok('VALUE: with lines known, each of the four panels shows a Proj | Value switch (Change in value is on Trade only, Tim 2026-11-29), Proj lit',
     P.switches.length === 4 && P.switches.every((s) => s.there && !s.hidden && s.on === 'proj' &&
-      s.pressed === 'proj' && s.labels.join('|') === 'Proj|Value|Change in value'), JSON.stringify(P.switches));
+      s.pressed === 'proj' && s.labels.join('|') === 'Proj|Value'), JSON.stringify(P.switches));
   c.ok('VALUE: one click lights Value on all four — it is one choice for the page',
     V.switches.every((s) => s.on === 'value' && s.pressed === 'value'), JSON.stringify(V.switches));
   c.ok('VALUE: THE CHOICE IS REMEMBERED in this page’s prefs',
@@ -3196,7 +3196,10 @@ async function check(scenario, boot) {
     JSON.stringify(panelOrder) === JSON.stringify(
       // Weekly totals added under All teams 2026-10-02 (Tim's new chart);
       // Proj changes "right below the season by week chart" 2026-10-05.
-      ['Data source', 'All teams', 'Weekly totals', 'Season by week', 'Proj changes', 'Who to start, week by week', 'Roster detail']),
+      // Team value by week 2026-11-30 (Tim: "make a graph in the analysis that
+      // shows team value over time"); put with the other all-league boxes,
+      // placement not yet confirmed by him.
+      ['Data source', 'All teams', 'Weekly totals', 'Team value by week', 'Season by week', 'Proj changes', 'Who to start, week by week', 'Roster detail']),
     JSON.stringify(panelOrder));
   c.ok('and there is exactly ONE all-teams panel, not the two it used to be',
     panelOrder.filter((h) => h.startsWith('All teams')).length === 1,

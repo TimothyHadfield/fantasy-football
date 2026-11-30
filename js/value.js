@@ -164,6 +164,71 @@ export function buildBase({ rostered, freeAgents, slots, teams, week = null, now
   return { v: BASE_VERSION, setAt: now, week, lines };
 }
 
+// ------------------------------------------------------------ the whole season
+//
+// Tim, 2026-11-29, of the Draft page: "don't measure value in the draft as
+// current value (future weeks), measure it as total value (past scoring and
+// future proj)." A draft is judged on the whole season, so the Draft page's
+// figure is the SAME arithmetic as `playerValue` — the same frozen lines, the
+// same half-weight band, never below 0 — over EVERY week instead of the weeks
+// left:
+//
+//   a week played     what they scored
+//   a week to come    ESPN's projection
+//   a 0 or a bye      their position's waiver line, on either side (the 0 rule
+//                     of 2026-10-22: "I do want to count the 0 everywhere, but
+//                     not as a pure 0" — the week they were out, the slot was
+//                     filled from the wire). A score BELOW 0 is a real score.
+//   no number         the week is skipped
+//
+// Every other page, and the player's card, keep `playerValue`.
+
+/**
+ * A MAN'S AVERAGE OVER THE WHOLE SEASON — what `seasonValue` is made from.
+ *
+ * @param {Object<number, {proj:number|null, act:number|null, done:boolean}>|Map} byWeek
+ *   week -> ESPN's projection, what they scored, and whether the week is played
+ *   for them (js/draft-page.js `assemble`'s shape)
+ * @param {number[]} weeks every week of the season
+ * @param {number|null} [byeWeek] their team's bye, when known
+ * @param {number|null} [fill] the base a 0 / bye counts as (`fillOf`); without
+ *   it the numbers count as they are and the bye is left out
+ * @returns {number|null} null when no week counts
+ */
+export function seasonAvg(byWeek, weeks, byeWeek = null, fill = null) {
+  const get = reader(byWeek);
+  const base = num(fill);
+  let sum = 0;
+  let n = 0;
+  let read = 0;
+  for (const w of weeks || []) {
+    const e = get(w);
+    const played = Boolean(e && e.done);
+    const x = e ? num(played ? e.act : e.proj) : null;
+    if (x !== null) read += 1;
+    if (isBye(byeWeek, w)) {
+      if (base !== null) { sum += base; n += 1; }
+      continue;
+    }
+    if (x === null) continue;
+    const out = played ? x === 0 : x <= 0;
+    sum += out && base !== null ? base : x;
+    n += 1;
+  }
+  // A man nothing at all was read for has no average, not the base.
+  return n && read ? sum / n : null;
+}
+
+/**
+ * A MAN'S VALUE OVER THE WHOLE SEASON — the Draft page's one figure for him.
+ * `valueOf` his `seasonAvg`, a 0 and his bye at his position's waiver line.
+ *
+ * @returns {number|null} as `valueOf`
+ */
+export function seasonValue(base, position, byWeek, weeks, byeWeek = null) {
+  return valueOf(base, position, seasonAvg(byWeek, weeks, byeWeek, fillOf(base, position)));
+}
+
 /**
  * A RUN OF WEEKS AS ONE VALUE (2026-10-22): an "Avg" on a Value switch is
  * `valueOf` of the run's average, never the mean of weekly Values (the half

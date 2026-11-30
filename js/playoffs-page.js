@@ -27,6 +27,7 @@ import { heatScale, heatOf, heatMarkHtml } from './heat.js';
 import { enableSort, resort } from './sortable.js';
 import { savedConfig, onConnection } from './connection.js';
 import { scope } from './prefs.js';
+import { updateBracket } from './playoffs-bracket.js';
 
 const $ = (id) => document.getElementById(id);
 const prefs = scope('playoffs');
@@ -279,6 +280,7 @@ function runSimulation(inputs) {
       runs: SIM_RUNS,
       seed: SIM_SEED,
       playoff: inputs.playoff,
+      record: true,        // what each season came to, for the Bracket and Team guide
     });
     if (token !== state.simToken || !state.data) return;
     state.sim = { key: inputs.key, result };
@@ -287,6 +289,34 @@ function runSimulation(inputs) {
 }
 
 // ---------------------------------------------------------------------- render
+
+/**
+ * ONE team's projected points in ONE playoff week, as this page prints it: the
+ * Teams table's week cells and the Bracket's Proj column both come from here,
+ * so the two can never disagree (Tim, 2026-11-30: "in the playoff bracket,
+ * show what each team is proj each week").
+ *
+ * The figure is the simulation's own for that week (`proj.get(week).get(id)`,
+ * the best legal lineup), printed to one decimal, on the one red/green scale
+ * (rule 14) measured across every team's figure for that same week.
+ *
+ * @param {Array<{id:*}>} teams every team in the league
+ * @param {Map|null} proj week -> teamId -> points
+ * @param {number[]} weeks the playoff weeks
+ * @returns {(week:number, teamId:*) => ({v:number, text:string, heat:Object|null}|null)}
+ *   null when there is no projection for that team that week
+ */
+export function weekFigures(teams, proj, weeks) {
+  const ptsOf = (w, id) => {
+    const v = proj?.get(w)?.get(id);
+    return Number.isFinite(v) && v > 0 ? v : null;
+  };
+  const scales = new Map((weeks || []).map((w) => [w, heatScale((teams || []).map((t) => ptsOf(w, t.id)))]));
+  return (week, teamId) => {
+    const v = ptsOf(week, teamId);
+    return v === null ? null : { v, text: v.toFixed(1), heat: heatOf(v, scales.get(week) || null) };
+  };
+}
 
 function render() {
   const d = state.data;
@@ -320,17 +350,28 @@ function renderTeams() {
     '</tr>';
   const cols = 3 + weeks.length;
   const tbody = table.querySelector('tbody');
-  const blank = (msg) => {
+  // The Bracket and Team guide boxes read the same run (js/playoffs-bracket.js).
+  // `known` = the inputs, handed over once nothing is still being worked out,
+  // so a bracket whose games are already final can be drawn without odds.
+  // `figure`: a team's projection in a playoff week, for this table's week
+  // columns and the bracket's Proj column alike.
+  const figure = weekFigures(d.teams, state.proj, weeks);
+  const bracketBoxes = (sim, message, known = null) => updateBracket({
+    data: d, inputs: known, sim, message, myTeamId: state.myTeamId,
+    runs: SIM_RUNS, seed: SIM_SEED, pct: pctText, proj: figure,
+  });
+  const blank = (msg, known = null) => {
     tbody.innerHTML = `<tr class="empty-row"><td colspan="${cols}">${msg}</td></tr>`;
     $('poKey').hidden = true;
     $('poNote').innerHTML = noteHtml(null);
+    bracketBoxes(null, msg, known);
   };
 
   if (state.pending) return blank('Reading ESPN’s projections…');
   const inputs = simInputs();
   if (!inputs) return blank('No teams in this league yet.');
   if (!inputs.games.length && !weeks.some((w) => state.proj?.get(w))) {
-    return blank('The regular season is decided: nothing left to play out.');
+    return blank('The regular season is decided: nothing left to play out.', inputs);
   }
   if (inputs.games.length && !inputs.playable) return blank('No projection for the games left, so nothing to play out.');
   if (!state.sim || state.sim.key !== inputs.key) {
@@ -339,35 +380,32 @@ function renderTeams() {
     return;
   }
   const sim = state.sim.result;
-  if (!sim) return blank('This season could not be simulated.');
+  if (!sim) return blank('This season could not be simulated.', inputs);
+  bracketBoxes(sim, '', inputs);
 
   const byId = new Map(sim.teams.map((t) => [t.teamId, t]));
-  const ptsOf = (w, id) => {
-    const v = state.proj?.get(w)?.get(id);
-    return Number.isFinite(v) && v > 0 ? v : null;
-  };
   const rows = d.teams.map((t) => ({
     id: t.id,
     name: t.name,
     pPlayoffs: byId.get(t.id)?.pPlayoffs ?? null,
     pBye: byId.get(t.id)?.pBye ?? null,
-    pts: weeks.map((w) => ptsOf(w, t.id)),
+    pts: weeks.map((w) => figure(w, t.id)),
   }));
   // Most likely to make it first, then the bye, then the name.
   rows.sort((a, b) => (b.pPlayoffs ?? -1) - (a.pPlayoffs ?? -1) ||
     (b.pBye ?? -1) - (a.pBye ?? -1) || String(a.name).localeCompare(String(b.name)));
 
   // THE ONE RED/GREEN SCALE (rule 14), per column: the two chances with the
-  // Schedule page's probability guard, each week's points with the default.
+  // Schedule page's probability guard, each week's points with the default
+  // (inside `weekFigures`).
   const scales = {
     playoffs: heatScale(rows.map((r) => r.pPlayoffs), { minSpread: PCT_MIN_SPREAD }),
     bye: heatScale(rows.map((r) => r.pBye), { minSpread: PCT_MIN_SPREAD }),
-    weeks: weeks.map((_, i) => heatScale(rows.map((r) => r.pts[i]))),
   };
+  const drawn = (v, text, h) => `<td data-v="${v}"${h ? ` class="${h.cls}"` : ''}>${text}${heatMarkHtml(h)}</td>`;
   const cell = (v, text, scale) => {
     if (v === null || v === undefined || !Number.isFinite(v)) return `<td>${dash}</td>`;
-    const h = heatOf(v, scale);
-    return `<td data-v="${v}"${h ? ` class="${h.cls}"` : ''}>${text}${heatMarkHtml(h)}</td>`;
+    return drawn(v, text, heatOf(v, scale));
   };
 
   tbody.innerHTML = rows.map((r) => {
@@ -376,7 +414,7 @@ function renderTeams() {
       `<td class="name">${esc(r.name)}</td>` +
       cell(r.pPlayoffs, pctText(r.pPlayoffs), scales.playoffs) +
       cell(r.pBye, pctText(r.pBye), scales.bye) +
-      r.pts.map((v, i) => cell(v, Number.isFinite(v) ? v.toFixed(1) : '', scales.weeks[i])).join('') +
+      r.pts.map((f) => (f ? drawn(f.v, f.text, f.heat) : `<td>${dash}</td>`)).join('') +
       '</tr>';
   }).join('');
   resort(table);

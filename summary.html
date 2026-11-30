@@ -68,6 +68,89 @@
 .send-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 14px 0 12px; }
 .send-row button { min-height: 40px; }
 
+/* THE CHART BOX'S CONTROL ROW: "Before week" and Send, on one line at every
+ * width (`.row` puts their feet level; the select keeps its content width so
+ * the pair never wraps on a phone). */
+.sum-ctl { margin: 0 0 12px; flex-wrap: nowrap; }
+.sum-ctl .form-select { width: auto; flex: 0 0 auto; }
+.sum-ctl select { min-width: 84px; }
+.sum-ctl button { min-height: 40px; }
+
+/* THE SEND POP-UP — the Trade page's `.modal` frame, the same rules (see the
+ * long note there): fixed over the page with its own backdrop element, the
+ * card the scroll container, `dvh` after `vh`, and a sheet pinned to the foot
+ * of the screen on a phone (the media block below). 820px holds the 760px
+ * image at its own size. */
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+}
+.modal-back { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.62); }
+.modal-card {
+  position: relative;
+  width: min(100%, 820px);
+  max-height: 86vh;
+  max-height: 86dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px var(--pad-panel) 18px;
+  background: var(--panel);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-4);
+  box-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.8);
+}
+.modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.modal-head h2 { margin: 0; }
+.modal-x { flex: 0 0 auto; min-height: 44px; }
+.modal-card .lede { margin-top: 0; }
+
+/* OVER TIME: ten lines on the house graph (`.pa-svg` in app.css). The reader's
+ * own line and a highlighted one are heavier; with either, the rest are dimmed.
+ * The graph keeps its height while it is empty, so nothing below it moves. */
+#trendToggle { margin: 0 0 12px; }
+#trendChart { min-height: 240px; }
+.st-svg .st-line { fill: none; stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
+.st-svg .st-line.mine, .st-svg .st-line.hi { stroke-width: 3; }
+.st-svg .st-line.dim, .st-svg .st-pt.dim .st-dot { opacity: 0.6; }
+.st-svg.st-picked .st-line.dim, .st-svg.st-picked .st-pt.dim .st-dot { opacity: 0.25; }
+.st-svg .st-dot { stroke: var(--panel); stroke-width: 1; }
+.st-svg .st-pt { cursor: pointer; outline: none; }
+.st-svg .st-pt:hover .st-dot, .st-svg .st-pt:focus-visible .st-dot { stroke: var(--text); stroke-width: 2; opacity: 1; }
+.st-svg .st-zero { stroke: var(--line-2); }
+.st-legend {
+  display: grid;
+  /* 160px: two names a row on a phone, four on a laptop, a full name in each. */
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 6px;
+  max-width: 720px;
+  margin-top: 10px;
+}
+.st-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 10px;
+  background: transparent;
+  font-size: 13px;
+  text-align: left;
+}
+.st-chip i { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; }
+.st-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-chip.mine span { font-weight: 700; }
+.st-chip.on { border-color: var(--text); background: var(--panel-3); }
+
 /* LUCK, title and loser all read better with the digits aligned. */
 #summaryTable td.num, #summaryTable th.num { text-align: right; font-variant-numeric: tabular-nums; }
 /* The Chance column's tag: which figure the cell is (BYE / PLAYOFF / LOSER). */
@@ -78,7 +161,18 @@
    css/app.css is linked BEFORE this block, so a page-local fixed width can only
    be overridden page-locally - see the phone section of PROGRESS.md. */
 @media (max-width: 760px) {
-  .form-select { width: 100%; }
+  .sum-ctl button { min-height: 44px; }
+  .sum-ctl select { min-height: 44px; }
+  /* The pop-up becomes a sheet, as on Trade. */
+  .modal { padding: 0; align-items: flex-end; }
+  .modal-card {
+    width: 100%;
+    max-height: 88vh;
+    max-height: 88dvh;
+    border-width: 1px 0 0;
+    border-radius: var(--r-4) var(--r-4) 0 0;
+    box-shadow: 0 -16px 40px -12px rgba(0, 0, 0, 0.85);
+  }
   .send-row { gap: 8px; }
   .send-row button { flex: 1 1 100%; min-height: 44px; }
   .sharetext { font-size: 11.5px; padding: 10px; }
@@ -136,15 +230,7 @@ div.panel-note > p:last-child { margin-bottom: 0; }
         <button type="button" data-src="demo" class="on">Demo data</button>
         <button type="button" data-src="live">My ESPN league</button>
       </div>
-      <div class="form-select">
-        <label for="weekSelect">Summary through week</label>
-        <select id="weekSelect"></select>
-      </div>
     </div>
-    <p class="ctl-hint" id="weekHint">
-      Weeks up to and including this one count as decided; the simulation plays out
-      the rest.
-    </p>
     <div id="sourceStatus" class="panel-note"></div>
   </section>
 
@@ -152,6 +238,18 @@ div.panel-note > p:last-child { margin-bottom: 0; }
   <section class="panel">
     <h2>The chart</h2>
     <p class="lede">Each manager&rsquo;s luck so far, chance of winning the title, and most open bye, playoff or last-place chance.</p>
+    <!-- THE BOX'S ONE CONTROL ROW (Tim, 2026-11-29). "Before week ___" picks
+         which week's summary this is: the option's VALUE is the last week
+         counted (what it always was), its label the week after. Opens on the
+         current one. Send opens the image, the text copy and the three send
+         buttons in the pop-up at the foot of this file. -->
+    <div class="row sum-ctl" id="chartControls">
+      <div class="form-select">
+        <label for="weekSelect">Before week</label>
+        <select id="weekSelect"></select>
+      </div>
+      <button type="button" id="sendOpen" aria-haspopup="dialog">Send&hellip;</button>
+    </div>
     <div class="table-scroll"><table id="summaryTable">
       <thead><tr>
         <!-- ONE PLAIN SENTENCE A HEADING (docs/previews-plan.md). The formula,
@@ -181,8 +279,50 @@ div.panel-note > p:last-child { margin-bottom: 0; }
     </details>
   </section>
 
-  <section class="panel">
-    <h2>Send it</h2>
+  <!-- OVER TIME (Tim, 2026-11-29: "add graphs that show … how user's place or
+       other things have changed over time throughout the week"). One line a
+       manager, week by week, one graph at a time. It opens on Place; the two
+       chances simulate their past weeks only when asked for. Drawn by
+       js/summary-trend.js from this page's own numbers. -->
+  <section class="panel" id="trendPanel">
+    <h2>Over time</h2>
+    <p class="lede">How each manager has moved, week by week.</p>
+    <div class="segmented" id="trendToggle">
+      <button type="button" data-metric="place" class="on">Place</button>
+      <button type="button" data-metric="title">Title %</button>
+      <button type="button" data-metric="playoffs">Playoff %</button>
+      <button type="button" data-metric="luck">Luck</button>
+    </div>
+    <div class="pa-chart" id="trendChart"></div>
+    <div class="st-legend" id="trendLegend"></div>
+    <p class="panel-note" id="trendStatus"></p>
+    <details class="explain">
+      <summary>How this works</summary>
+      <div class="panel-note" id="trendNote"></div>
+    </details>
+  </section>
+
+</div>
+
+<!-- SEND IT, AS A POP-UP (Tim, 2026-11-29: "Summarize the messages you can send
+     out into something small or a pop-up or something so it doesn't take up all
+     of the summary section"). Everything the old "Send it" box held, unchanged
+     and under the same ids: the image, Share / Download / Copy, the text copy.
+     One tap on Send in The chart box opens it.
+
+     The Trade page's pop-up, the same frame: a <body> child (a fixed element
+     inside a scrolled ancestor is placed against that ancestor), `hidden`
+     until asked for, a real backdrop element to tap, `role="dialog"` with no
+     `aria-modal` and no focus trap — focus is placed on Close on the way in and
+     handed back on the way out. The canvas is drawn while it is closed, so the
+     picture is ready the moment it opens. -->
+<div class="modal" id="sendModal" hidden>
+  <div class="modal-back" id="sendBack"></div>
+  <div class="modal-card" id="sendPanel" role="dialog" aria-labelledby="sendTitle">
+    <div class="modal-head">
+      <h2 id="sendTitle">Send it</h2>
+      <button type="button" class="modal-x" id="sendClose">Close</button>
+    </div>
     <p class="lede">The chart as an image for the group chat, with a plain-text copy underneath.</p>
     <div class="card-wrap" id="cardWrap">
       <canvas id="shareCanvas" aria-label="The weekly summary chart, drawn as an image."></canvas>
@@ -208,8 +348,7 @@ div.panel-note > p:last-child { margin-bottom: 0; }
         saves the PNG; Copy as text puts the same chart on the clipboard.
       </p>
     </details>
-  </section>
-
+  </div>
 </div>
 
 <script type="module" src="js/summary-page.js"></script>

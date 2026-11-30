@@ -178,6 +178,15 @@
 .slot-name { font-weight: 600; }
 .slot.empty .slot-name { color: #b45309; font-weight: 500; }
 
+/* "Your weeks so far" sits under the roster in the row's first column: two
+   panels stacked, filling the column between them. With the second one hidden
+   the roster has the column to itself, as before. The weeks are the roster's
+   own tiles, narrower, with the score at the right edge. */
+.panel-stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.panel-stack > .panel { margin-bottom: 0; flex: 1 1 auto; }
+.slot-grid.weeks { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+.slot-grid.weeks .slot-name { margin-left: auto; font-variant-numeric: tabular-nums; }
+
 /* ---------------------------------------------------------------- the log */
 
 .pick-log { display: flex; flex-wrap: wrap; gap: 5px; }

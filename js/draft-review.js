@@ -83,6 +83,7 @@
 import { optimalLineup, simulateSeason } from './forecast.js';
 import { standingsKey } from './capture.js';
 import { valueOf, isBase } from './value.js';
+import { SLOT_ELIGIBILITY } from './espn.js';
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const round1 = (v) => Math.round(v * 10) / 10;
@@ -598,48 +599,633 @@ export function teamReview(rows, teamId, key = 'diff', { plain = false } = {}) {
 // drafted the best ("best" based on current player value), for each round of
 // the draft that they were actually in, what would their team look like?"):
 //
-// ONLY THE SELECTED TEAM picks. Its own picks are walked in order. At its pick
-// P its window is the men on the board at picks P … its next pick, that pick
-// included — to the end of the draft for its last pick. (Tim, 2026-10-22:
-// "include youre next draft position as a potential selection. This will
+// ONLY THE SELECTED TEAM picks, and (first build, 2026-10-22) it picked one
+// pick at a time: at its pick P, the man worth most from P to its next pick.
+// ("include youre next draft position as a potential selection. This will
 // hopefully remove "traps" where the user picks twice in a row so the
-// calculation just keeps the origional first pick.") It takes the one worth most today;
-// he moves to P and the men from P to where he stood each slide one pick
-// later, so every slot stays filled and the others keep their order. Other
-// teams' slots just get whoever slides into them. Of equals the earlier man is
-// taken, so when the best in the window is already at P nothing moves.
-// ("12-26" in his words is taken as 14-26: his example moves Walker up and
-// shifts 14-22.) NO MAN'S NUMBERS CHANGE: only where he sits on the board.
+// calculation just keeps the origional first pick.")
+//
+// THE TRUE MAXIMUM, AND THREE WAYS TO MEASURE "PERFECT" (Tim, 2026-11-29:
+// "could you also improve our algorithm with the perfect draft to optimize for
+// the absolute max value we could get, assuming reasonable decisions from the
+// other users? … make a couple different settings on how to measure "perfect".
+// for now, make it so You can optimize for max value (what we talked about),
+// or maximum lowest weekly score (making the the lowest weekly score you would
+// get if you played the specific players with the highest proj, and were
+// limited by the positions. (this is more realistic because you have to
+// ballence position in the draft with your team, not just select the players
+// with the highest value). Also allow to filter "perfect" by highest avg
+// scoring (if you played the players with the highest proj on your team each
+// week.)"). docs/perfect-draft-plan.md.
+//
+// WHO IS AVAILABLE ("reasonable decisions from the other users"), the same for
+// every goal: the other managers get no hindsight. They keep drafting in the
+// order they really did — each takes the earliest man of the real order still
+// on the board. At each of its own picks the selected team may take ANY man
+// still on the board; the men it passes over each slide one pick later
+// (`shiftUp`'s move), so every slot stays filled and the others keep their
+// order. NO MAN'S NUMBERS CHANGE: only where he sits on the board.
+//
+// THE RULE THAT FOLLOWS (`fits`): number the men by where they were really
+// taken. A team picking at p1 < p2 < … < pk can finish with a set of k men if
+// and only if, for every j, at most j − 1 of them were really taken before
+// pick pj — it cannot end up holding two men who were both gone by its second
+// pick. tests/test-perfect-draft.mjs proves it against every re-draft played
+// out pick by pick.
+//
+//   'value'  MOST VALUE: the largest summed worth. EXACT. The rule is a nest of
+//            "at most j − 1 of the first pj − 1 men" limits (a laminar matroid),
+//            where going through the men from the highest worth down and
+//            keeping each one that still fits is the true maximum. Of equals,
+//            the team's own picks first, then the earlier man, so nothing moves
+//            needlessly.
+//   'low'    BEST WORST WEEK: the roster whose lowest weekly score is highest.
+//   'avg'    BEST AVERAGE WEEK: the roster whose average weekly score is highest.
+//            A week's score is `rosterWeeks`: the men drafted are held all
+//            season, ESPN's projection picks the best legal lineup (`lineupOf`,
+//            the what-if's own), a played week scores what that lineup scored
+//            and a week to come its projection. Neither has a simple rule, so
+//            they are SEARCHED (`perfectSearchSteps`): BEST FOUND, not proven.
+
+/** The three ways to measure "perfect", as stored. */
+export const PERFECT_GOALS = ['value', 'low', 'avg'];
+
+const sameTeam = (a, b) => String(a) === String(b);
+/** Ids in one fixed order, so a roster's lineups never depend on the order it was handed in. */
+const idOrder = (a, b) => (Number(a) - Number(b)) || String(a).localeCompare(String(b));
+
+/** The draft in pick order, and the team's slots as places in that order (a man's place: where he was really taken). */
+function seatsOf(picks, teamId) {
+  const slots = (picks || []).slice().sort((a, b) => a.overall - b.overall);
+  const mine = [];
+  slots.forEach((p, i) => { if (sameTeam(p.teamId, teamId)) mine.push(i); });
+  return { slots, mine };
+}
+
+/** THE RULE, on places in ascending order: the j-th man is not from before the team's j-th slot. */
+const fits = (sorted, mine) => sorted.length <= mine.length && sorted.every((r, j) => r >= mine[j]);
+
+/** `sorted` with `m` put in its place (a new array). */
+function withMan(sorted, m) {
+  const out = sorted.slice();
+  let i = out.length;
+  while (i > 0 && out[i - 1] > m) i--;
+  out.splice(i, 0, m);
+  return out;
+}
 
 /**
- * The perfect draft's order, for one team.
+ * The draft played out: at its j-th slot the team takes the man from place
+ * `seq[j]`; every other slot takes the earliest man still on the board.
+ * @returns {number[]|null} slot -> the place its man came from; null when a man
+ *   the team wants is already gone
+ */
+function playOut(n, mine, seq) {
+  const taken = new Uint8Array(n);
+  const men = new Array(n);
+  let head = 0;
+  let j = 0;
+  for (let i = 0; i < n; i++) {
+    if (j < mine.length && mine[j] === i) {
+      const m = seq[j++];
+      if (!(m >= 0 && m < n) || taken[m]) return null;
+      taken[m] = 1;
+      men[i] = m;
+    } else {
+      while (taken[head]) head++;
+      taken[head] = 1;
+      men[i] = head;
+    }
+  }
+  return men;
+}
+
+/**
+ * WHICH OF ITS PICKS TAKES WHOM, for a set the rule allows: the seating nearest
+ * the real draft. Pick by pick, the team's own man of that pick when it holds
+ * him and the rest can still be had; else the earliest newcomer; else another
+ * of its own men early. (The rest can be had when taking them earliest-first works.)
+ */
+function seat(n, mine, set) {
+  const left = new Set(set);
+  const homes = new Set(mine);
+  const seq = [];
+  for (let j = 0; j < mine.length; j++) {
+    const rest = [...left].sort((a, b) => a - b);
+    const tryInOrder = [
+      ...(left.has(mine[j]) ? [mine[j]] : []),
+      ...rest.filter((m) => !homes.has(m)),
+      ...rest.filter((m) => homes.has(m) && m !== mine[j]),
+    ];
+    const took = tryInOrder.find((c) => playOut(n, mine, [...seq, c, ...rest.filter((m) => m !== c)]));
+    if (took === undefined) return null;
+    seq.push(took);
+    left.delete(took);
+  }
+  return seq;
+}
+
+/** A roster's men as places in the real draft, ascending; null when it is not a roster of the team's size made of drafted men. */
+function placesOf(slots, mine, ids) {
+  const place = new Map(slots.map((p, i) => [String(p.playerId), i]));
+  const set = new Set();
+  for (const id of ids || []) {
+    const at = place.get(String(id));
+    if (at === undefined) return null;
+    set.add(at);
+  }
+  return set.size === mine.length && (ids || []).length === mine.length ? [...set].sort((a, b) => a - b) : null;
+}
+
+/**
+ * CAN THE TEAM FINISH WITH THESE MEN? (the rule above)
+ * @param {Array<{overall:number, teamId:number, playerId:number}>} picks the real draft
+ * @param {Array} ids as many drafted men as the team has picks
+ */
+export function perfectLegal(picks, teamId, ids) {
+  const { slots, mine } = seatsOf(picks, teamId);
+  const set = placesOf(slots, mine, ids);
+  return Boolean(set) && fits(set, mine);
+}
+
+/**
+ * THE BOARD ON WHICH THE TEAM ENDS WITH THESE MEN — `perfectOrder`'s shape.
+ * Each of its own men it still holds stays at his own pick where that can be
+ * (the earliest picks first), so only the men who must move do.
+ * @returns {Array<object>|null} null when the rule does not allow the roster
+ */
+export function perfectBoard(picks, teamId, ids) {
+  const { slots, mine } = seatsOf(picks, teamId);
+  const set = placesOf(slots, mine, ids);
+  if (!set || !fits(set, mine)) return null;
+  const seq = seat(slots.length, mine, set);
+  const men = seq && playOut(slots.length, mine, seq);
+  if (!men) return null;
+  return slots.map((p, i) => ({ ...p, playerId: slots[men[i]].playerId, from: slots[men[i]].overall }));
+}
+
+/**
+ * MOST OF A FIGURE THE RULE ALLOWS, as places: the men from the highest figure
+ * down, each kept when the set still fits. Of equals: the team's own picks,
+ * then the earlier man.
+ */
+function bestSet(n, mine, figureAt) {
+  const home = new Set(mine);
+  const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => {
+    const fa = figureAt(a);
+    const fb = figureAt(b);
+    if (fa !== fb) return fb > fa ? 1 : -1;
+    return (home.has(b) ? 1 : 0) - (home.has(a) ? 1 : 0) || a - b;
+  });
+  let chosen = [];
+  for (const m of order) {
+    if (chosen.length === mine.length) break;
+    const trial = withMan(chosen, m);
+    if (fits(trial, mine)) chosen = trial;
+  }
+  return chosen;
+}
+
+/**
+ * The perfect draft's order for one team on MOST VALUE: the true maximum of
+ * its picks' summed worth (see above).
  *
  * @param {Array<{overall:number, teamId:number, playerId:number}>} picks in pick order
- * @param {function(number):number|null} worthOf playerId -> what he is worth
- *   today; a man with none is never taken over a man with one
+ * @param {function(number):number|null} worthOf playerId -> what he is worth;
+ *   a man with none is never taken over a man with one
  * @param {number|string} teamId the team that picks perfectly; no other does
  * @returns {Array<object>} one a slot, in pick order: the slot's own pick
  *   (overall, round, roundPick, teamId, bid, keeper) with the man who fills it
  *   (`playerId`) and where he was really taken (`from`, his overall pick)
  */
 export function perfectOrder(picks, worthOf, teamId) {
-  const slots = (picks || []).slice().sort((a, b) => a.overall - b.overall);
-  const from = new Map(slots.map((p) => [p.playerId, p.overall]));
-  const worth = (id) => {
-    const v = num(worthOf ? worthOf(id) : null);
+  const { slots, mine } = seatsOf(picks, teamId);
+  const worth = slots.map((p) => {
+    const v = num(worthOf ? worthOf(p.playerId) : null);
     return v === null ? -Infinity : v;
-  };
-  const men = slots.map((p) => p.playerId);
-  for (let i = 0; i < slots.length; i++) {
-    if (String(slots[i].teamId) !== String(teamId)) continue;
-    // The window runs to its next pick AND INCLUDES IT (the last pick: to the end).
-    let end = slots.length - 1;
-    for (let j = i + 1; j < slots.length; j++) if (slots[j].teamId === slots[i].teamId) { end = j; break; }
-    let best = i;
-    for (let k = i + 1; k <= end; k++) if (worth(men[k]) > worth(men[best])) best = k;
-    shiftUp(men, i, best);
+  });
+  const set = bestSet(slots.length, mine, (i) => worth[i]);
+  return perfectBoard(picks, teamId, set.map((i) => slots[i].playerId)) || slots.map((p) => ({ ...p, from: p.overall }));
+}
+
+// ------------------------------------------------ a roster's weeks (goals 2, 3)
+
+/** The weeks that count: those ESPN projected at least one of these men for. */
+export function countedWeeks(weeks, manOf, ids) {
+  const men = (ids || []).map((id) => (manOf ? manOf(id) : null)).filter(Boolean);
+  return (weeks || []).filter((w) => men.some((m) => m.byWeek && m.byWeek[w] && num(m.byWeek[w].proj) !== null));
+}
+
+/** One man's week as `lineupOf` takes it: ESPN's projection picks the lineup, `counts` is what the week scores. */
+const weekEntry = (id, m, w) => {
+  const e = m.byWeek ? m.byWeek[w] : null;
+  return { playerId: id, position: m.position, proj: e ? num(e.proj) : null, act: e ? num(e.counts) : null };
+};
+
+/**
+ * A ROSTER HELD ALL SEASON, WEEK BY WEEK: each week the best legal lineup by
+ * ESPN's projection (`lineupOf`) and what it scores — what it really scored in
+ * a played week, its projection in a week to come.
+ *
+ * @param {Array} ids the men
+ * @param {function(number):{position:string, byWeek:Object}|null} manOf a man's
+ *   weeks: `byWeek[w] = {proj, act, counts, done}` (js/draft-page.js `assemble`)
+ * @param {number[]} weeks the weeks that count (`countedWeeks`)
+ * @param {number[]} slots one team's starting lineup
+ * @returns {Array<{week:number, pts:number, proj:number, starters:Array}>}
+ */
+export function rosterWeeks(ids, manOf, weeks, slots) {
+  const men = (ids || []).slice().sort(idOrder).map((id) => ({ id, m: manOf ? manOf(id) : null }))
+    .filter((x) => x.m && x.m.position);
+  return (weeks || []).map((w) => {
+    const lu = lineupOf(men.map(({ id, m }) => weekEntry(id, m, w)), slots);
+    return { week: w, pts: lu.act, proj: lu.proj, starters: lu.starters.map((s) => s.playerId) };
+  });
+}
+
+/** What goals 2 and 3 are measured on: the lowest week, the average week (and the total, the weeks). */
+export function rosterFigures(rows) {
+  const pts = (rows || []).map((r) => num(r && r.pts)).filter((v) => v !== null);
+  if (!pts.length) return { low: null, avg: null, total: 0, weeks: 0 };
+  const total = pts.reduce((a, b) => a + b, 0);
+  return { low: Math.min(...pts), avg: total / pts.length, total, weeks: pts.length };
+}
+
+// ------------------------------------ the weeks already played (the Draft room)
+//
+// Tim, 2026-11-30: "in the draft room, if you draft midway through the season,
+// show what you would have scored each week if you played the player with the
+// highest proj for all the weeks that have already finished."
+//
+// THE SAME WEEKLY LINEUPS as goals 2 and 3 (`rosterWeeks`), over the finished
+// weeks only: each week the best legal lineup by that week's projection, scored
+// with what those men really scored. An empty slot scores nothing, so the
+// figures climb as the team fills. A man with no projection in a week sits that
+// week out — his score never picks him.
+
+/**
+ * @param {Array} ids the men drafted so far
+ * @param {function(number):{position:string, byWeek:Object}|null} manOf as `rosterWeeks`
+ * @param {number[]} weeks the FINISHED weeks
+ * @param {number[]} slots one team's starting lineup
+ * @returns {{ rows: Array<{week:number, pts:number, starters:Array}>, avg: number|null, without: Array }}
+ *   `avg` the plain average of those weeks; `without` the men with no weekly
+ *   numbers at all, who are left out
+ */
+export function playedWeeks(ids, manOf, weeks, slots) {
+  const rows = rosterWeeks(ids, manOf, weeks, slots).map(({ week, pts, starters }) => ({ week, pts, starters }));
+  const without = (weeks || []).length ? (ids || []).filter((id) => {
+    const m = manOf ? manOf(id) : null;
+    return !m || !m.position || !weeks.some((w) => m.byWeek && m.byWeek[w] && num(m.byWeek[w].proj) !== null);
+  }) : [];
+  return { rows, avg: rosterFigures(rows).avg, without };
+}
+
+/**
+ * WHOSE PICKS ARE MINE in a draft the room is following. The site's own team
+ * for that league comes first: the one the connection holds (js/connection.js
+ * `savedConfig().teamId`, what every page pre-picks "your team" from) when the
+ * draft is the connected league's. Otherwise the room's own "your slot": the
+ * team that made that pick of a snake's first round, once it has. Null when
+ * neither says — an auction has no slots.
+ *
+ * @param {Object} o
+ * @param {{type:string, picks:Array}|null} o.draft `parseDraft(...)`
+ * @param {string|number} o.leagueId the league being followed
+ * @param {number} o.slot the room's "your slot" (1 = first pick)
+ * @param {{leagueId, teamId}|null} o.connection `savedConfig()`
+ * @returns {number|null} the team id
+ */
+export function followedTeam({ draft, leagueId, slot, connection }) {
+  if (connection && connection.teamId !== null && connection.teamId !== undefined && connection.teamId !== '' &&
+      String(connection.leagueId) === String(leagueId) && Number.isFinite(Number(connection.teamId))) {
+    return Number(connection.teamId);
   }
-  return slots.map((p, i) => ({ ...p, playerId: men[i], from: from.get(men[i]) }));
+  if (!draft || draft.type !== 'snake') return null;
+  const at = (draft.picks || []).find((p) => p.overall === Number(slot));
+  return at ? at.teamId : null;
+}
+
+/**
+ * ONE KEY FOR A MAN BY NAME, for a pool that carries no ESPN ids (the practice
+ * pool, js/draft-demo.js): lower case, letters and digits only, a trailing
+ * Jr / Sr / II–V dropped, with his position. Null without a name.
+ */
+export function nameKey(name, position) {
+  const words = String(name || '').toLowerCase().replace(/[^a-z0-9 ]/g, '').split(/\s+/).filter(Boolean);
+  while (words.length > 1 && /^(jr|sr|ii|iii|iv|v)$/.test(words[words.length - 1])) words.pop();
+  return words.length ? `${words.join('')}|${position || ''}` : null;
+}
+
+/** `nameKey` -> ESPN id over these men. A key two men share finds neither: a wrong man's weeks are worse than none. */
+export function nameIndex(men) {
+  const index = new Map();
+  const twice = new Set();
+  for (const m of men || []) {
+    const key = nameKey(m && m.name, m && m.position);
+    if (key === null || m.playerId === null || m.playerId === undefined) continue;
+    if (index.has(key) && index.get(key) !== m.playerId) twice.add(key);
+    else index.set(key, m.playerId);
+  }
+  for (const key of twice) index.delete(key);
+  return index;
+}
+
+// ------------------------------------------------------------- the search
+//
+// BEST WORST WEEK / BEST AVERAGE WEEK. From each of a few starting rosters
+// (the Most value answer, the real draft, the most season points), ONE MAN IS
+// SWAPPED AT A TIME for any man the rule allows: for each man of the roster in
+// turn, every man outside it is tried in his place and the best of them that
+// improves the goal is kept; this goes round until a whole round changes
+// nothing. Then the best finish is shaken sixteen times (two men swapped out by a
+// seeded dice, the climb again) in case a pair of swaps beats every single one.
+// Best worst week breaks ties on the higher season total. Last, any newcomer
+// whom one of the team's own men can replace at no cost is sent back, so
+// nothing moves needlessly. No clock and no real dice in it: the same draft
+// gives the same answer.
+//
+// EVERY SCORE IS `lineupOf`'s. The one shortcut is a proof, not a second
+// lineup: with a man out, a week's lineup is made once (`lineupOf`); a man
+// coming in cannot change it when ESPN projects him below every starter in
+// every slot he could fill (the lineup is filled best-first, slot by slot), so
+// that week's score is reused, and only otherwise is the lineup made again.
+// The answer's figures are worked out afresh by `rosterWeeks`.
+//
+// IT RUNS IN SLICES (`perfectSearchSteps` is a generator: one man's swaps a
+// step) so a page can let the phone breathe between them; `perfectSearch` runs
+// it straight through.
+
+/** How many times the best finish is shaken. */
+export const PERFECT_KICKS = 16;
+const SEARCH_EPS = 1e-9;
+
+function seededDice(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * The search, a slice at a time.
+ *
+ * @param {Object} o
+ * @param {Array} o.picks the real draft
+ * @param {number|string} o.teamId the team that re-drafts
+ * @param {'value'|'low'|'avg'} o.goal
+ * @param {function} o.manOf as `rosterWeeks`
+ * @param {number[]} o.weeks the weeks that count
+ * @param {number[]} o.slots one team's starting lineup
+ * @param {function(number):number|null} [o.worthOf] what Most value adds up (a start, and the 'value' answer)
+ * @param {boolean} [o.prune] false makes every lineup a swap could change (the tests' check
+ *   that the shortcut on a week's most possible score never changes an answer)
+ * @yields {number} how many slices are done
+ * @returns {{ goal:string, ids:Array, low:number|null, avg:number|null, total:number, weeks:number, slices:number }}
+ *   `ids` in the order the men were really taken; the figures are `rosterFigures(rosterWeeks(ids, …))`
+ */
+export function* perfectSearchSteps({ picks, teamId, goal = 'low', manOf, weeks, slots, worthOf = null, kicks = PERFECT_KICKS, seed = 1, prune = true }) {
+  const { slots: seats, mine } = seatsOf(picks, teamId);
+  const n = seats.length;
+  const k = mine.length;
+  const W = (weeks || []).length;
+  const idAt = seats.map((p) => p.playerId);
+  let slices = 0;
+  const answer = (set) => {
+    const ids = set.map((i) => idAt[i]);
+    return { goal, ids, ...rosterFigures(rosterWeeks(ids, manOf, weeks, slots)), slices };
+  };
+  const worth = seats.map((p) => {
+    const v = num(worthOf ? worthOf(p.playerId) : null);
+    return v === null ? -Infinity : v;
+  });
+  const byWorth = worthOf ? bestSet(n, mine, (i) => worth[i]) : mine.slice();
+  if (goal === 'value' || !k || !W) return answer(byWorth);
+
+  // Every man's weeks, once. `canon` is his place in id order (`rosterWeeks`'s own).
+  const men = idAt.map((id) => {
+    const m = manOf ? manOf(id) : null;
+    return m && m.position ? m : null;
+  });
+  const entry = men.map((m, i) => (m ? (weeks || []).map((w) => weekEntry(idAt[i], m, w)) : null));
+  const canon = new Array(n);
+  idAt.map((id, i) => ({ id, i })).sort((a, b) => idOrder(a.id, b.id)).forEach((x, r) => { canon[x.i] = r; });
+  const points = men.map((m, i) => (m ? entry[i].reduce((a, e) => a + (e.act ?? 0), 0) : 0));
+  /** The week's lineup of a set of places (`rosterWeeks`'s own pool: id order, men with a position). */
+  const lineup = (set, wi) => lineupOf(set.slice().sort((a, b) => canon[a] - canon[b]).filter((i) => entry[i]).map((i) => entry[i][wi]), slots);
+
+  // How many of the league's slots each position can fill; and the slots that
+  // can pass a man between them (RB, WR, TE and FLEX are one group; QB, K and
+  // D/ST each their own): `groupOf` names a position's group by one of its positions.
+  const room = new Map();
+  const groupOf = new Map();
+  const find = (pos) => {
+    let g = pos;
+    while (groupOf.get(g) !== g) g = groupOf.get(g);
+    return g;
+  };
+  const usable = (slots || []).filter((s) => (SLOT_ELIGIBILITY[s] || []).length);
+  for (const s of usable) {
+    for (const pos of SLOT_ELIGIBILITY[s]) {
+      room.set(pos, (room.get(pos) || 0) + 1);
+      if (!groupOf.has(pos)) groupOf.set(pos, pos);
+      groupOf.set(find(pos), find(SLOT_ELIGIBILITY[s][0]));
+    }
+  }
+  const groupRoom = new Map();
+  for (const s of usable) groupRoom.set(find(SLOT_ELIGIBILITY[s][0]), (groupRoom.get(find(SLOT_ELIGIBILITY[s][0])) || 0) + 1);
+  /**
+   * What a lineup says of a man coming in, by his position:
+   *   bar   what he must be projected to get into it (−∞: a slot of his is empty)
+   *   cap   the most he can add to its score is his own score + cap. He can only
+   *         push out men of his own group, and no benched man ever comes in
+   *         because he did (the lineup is filled best-first, slot by slot): with
+   *         the group full somebody leaves, at least its lowest scorer.
+   */
+  const barsOf = (lu) => {
+    const filled = new Map();
+    const lowest = new Map();
+    const full = new Map();
+    const least = new Map();
+    const under = new Map();
+    for (const s of lu.starters) {
+      for (const pos of SLOT_ELIGIBILITY[s.slotId] || []) {
+        filled.set(pos, (filled.get(pos) || 0) + 1);
+        if (!lowest.has(pos) || s.proj < lowest.get(pos)) lowest.set(pos, s.proj);
+      }
+      const g = find(SLOT_ELIGIBILITY[s.slotId][0]);
+      const act = num(s.act) ?? 0;
+      full.set(g, (full.get(g) || 0) + 1);
+      if (!least.has(g) || act < least.get(g)) least.set(g, act);
+      if (act < 0) under.set(g, (under.get(g) || 0) - act);
+    }
+    const bar = new Map();
+    const cap = new Map();
+    for (const [pos, slotsFor] of room) {
+      const g = find(pos);
+      bar.set(pos, (filled.get(pos) || 0) < slotsFor ? -Infinity : lowest.get(pos));
+      cap.set(pos, (under.get(g) || 0) - ((full.get(g) || 0) < groupRoom.get(g) ? 0 : least.get(g)));
+    }
+    return { bar, cap };
+  };
+
+  const low = goal === 'low';
+  /** A roster's key: [what the goal maximises, the tie-break]. */
+  const keyOf = (scores) => {
+    let lo = Infinity;
+    let tot = 0;
+    for (const s of scores) { tot += s; if (s < lo) lo = s; }
+    return low ? [lo, tot] : [tot, 0];
+  };
+  const beats = (a, b) => a[0] > b[0] + SEARCH_EPS || (a[0] > b[0] - SEARCH_EPS && a[1] > b[1] + SEARCH_EPS);
+  const scoresOf = (set) => (weeks || []).map((_, wi) => lineup(set, wi).act);
+
+  /** The climb from one roster: `{ set, key }` when no single swap helps. */
+  function* climb(start) {
+    let cur = start.slice().sort((a, b) => a - b);
+    let key = keyOf(scoresOf(cur));
+    let idle = 0;
+    let at = 0;
+    let tried = 0;
+    while (idle < k) {
+      const out = cur[at % k];
+      const rest = cur.filter((m) => m !== out);
+      const inRoster = new Set(cur);
+      // The roster without him, week by week: its score, and the bar to get in.
+      const restScore = new Array(W);
+      const bars = new Array(W);
+      let restTotal = 0;
+      for (let wi = 0; wi < W; wi++) {
+        const lu = lineup(rest, wi);
+        restScore[wi] = lu.act;
+        restTotal += lu.act;
+        bars[wi] = barsOf(lu);
+      }
+      // (Best worst week: the weakest weeks first, so a swap that cannot help is dropped at once.)
+      const order = Array.from({ length: W }, (_, wi) => wi);
+      if (low) order.sort((a, b) => restScore[a] - restScore[b]);
+      let best = null;
+      let bestKey = key;
+      for (let x = 0; x < n; x++) {
+        if (inRoster.has(x) || !entry[x]) continue;
+        const trial = withMan(rest, x);
+        if (!fits(trial, mine)) continue;
+        // (A breath every few men tried, so no slice holds the page long.)
+        if (++tried % 8 === 0) yield ++slices;
+        const pos = men[x].position;
+        /** Could he get into this week's lineup? */
+        const mayStart = (wi) => {
+          const bar = bars[wi].bar.get(pos);
+          return entry[x][wi].proj !== null && bar !== undefined && entry[x][wi].proj >= bar;
+        };
+        /** The most the week can score with him. */
+        const atMost = (wi) => restScore[wi] + Math.max(0, (entry[x][wi].act ?? 0) + bars[wi].cap.get(pos));
+        let lo = Infinity;
+        let tot = 0;
+        let dead = false;
+        if (low) {
+          for (const wi of order) {
+            let s = restScore[wi];
+            if (mayStart(wi)) {
+              if (prune && atMost(wi) < bestKey[0] - SEARCH_EPS) { dead = true; break; }
+              s = lineup(trial, wi).act;
+            }
+            if (s < bestKey[0] - SEARCH_EPS) { dead = true; break; }
+            tot += s;
+            if (s < lo) lo = s;
+          }
+        } else {
+          // The most the season can total with him; each week he could start is then made for real.
+          const open = [];
+          let most = restTotal;
+          for (let wi = 0; wi < W; wi++) if (mayStart(wi)) { open.push(wi); most += atMost(wi) - restScore[wi]; }
+          tot = restTotal;
+          if (prune && most <= bestKey[0] + SEARCH_EPS) dead = true;
+          for (let i = 0; i < open.length && !dead; i++) {
+            const wi = open[i];
+            const s = lineup(trial, wi).act;
+            tot += s - restScore[wi];
+            most += s - atMost(wi);
+            if (prune && most <= bestKey[0] + SEARCH_EPS) dead = true;
+          }
+        }
+        if (dead) continue;
+        const trialKey = low ? [lo, tot] : [tot, 0];
+        if (beats(trialKey, bestKey)) { best = trial; bestKey = trialKey; }
+      }
+      if (best) { cur = best; key = bestKey; idle = 0; } else idle++;
+      at++;
+      yield ++slices;
+    }
+    return { set: cur, key };
+  }
+
+  const starts = [];
+  const seen = new Set();
+  const addStart = (set) => {
+    const s = set.slice().sort((a, b) => a - b);
+    if (s.length !== k || !fits(s, mine) || seen.has(s.join())) return;
+    seen.add(s.join());
+    starts.push(s);
+  };
+  addStart(byWorth);
+  addStart(mine);
+  addStart(bestSet(n, mine, (i) => points[i]));
+
+  let best = null;
+  for (const s of starts) {
+    const end = yield* climb(s);
+    if (!best || beats(end.key, best.key)) best = end;
+  }
+  // THE SHAKE: two men out for two the rule allows, by the seeded dice, and the climb again.
+  const dice = seededDice(seed);
+  for (let t = 0; t < kicks && k >= 2; t++) {
+    let set = best.set.slice();
+    for (let r = 0; r < 2; r++) {
+      const gone = Math.floor(dice() * set.length);
+      const rest = set.filter((_, i) => i !== gone);
+      const taken = new Set(rest);
+      const free = [];
+      for (let x = 0; x < n; x++) if (!taken.has(x) && entry[x] && fits(withMan(rest, x), mine)) free.push(x);
+      set = free.length ? withMan(rest, free[Math.floor(dice() * free.length)]) : set;
+    }
+    if (seen.has(set.join())) continue;
+    seen.add(set.join());
+    const end = yield* climb(set);
+    if (beats(end.key, best.key)) best = end;
+  }
+
+  // NOTHING MOVES NEEDLESSLY: a newcomer one of the team's own men can replace at no cost goes back.
+  let set = best.set;
+  let key = best.key;
+  for (const h of mine) {
+    if (set.includes(h)) continue;
+    yield ++slices;
+    for (const m of set) {
+      if (mine.includes(m)) continue;
+      const trial = withMan(set.filter((x) => x !== m), h);
+      if (!fits(trial, mine)) continue;
+      const trialKey = keyOf(scoresOf(trial));
+      if (beats(key, trialKey)) continue;
+      set = trial;
+      key = trialKey;
+      break;
+    }
+  }
+  return answer(set);
+}
+
+/** The search straight through (`perfectSearchSteps`). */
+export function perfectSearch(o) {
+  const it = perfectSearchSteps(o);
+  for (;;) {
+    const step = it.next();
+    if (step.done) return step.value;
+  }
 }
 
 /**

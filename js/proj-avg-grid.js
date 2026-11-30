@@ -24,6 +24,9 @@
 //       valueBase   () => the league's Value lines (js/value.js), for an Avg on Value
 //       sheetWords  true on the Analysis page only: the sentences that point
 //                   at its "Season by week" panel, which the Trade page has not
+//       countPlayoffs () => true while the page's Playoffs switch is on
+//                   (js/count-weeks.js). Left out, playoff weeks never count:
+//                   the Trade page hands nothing and is as it was.
 //
 //   const g = gridHtml({ teams, rows, slots, weeks, nameCell, rowClass, prefix });
 //   thead.innerHTML = g.head; tbody.innerHTML = g.body;
@@ -41,12 +44,14 @@ import { runValue } from './value.js';
 import { heatScale, heatOf, heatMarkHtml } from './heat.js';
 import { teamWeekSpec } from './pop.js';
 import { teamHref } from './links.js';
+import { weekCounts } from './count-weeks.js';
 
 let floors = () => null;
 let valueOn = () => false;
 let asValue = () => null;
 let valueBase = () => null;
 let sheetWords = false;
+let countPlayoffs = () => false;
 
 /** Point the grid at a page. Call it once, before anything here is drawn. */
 export function configure(page) {
@@ -55,7 +60,22 @@ export function configure(page) {
   asValue = page.asValue || (() => null);
   valueBase = page.valueBase || (() => null);
   sheetWords = page.sheetWords === true;
+  countPlayoffs = page.countPlayoffs || (() => false);
 }
+
+// WHICH WEEKS COUNT (Tim, 2026-11-29, the Playoffs switch). Every average in
+// this file asks `counts`, which asks the site's one rule (js/count-weeks.js).
+// Off — and always on a page that hands no `countPlayoffs` — a playoff week is
+// left out, exactly as before.
+const playoffsIn = () => countPlayoffs() === true;
+const counts = (w) => weekCounts(w, isPlayoff, playoffsIn());
+/** The mean of a row's COUNTED numbers; `regularAvg` itself while playoffs are out. */
+function countedAvg(values, weeks) {
+  const real = values.filter((v, i) => counts(weeks[i]) && typeof v === 'number');
+  return real.length ? round1(real.reduce((a, b) => a + b, 0) / real.length) : null;
+}
+/** How a sentence names the weeks counted. */
+const weekWord = () => (playoffsIn() ? 'week' : 'regular-season week');
 
 const assessed = (entry, row) => assessSlot(entry, row, floors());
 
@@ -202,7 +222,7 @@ export function keyHtml(items, hint = '') {
 export function projAvgWeeks(weeks) {
   const hist = historyWeeks(weeks);
   const ahead = weeks.filter((w) => !hist.has(w));
-  return ahead.some((w) => !isPlayoff(w)) ? ahead : weeks;
+  return ahead.some(counts) ? ahead : weeks;
 }
 
 /** True when no regular-season week is left and the Proj avg is the whole season again. */
@@ -242,7 +262,7 @@ export function floorsKey() {
  */
 export function teamSlotAverages(rows, slots, weeks) {
   const ahead = new Set(projAvgWeeks(weeks));
-  const key = `${fillsKey(rows, weeks)}|${floorsKey()}|c${[...ahead].join(',')}`;
+  const key = `${fillsKey(rows, weeks)}|${floorsKey()}|c${[...ahead].join(',')}|po${playoffsIn() ? 1 : 0}`;
   if (slotAvgs.key === key) return slotAvgs.byTeam;
 
   // The fills are the whole season's (shared with the sheet); a past week is
@@ -269,17 +289,17 @@ export function teamSlotAverages(rows, slots, weeks) {
         const e = fill.get(row.key) || null;
         const a = assessed(e, row);
         values.push(a.value);
-        if (a.assumed && !isPlayoff(w)) assumedWeeks += 1;
-        if (e && !isPlayoff(w)) {
+        if (a.assumed && counts(w)) assumedWeeks += 1;
+        if (e && counts(w)) {
           const k = String(e.p.playerId ?? e.p.name);
           const held = who.get(k);
           if (held) held.n += 1;
           else who.set(k, { name: e.p.name, playerId: e.p.playerId ?? null, n: 1 });
         }
       }
-      const counted = values.filter((v, i) => !isPlayoff(weeks[i]) && typeof v === 'number').length;
+      const counted = values.filter((v, i) => counts(weeks[i]) && typeof v === 'number').length;
       cells.set(row.key, {
-        avg: regularAvg(values, weeks),
+        avg: countedAvg(values, weeks),
         n: counted,
         assumed: assumedWeeks,
         who: [...who.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)),
@@ -295,8 +315,8 @@ export function teamSlotAverages(rows, slots, weeks) {
 
     byTeam.set(id, {
       slots: cells,
-      total: regularAvg(totals, weeks),
-      weeks: totals.filter((v, i) => !isPlayoff(weeks[i]) && typeof v === 'number').length,
+      total: countedAvg(totals, weeks),
+      weeks: totals.filter((v, i) => counts(weeks[i]) && typeof v === 'number').length,
     });
   }
 
@@ -320,7 +340,7 @@ export function drawnSlotAverages(rows, slots, weeks) {
   const plain = teamSlotAverages(rows, slots, weeks);
   if (!valueOn()) return plain;
   const ahead = new Set(projAvgWeeks(weeks));
-  const key = `${fillsKey(rows, weeks)}|value|c${[...ahead].join(',')}`;
+  const key = `${fillsKey(rows, weeks)}|value|c${[...ahead].join(',')}|po${playoffsIn() ? 1 : 0}`;
   if (slotValueAvgs.key === key) return slotValueAvgs.byTeam;
 
   const byWeek = new Map([...weeklyFills(rows, slots, weeks)].filter(([w]) => ahead.has(w)));
@@ -329,7 +349,7 @@ export function drawnSlotAverages(rows, slots, weeks) {
     const cells = new Map();
     for (const row of rows) {
       const entries = weeks.map((w) => {
-        if (isPlayoff(w)) return null;
+        if (!counts(w)) return null;
         const perTeam = byWeek.get(w);
         const fill = perTeam ? perTeam.get(id) : null;
         const e = fill ? fill.get(row.key) : null;
@@ -460,10 +480,10 @@ export function avgCell(cell, row, team, scale, { waiting = false, prefix = 'ov'
   const more = cell.who.length > 3 ? `, and ${cell.who.length - 3} more` : '';
   const says = (cell.value
     ? `${team.name}'s ${row.key} has a Value of ${fmt(cell.avg)} in an average week — each ` +
-      `week's man at their own Value, averaged over ${plural(cell.n, 'regular-season week')} ` +
+      `week's man at their own Value, averaged over ${plural(cell.n, weekWord())} ` +
       projAvgWord()
     : `${team.name}'s ${row.key} is worth ${fmt(cell.avg)} in an average week — that slot's ` +
-      `projection over ${plural(cell.n, 'regular-season week')} ` +
+      `projection over ${plural(cell.n, weekWord())} ` +
       `${projAvgWord()}, whoever fills it`) +
     (who ? `: ${who}${more}.` : '.') +
     (cell.assumed
@@ -491,8 +511,8 @@ export function totalAvgLabel(team, got) {
     return `No week has been read yet, so ${team.name}'s lineup has nothing to average.`;
   }
   return `${team.name}'s best legal lineup projects ${fmt(got.total)} in an average week, over ` +
-    `${plural(got.weeks, 'regular-season week')} ${projAvgWord()}.` +
-    (sheetWords && !historyWeeks().size ? ` It is the same figure the Season by week ` +
+    `${plural(got.weeks, weekWord())} ${projAvgWord()}.` +
+    (sheetWords && !historyWeeks().size && !playoffsIn() ? ` It is the same figure the Season by week ` +
     `panel's Starting lineup band shows for this squad.` : '');
 }
 
@@ -524,12 +544,12 @@ export function gridHtml({ teams, rows, slots, weeks, teamHead, nameCell, rowCla
        <th class="name" data-sort title="${teamHead}">Team</th>
        ${lead ? lead.head : ''}
        ${rows.map((r) => `<th data-sort title="What this squad's ${esc(r.key)} is worth in an ` +
-         `average week: that slot's projection in every regular-season week ` +
+         `average week: that slot's projection in every ${weekWord()} ` +
          `${projAvgWord(weeks)}, averaged. ` +
          `Whoever fills it — it is a slot, not a man.${valueWords()}">${esc(r.key)}</th>`).join('')}
        <th class="grid-total grouped" data-sort title="What this squad's whole starting lineup ` +
          `projects in an average week. It is the week-by-week lineup total averaged` +
-         (!sheetWords || historyWeeks(weeks).size ? '' : `, which is the ` +
+         (!sheetWords || historyWeeks(weeks).size || playoffsIn() ? '' : `, which is the ` +
          `same number the Season by week panel's ‘Starting lineup’ band shows`) + ` — so rounding can ` +
          `leave it a tenth off adding the columns.">Total</th>
      </tr>`;

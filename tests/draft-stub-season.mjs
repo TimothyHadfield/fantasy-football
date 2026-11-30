@@ -133,3 +133,29 @@ export async function fetchPlayerValues() {
   };
   return { base: (v && v.base) || null, weeks: (v && v.weeks) || [], byId, lookup };
 }
+
+// ------------------------------------------- a man's week off every squad
+//
+// js/season.js `looseLine` / `fetchLooseWeeks`, for the Draft room's "Your
+// weeks so far": not asked yet = undefined; once asked, a drafted man answers
+// from the fixture, and a man the fixture does not know has no line (null).
+// What was asked is counted on `globalThis.__dr.loose` (one a man's week).
+const looseAsked = new Set();
+
+export function looseLine(playerId, week) {
+  if (!looseAsked.has(`${week}:${playerId}`)) return undefined;
+  const p = FX.players[playerId];
+  if (!p || !p.weeks[week]) return null;
+  const [projected, actual] = p.weeks[week];
+  return { projected, actual: FINISHED.has(Number(week)) ? actual : null };
+}
+
+export async function fetchLooseWeeks(ids, weeks) {
+  for (const id of ids || []) {
+    for (const w of weeks || []) {
+      if (looseAsked.has(`${w}:${id}`)) continue;
+      looseAsked.add(`${w}:${id}`);
+      calls.loose = (calls.loose || 0) + 1;
+    }
+  }
+}
