@@ -27,6 +27,7 @@ import { heatScale, heatOf, heatMarkHtml } from './heat.js';
 import { enableSort, resort } from './sortable.js';
 import { savedConfig, onConnection } from './connection.js';
 import { scope } from './prefs.js';
+import { updateBracket } from './playoffs-bracket.js';
 
 const $ = (id) => document.getElementById(id);
 const prefs = scope('playoffs');
@@ -279,6 +280,7 @@ function runSimulation(inputs) {
       runs: SIM_RUNS,
       seed: SIM_SEED,
       playoff: inputs.playoff,
+      record: true,        // what each season came to, for the Bracket and Team guide
     });
     if (token !== state.simToken || !state.data) return;
     state.sim = { key: inputs.key, result };
@@ -320,17 +322,25 @@ function renderTeams() {
     '</tr>';
   const cols = 3 + weeks.length;
   const tbody = table.querySelector('tbody');
-  const blank = (msg) => {
+  // The Bracket and Team guide boxes read the same run (js/playoffs-bracket.js).
+  // `known` = the inputs, handed over once nothing is still being worked out,
+  // so a bracket whose games are already final can be drawn without odds.
+  const bracketBoxes = (sim, message, known = null) => updateBracket({
+    data: d, inputs: known, sim, message, myTeamId: state.myTeamId,
+    runs: SIM_RUNS, seed: SIM_SEED, pct: pctText,
+  });
+  const blank = (msg, known = null) => {
     tbody.innerHTML = `<tr class="empty-row"><td colspan="${cols}">${msg}</td></tr>`;
     $('poKey').hidden = true;
     $('poNote').innerHTML = noteHtml(null);
+    bracketBoxes(null, msg, known);
   };
 
   if (state.pending) return blank('Reading ESPN’s projections…');
   const inputs = simInputs();
   if (!inputs) return blank('No teams in this league yet.');
   if (!inputs.games.length && !weeks.some((w) => state.proj?.get(w))) {
-    return blank('The regular season is decided: nothing left to play out.');
+    return blank('The regular season is decided: nothing left to play out.', inputs);
   }
   if (inputs.games.length && !inputs.playable) return blank('No projection for the games left, so nothing to play out.');
   if (!state.sim || state.sim.key !== inputs.key) {
@@ -339,7 +349,8 @@ function renderTeams() {
     return;
   }
   const sim = state.sim.result;
-  if (!sim) return blank('This season could not be simulated.');
+  if (!sim) return blank('This season could not be simulated.', inputs);
+  bracketBoxes(sim, '', inputs);
 
   const byId = new Map(sim.teams.map((t) => [t.teamId, t]));
   const ptsOf = (w, id) => {

@@ -477,10 +477,23 @@ export function playoffRoundCount(fieldSize) {
  *   `{teams, weeks, proj}` — how many qualify, which scoring weeks the rounds
  *   fall in (one per round, longest-first order), and week -> Map(teamId ->
  *   projected points) for those weeks when ESPN published them.
+ *   It may also carry `picks`: `[{round, teamId, win}]`, playoff results fixed
+ *   by the caller (js/bracket.js). `round` is 0-based. `win: true` = that team
+ *   wins the game it plays in that round, in every run; `win: false` = it loses
+ *   it, and a team with a bye that round loses its next game instead. The same
+ *   two draws are taken either way, so no other game changes, and the regular
+ *   season is untouched (it has its own stream). Two picks that collide in one
+ *   game (both to win, or both to lose) leave it played as drawn.
+ * @param {boolean}  [o.record=false]  also return `record`: what each run came
+ *   to. `place[run * n + team]` is that team's 0-based place in the table (its
+ *   seed, when under `field`), `champ[run]` the champion's team index (-1 with
+ *   no bracket), `homeWon[run * games.length + game]` 1 / 0 / 2 for a home win,
+ *   an away win, a tie. `games` are the games played out, in that order;
+ *   `roundMean[round][team]` is what the bracket plays each round with.
  * @returns {Object|null}
  */
 export function simulateSeason({
-  teamIds, banked, games, sigma, runs = 10000, seed = 1, playoff = null,
+  teamIds, banked, games, sigma, runs = 10000, seed = 1, playoff = null, record = false,
 }) {
   const ids = (teamIds || []).slice();
   const n = ids.length;
@@ -514,6 +527,8 @@ export function simulateSeason({
   // no game is forced, which is every caller but the must-win column.
   let forced = null;
   let skipped = 0;
+  // The games played out, as the record lists them (`record` only).
+  const played = record ? [] : null;
   for (const g of games || []) {
     const h = index.get(g.homeId);
     const a = index.get(g.awayId);
@@ -525,6 +540,12 @@ export function simulateSeason({
     home.push(h); away.push(a);
     homeProj.push(g.homeProj); awayProj.push(g.awayProj);
     homeSd.push(sdOf(g.homeLeft)); awaySd.push(sdOf(g.awayLeft));
+    if (played) {
+      played.push({
+        week: g.week ?? null, homeId: g.homeId, awayId: g.awayId,
+        homeProj: g.homeProj, awayProj: g.awayProj,
+      });
+    }
     if (g.forced === 'home' || g.forced === 'away') {
       if (!forced) forced = new Int8Array((games || []).length);
       forced[home.length - 1] = g.forced === 'home' ? 1 : -1;
@@ -594,6 +615,35 @@ export function simulateSeason({
   // completely deterministic, and the two halves cannot contaminate each other.
   const poNormal = bracket ? makeNormal(makeRng((seed ^ 0x9e3779b9) >>> 0)) : null;
 
+  // PLAYOFF RESULTS FIXED BY THE CALLER (`playoff.picks`, js/bracket.js).
+  // pick[round][team] is +1 (wins its game that round), -1 (loses it) or 0.
+  // `outFrom[team]` is the first round a team was marked to lose in: a team
+  // that had a bye that round instead loses the next game it plays. Null when
+  // nothing is picked, which is every caller but the bracket box.
+  let pick = null;
+  let outFrom = null;
+  if (bracket && Array.isArray(playoff.picks)) {
+    for (const p of playoff.picks) {
+      const t = p ? index.get(p.teamId) : undefined;
+      const round = p ? Math.floor(p.round) : NaN;
+      if (t === undefined || !(round >= 0 && round < bracket.rounds)) continue;
+      if (!pick) {
+        pick = Array.from({ length: bracket.rounds }, () => new Int8Array(n));
+        outFrom = new Int16Array(n).fill(bracket.rounds);
+      }
+      pick[round][t] = p.win ? 1 : -1;
+      if (!p.win && round < outFrom[t]) outFrom[t] = round;
+    }
+  }
+
+  // WHAT EACH RUN CAME TO (`record`). Three small typed arrays, filled as the
+  // run goes; nothing is counted from them here.
+  const rec = record ? {
+    place: new Uint8Array(runCount * n),
+    champ: new Int16Array(runCount).fill(-1),
+    homeWon: new Uint8Array(runCount * gameCount),
+  } : null;
+
   for (let r = 0; r < runCount; r++) {
     wins.set(baseWins);
     pf.set(basePf);
@@ -629,6 +679,7 @@ export function simulateSeason({
       if (hs > as) wins[h] += 1;
       else if (as > hs) wins[a] += 1;
       else { wins[h] += 0.5; wins[a] += 0.5; }   // vanishingly rare, but defined
+      if (rec !== null) rec.homeWon[r * gameCount + g] = hs > as ? 1 : as > hs ? 0 : 2;
     }
 
     for (let i = 0; i < n; i++) order[i] = i;
@@ -639,6 +690,7 @@ export function simulateSeason({
     order.sort((x, y) => (wins[y] - wins[x]) || (pf[y] - pf[x]));
     for (let place = 0; place < n; place++) tableCounts[order[place]][place] += 1;
     for (let i = 0; i < n; i++) winTotals[i] += wins[i];
+    if (rec !== null) for (let place = 0; place < n; place++) rec.place[r * n + order[place]] = place;
 
     // ---- and then the knockout ---------------------------------------------
     // Seeds are taken from THIS season's standings, not from today's, which is
@@ -681,6 +733,15 @@ export function simulateSeason({
             // Higher seed on an exact tie — ESPN's own rule. seedOfTeam is
             // 0-based, so the SMALLER number is the better seed.
             winner = sa > sb ? a : sb > sa ? b : (seedOfTeam[a] < seedOfTeam[b] ? a : b);
+            if (pick !== null) {
+              // A pick for this round, or a team marked out earlier that has
+              // not played since. One side wanted and not the other: it wins.
+              const fa = pick[round][a] || (round > outFrom[a] ? -1 : 0);
+              const fb = pick[round][b] || (round > outFrom[b] ? -1 : 0);
+              const wantA = fa > 0 || fb < 0;
+              const wantB = fb > 0 || fa < 0;
+              if (wantA !== wantB) winner = wantA ? a : b;
+            }
             beaten[roundLoserN[round]++] = winner === a ? b : a;
           }
           alive[i >> 1] = winner;
@@ -696,6 +757,7 @@ export function simulateSeason({
       // better seed is placed higher — see the note above `bracketSeeds`; those
       // games are not played here and the page says so.
       let place = 0;
+      if (rec !== null) rec.champ[r] = alive[0];
       placeCounts[alive[0]][place++] += 1;
       for (let round = bracket.rounds - 1; round >= 0; round--) {
         const tier = roundLosers[round];
@@ -804,7 +866,7 @@ export function simulateSeason({
     ? teams.slice().sort((a, b) => b.pTitle - a.pTitle)[0]
     : null;
 
-  return {
+  const out = {
     runs: runCount,
     games: gameCount,
     skipped,
@@ -819,6 +881,24 @@ export function simulateSeason({
     playoff: bracket ? bracket.meta : null,
     sigma,
   };
+  // Only when asked for, so every other caller's result is the object it was.
+  if (rec !== null) {
+    out.record = {
+      runs: runCount,
+      teamIds: ids,
+      field: bracket ? bracket.field : 0,
+      byes: bracket ? bracket.size - bracket.field : 0,
+      rounds: bracket ? bracket.rounds : 0,
+      // The seed number sitting in each first-round position (`bracketSeeds`).
+      order: bracket ? bracket.order.slice() : [],
+      roundMean: bracket ? bracket.roundMean.map((m) => Array.from(m)) : [],
+      games: played,
+      place: rec.place,
+      champ: rec.champ,
+      homeWon: rec.homeWon,
+    };
+  }
+  return out;
 }
 
 /**
