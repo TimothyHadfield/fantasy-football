@@ -358,10 +358,10 @@
       "assertions": 242
     },
     "draft-review-check.mjs": {
-      "assertions": 528
+      "assertions": 554
     },
     "test-perfect-draft.mjs": {
-      "assertions": 91
+      "assertions": 117
     },
     "test-draft-whatif.mjs": {
       "assertions": 58

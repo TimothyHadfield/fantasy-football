@@ -851,6 +851,61 @@ export function rosterFigures(rows) {
   return { low: Math.min(...pts), avg: total / pts.length, total, weeks: pts.length };
 }
 
+// ------------------------------------ the weeks already played (the Draft room)
+//
+// Tim, 2026-11-30: "in the draft room, if you draft midway through the season,
+// show what you would have scored each week if you played the player with the
+// highest proj for all the weeks that have already finished."
+//
+// THE SAME WEEKLY LINEUPS as goals 2 and 3 (`rosterWeeks`), over the finished
+// weeks only: each week the best legal lineup by that week's projection, scored
+// with what those men really scored. An empty slot scores nothing, so the
+// figures climb as the team fills. A man with no projection in a week sits that
+// week out — his score never picks him.
+
+/**
+ * @param {Array} ids the men drafted so far
+ * @param {function(number):{position:string, byWeek:Object}|null} manOf as `rosterWeeks`
+ * @param {number[]} weeks the FINISHED weeks
+ * @param {number[]} slots one team's starting lineup
+ * @returns {{ rows: Array<{week:number, pts:number, starters:Array}>, avg: number|null, without: Array }}
+ *   `avg` the plain average of those weeks; `without` the men with no weekly
+ *   numbers at all, who are left out
+ */
+export function playedWeeks(ids, manOf, weeks, slots) {
+  const rows = rosterWeeks(ids, manOf, weeks, slots).map(({ week, pts, starters }) => ({ week, pts, starters }));
+  const without = (weeks || []).length ? (ids || []).filter((id) => {
+    const m = manOf ? manOf(id) : null;
+    return !m || !m.position || !weeks.some((w) => m.byWeek && m.byWeek[w] && num(m.byWeek[w].proj) !== null);
+  }) : [];
+  return { rows, avg: rosterFigures(rows).avg, without };
+}
+
+/**
+ * ONE KEY FOR A MAN BY NAME, for a pool that carries no ESPN ids (the practice
+ * pool, js/draft-demo.js): lower case, letters and digits only, a trailing
+ * Jr / Sr / II–V dropped, with his position. Null without a name.
+ */
+export function nameKey(name, position) {
+  const words = String(name || '').toLowerCase().replace(/[^a-z0-9 ]/g, '').split(/\s+/).filter(Boolean);
+  while (words.length > 1 && /^(jr|sr|ii|iii|iv|v)$/.test(words[words.length - 1])) words.pop();
+  return words.length ? `${words.join('')}|${position || ''}` : null;
+}
+
+/** `nameKey` -> ESPN id over these men. A key two men share finds neither: a wrong man's weeks are worse than none. */
+export function nameIndex(men) {
+  const index = new Map();
+  const twice = new Set();
+  for (const m of men || []) {
+    const key = nameKey(m && m.name, m && m.position);
+    if (key === null || m.playerId === null || m.playerId === undefined) continue;
+    if (index.has(key) && index.get(key) !== m.playerId) twice.add(key);
+    else index.set(key, m.playerId);
+  }
+  for (const key of twice) index.delete(key);
+  return index;
+}
+
 // ------------------------------------------------------------- the search
 //
 // BEST WORST WEEK / BEST AVERAGE WEEK. From each of a few starting rosters

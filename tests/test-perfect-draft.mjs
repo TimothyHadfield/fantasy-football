@@ -19,6 +19,7 @@ import { HERE, moduleUrl } from './repo.mjs';
 const R = await import(moduleUrl('js/draft-review.js'));
 const { slotsFromCounts } = await import(moduleUrl('js/forecast.js'));
 const { SLOT_ELIGIBILITY } = await import(moduleUrl('js/espn.js'));
+const { demoPlayerPool } = await import(moduleUrl('js/draft-demo.js'));
 
 let pass = 0;
 let fail = 0;
@@ -177,6 +178,67 @@ block('tiny: the weeks', () => {
   eq(R.rosterWeeks([5, 6, 9], tinyMan, TINY_WEEKS, TINY_SLOTS).map((w) => w.pts), [34, 28], 'tiny: the projection picks the lineup, the score counts: 9 + 25, then 24 + 4');
   eq(R.rosterFigures([]), { low: null, avg: null, total: 0, weeks: 0 }, 'tiny: no weeks, no figures');
   eq(R.countedWeeks([1, 2, 3], tinyMan, [1, 6, 7]), [1, 2], 'tiny: a week nobody has a projection for is not counted');
+});
+block('the room: the weeks already played', () => {
+  // Tim, 2026-11-30: "show what you would have scored each week if you played
+  // the player with the highest proj for all the weeks that have already finished."
+  // One QB and one RB start. Three weeks are over, week 4 is not.
+  //                      wk1 proj/scored  wk2 proj/scored  wk3 proj/scored  wk4 proj
+  const ROOM = {
+    10: ['QB', [18, 22], [null, 30], [20, 6], [19, null]], // week 2: no projection (his bye), though a score is on file
+    11: ['RB', [15, 5], [8, 9], [14, 14], [13, null]],
+    12: ['RB', [10, 20], [12, 11], [9, 25], [11, null]],
+    13: ['WR', [14, 40], [14, 40], [14, 40], [14, null]], // no slot for a receiver
+  };
+  const roomMan = (id) => (ROOM[id] ? {
+    position: ROOM[id][0],
+    byWeek: Object.fromEntries(ROOM[id].slice(1).map(([proj, act], i) => [i + 1, { proj, act, counts: act ?? proj, done: act !== null }])),
+  } : null);
+  const DONE = [1, 2, 3];
+  eq(typeof R.playedWeeks, 'function', 'the room: js/draft-review.js has `playedWeeks`');
+  const all = R.playedWeeks([10, 11, 12, 13], roomMan, DONE, TINY_SLOTS);
+  // Week 1: RB 11 was projected 15 against 12's 10 and starts, though 12 scored 20 on the bench: 22 + 5 = 27.
+  // Week 2: the QB has no projection and sits out (his 30 is never looked at); RB 12 (12 v 8) scored 11.
+  // Week 3: QB 6 + RB 11 (14 v 9) 14 = 20, though 12 scored 25.
+  eq(all.rows.map((r) => [r.week, r.pts]), [[1, 27], [2, 11], [3, 20]], 'the room: weeks 27, 11, 20 — the projection picks, the score counts');
+  eq(all.rows.map((r) => r.starters.slice().sort((a, b) => a - b)), [[10, 11], [12], [10, 11]], 'the room: the bench man who outscored the starter stays on the bench');
+  near(all.avg, 58 / 3, 'the room: the average is the plain average of those weeks, 58 / 3');
+  eq(all.rows.length, 3, 'the room: a week not finished is not shown');
+  // The same lineups goals 2 and 3 are measured on.
+  eq(all.rows.map((r) => r.pts), R.rosterWeeks([10, 11, 12, 13], roomMan, DONE, TINY_SLOTS).map((r) => r.pts), 'the room: the same weekly lineups as the goals (`rosterWeeks`)');
+  near(all.avg, R.rosterFigures(R.rosterWeeks([10, 11, 12, 13], roomMan, DONE, TINY_SLOTS)).avg, 'the room: the same average (`rosterFigures`)');
+  // It climbs as the team fills: an empty slot scores nothing.
+  eq(R.playedWeeks([], roomMan, DONE, TINY_SLOTS).rows.map((r) => r.pts), [0, 0, 0], 'the room: no picks yet, every week 0');
+  eq(R.playedWeeks([], roomMan, DONE, TINY_SLOTS).avg, 0, 'the room: no picks yet, average 0');
+  eq(R.playedWeeks([12], roomMan, DONE, TINY_SLOTS).rows.map((r) => r.pts), [20, 11, 25], 'the room: one RB — his own weeks');
+  eq(R.playedWeeks([12, 10], roomMan, DONE, TINY_SLOTS).rows.map((r) => r.pts), [42, 11, 31], 'the room: then the QB — 20 + 22, 11, 25 + 6');
+  eq(R.playedWeeks([13], roomMan, DONE, TINY_SLOTS).rows.map((r) => r.pts), [0, 0, 0], 'the room: a man no slot takes scores nothing');
+  // A man with no weekly numbers at all is left out, and named.
+  eq(R.playedWeeks([12, 99], roomMan, DONE, TINY_SLOTS).rows.map((r) => r.pts), [20, 11, 25], 'the room: a man with no numbers changes nothing');
+  eq(R.playedWeeks([12, 99, 10], roomMan, DONE, TINY_SLOTS).without, [99], 'the room: … and is named as having none');
+  eq(all.without, [], 'the room: nobody is named when everyone has numbers');
+  eq(R.playedWeeks([10, 11], roomMan, [], TINY_SLOTS), { rows: [], avg: null, without: [] }, 'the room: no week finished, nothing to show');
+});
+block('the room: the practice pool’s men by name', () => {
+  // The practice pool's names against ESPN's: one key for a man.
+  eq(typeof R.nameKey, 'function', 'the room: js/draft-review.js has `nameKey`');
+  eq(R.nameKey('Kenneth Walker III', 'RB'), R.nameKey('Kenneth Walker', 'RB'), 'the room: “Kenneth Walker III” is “Kenneth Walker”');
+  eq(R.nameKey('Marvin Harrison Jr.', 'WR'), R.nameKey('marvin harrison', 'WR'), 'the room: “Jr.” and capitals are dropped');
+  eq(R.nameKey("Ja'Marr Chase", 'WR'), R.nameKey('JaMarr Chase', 'WR'), 'the room: so is punctuation');
+  ok(R.nameKey('Josh Allen', 'QB') !== R.nameKey('Josh Allen', 'LB'), 'the room: the position is part of the key');
+  ok(R.nameKey('Broncos D/ST', 'DST') !== R.nameKey('Bills D/ST', 'DST'), 'the room: two defences are two keys');
+  eq(R.nameKey('', 'RB'), null, 'the room: no name, no key');
+  // Every man of the practice pool but none wrongly: measured against the preseason file.
+  const base = JSON.parse(readFileSync(path.join(HERE, '..', 'data', 'baselines', '2026-preseason.json'), 'utf8'));
+  const POS = { 1: 'QB', 2: 'RB', 3: 'WR', 4: 'TE', 5: 'K', 16: 'DST' };
+  const index = R.nameIndex(Object.entries(base.players).map(([id, b]) => ({ playerId: Number(id), name: b.n, position: POS[b.p] })));
+  const pool = demoPlayerPool();
+  const found = pool.filter((p) => index.has(R.nameKey(p.name, p.pos)));
+  eq(found.length, pool.length, `the room: all ${pool.length} men of the practice pool are found by name in the preseason file`);
+  eq(index.get(R.nameKey('Bijan Robinson', 'RB')), 4430807, 'the room: Bijan Robinson is ESPN’s 4430807');
+  // Two men under one key are nobody's: a wrong man's weeks are worse than none.
+  const twice = R.nameIndex([{ playerId: 1, name: 'A B', position: 'RB' }, { playerId: 2, name: 'A B Jr.', position: 'RB' }, { playerId: 3, name: 'C D', position: 'RB' }]);
+  eq([twice.has(R.nameKey('A B', 'RB')), twice.get(R.nameKey('C D', 'RB'))], [false, 3], 'the room: a name two men share finds neither');
 });
 block('tiny: best worst week', () => {
   // m5 m6 m8: 10 + 25 = 35, then 16 + 19 = 35. Nothing legal has a better worst week (the next is 34).

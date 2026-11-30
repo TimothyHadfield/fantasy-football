@@ -413,11 +413,20 @@
     <div class="alt-grid" id="altGrid"></div>
 
     <div class="panel-row">
-      <section class="panel">
-        <h2>Your roster</h2>
-        <div id="rosterSlots" class="slot-grid"></div>
-        <div class="panel-note" id="rosterNote"></div>
-      </section>
+      <div class="panel-stack">
+        <section class="panel">
+          <h2>Your roster</h2>
+          <div id="rosterSlots" class="slot-grid"></div>
+          <div class="panel-note" id="rosterNote"></div>
+        </section>
+
+        <!-- Only once a week of the season is over (js/draft-page.js "the weeks already played"). -->
+        <section class="panel" id="pastBox" hidden>
+          <h2>Your weeks so far</h2>
+          <div id="pastWeeks" class="slot-grid weeks"></div>
+          <div class="panel-note" id="pastNote"></div>
+        </section>
+      </div>
 
       <section class="panel">
         <h2>If you wait until <span id="waitPick">—</span></h2>

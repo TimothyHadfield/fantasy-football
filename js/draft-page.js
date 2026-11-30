@@ -695,6 +695,165 @@ function render() {
   renderWait();
   renderBoard();
   renderLog();
+  renderPast();
+  askPast();
+}
+
+// ------------------------------------------------- the weeks already played
+//
+// Tim, 2026-11-30: "in the draft room, if you draft midway through the season,
+// show what you would have scored each week if you played the player with the
+// highest proj for all the weeks that have already finished."
+//
+// One box under "Your roster", only once a week of the season is over: the
+// roster drafted so far, each finished week, by `draftReview.playedWeeks` — the
+// same weekly lineups as the Perfect draft's goals and the What if.
+//
+// WHERE THE WEEKS COME FROM. The room's pool carries season totals only, so a
+// league is read: the one being followed, else the one connected (none: no
+// box). Its finished weeks' squads (`season.fetchWeeksRosters`, what Our draft
+// reads) give every man somebody held that week, and the league's lineup; a man
+// on nobody's squad that week is asked for by `season.fetchLooseWeeks` (the
+// player card's read; never on the phone's synced copy). The practice pool has
+// no ESPN ids, so its men are found BY NAME in the preseason file and those
+// squads (`draftReview.nameIndex`). A man still without a projection in a week
+// sits that week out; one with none at all is named under the box.
+
+/** The room's own lineup, for a league whose lineups cannot be read: QB RB RB WR WR TE FLEX D/ST K. */
+const ROOM_SLOTS = [0, 2, 2, 4, 4, 6, 23, 16, 17];
+
+const past = { key: null, league: null, ready: false, loading: null, weeks: [], slots: [], squads: new Map(), names: null, asked: new Set(), asking: 0 };
+
+/** The league whose weeks the room reads, or null. */
+function pastLeague() {
+  const lg = state.source === 'live' && state.leagueId
+    ? { leagueId: String(state.leagueId), season: new Date().getFullYear() }
+    : savedConfig();
+  return lg && /^\d+$/.test(String(lg.leagueId)) ? { leagueId: String(lg.leagueId), season: lg.season } : null;
+}
+
+/** Read the league's finished weeks once a room; the box stays shut on any failure. */
+function loadPast() {
+  const lg = pastLeague();
+  const key = lg ? `${lg.leagueId}-${lg.season}-${state.source}` : null;
+  if (key && past.key === key && (past.ready || past.loading)) return past.loading;
+  Object.assign(past, { key, league: lg, ready: false, loading: null, weeks: [], slots: [], squads: new Map(), names: null, asked: new Set() });
+  renderPast();
+  if (!lg) return null;
+  past.loading = (async () => {
+    try {
+      configure(lg);
+      const data = capture.normalizeSchedule(await season.fetchSchedule(), { isDemo: false });
+      const { weeks, finished } = weeksOf(data);
+      const done = weeks.filter((w) => finished.has(w));
+      if (!done.length) return;
+      configure(lg);
+      const rosters = await season.fetchWeeksRosters(done);
+      if (past.key !== key) return;
+      const squads = new Map();
+      const seen = [];
+      for (const w of done) {
+        const men = new Map();
+        for (const t of rosters.get(w) || []) {
+          for (const p of t.players || []) {
+            if (men.has(Number(p.playerId))) continue;
+            men.set(Number(p.playerId), p);
+            seen.push({ playerId: Number(p.playerId), name: p.name, position: p.position });
+          }
+        }
+        squads.set(w, men);
+      }
+      // The practice pool's men, by name: the preseason file, then anyone a squad held.
+      let names = null;
+      if (state.source !== 'live') {
+        const base = await loadBaseline();
+        const filed = Object.entries((base && base.players) || {})
+          .map(([id, b]) => ({ playerId: Number(id), name: b.n, position: BASELINE_POSITIONS[b.p] }));
+        names = draftReview.nameIndex([...filed, ...seen]);
+        if (past.key !== key) return;
+      }
+      const lineupWeek = [...done].reverse().find((w) => (rosters.get(w) || []).length);
+      const slots = draftReview.slotsFromLineups(rosters.get(lineupWeek) || []);
+      Object.assign(past, { weeks: done, squads, names, slots: slots.length ? slots : ROOM_SLOTS, ready: true });
+    } catch { /* no weeks to be had: the room stays as it was */ } finally {
+      if (past.key === key) past.loading = null;
+      renderPast();
+      askPast();
+    }
+  })();
+  return past.loading;
+}
+
+/** ESPN's position ids as the preseason file writes them. */
+const BASELINE_POSITIONS = { 1: 'QB', 2: 'RB', 3: 'WR', 4: 'TE', 5: 'K', 16: 'DST' };
+
+/** A pool man's ESPN id: his own when ESPN's pool is in the room, else by name. Null when he cannot be found. */
+function pastId(p) {
+  if (!p) return null;
+  if (state.source === 'live') return Number(p.id);
+  const id = past.names ? past.names.get(draftReview.nameKey(p.name, p.pos)) : undefined;
+  return id === undefined ? null : Number(id);
+}
+
+/** A drafted man's finished weeks, as `draftReview.playedWeeks` takes them. */
+function pastMan(poolId) {
+  const p = playerById(poolId);
+  if (!p) return null;
+  const id = pastId(p);
+  const byWeek = {};
+  if (id !== null) {
+    for (const w of past.weeks) {
+      const held = past.squads.get(w) && past.squads.get(w).get(id);
+      if (held) { byWeek[w] = squadWeek(held, true); continue; }
+      const line = season.looseLine(id, w);
+      if (!line) continue;
+      const score = finite(line.actual) ?? 0;
+      byWeek[w] = { proj: finite(line.projected), act: score, counts: score, done: true };
+    }
+  }
+  return { position: p.pos, byWeek };
+}
+
+/** Ask ESPN for the weeks of my men that no squad carries. Each man's week is asked once a room. */
+function askPast() {
+  if (!past.ready || !past.league) return;
+  configure(past.league);
+  const ids = new Set();
+  const weeks = new Set();
+  for (const p of myPlayerIds().map(playerById)) {
+    const id = pastId(p);
+    if (id === null) continue;
+    for (const w of past.weeks) {
+      const k = `${w}:${id}`;
+      if (past.asked.has(k) || (past.squads.get(w) && past.squads.get(w).has(id))) continue;
+      past.asked.add(k);
+      if (season.looseLine(id, w) !== undefined) continue;
+      ids.add(id);
+      weeks.add(w);
+    }
+  }
+  if (!ids.size) return;
+  const key = past.key;
+  past.asking++;
+  const settle = () => { past.asking--; if (past.key === key) renderPast(); };
+  season.fetchLooseWeeks([...ids], [...weeks]).then(settle, settle);
+}
+
+function renderPast() {
+  const box = $('pastBox');
+  if (!box) return;
+  const on = past.ready && past.weeks.length > 0;
+  box.hidden = !on;
+  if (!on) return;
+  configure(past.league);
+  const got = draftReview.playedWeeks(myPlayerIds(), pastMan, past.weeks, past.slots);
+  const tile = (tag, v) => `<div class="slot"><span class="slot-tag">${esc(tag)}</span>` +
+    `<span class="slot-name">${v === null ? '—' : v.toFixed(1)}</span></div>`;
+  $('pastWeeks').innerHTML = tile('AVG', got.avg) + got.rows.map((r) => tile(`WK ${r.week}`, r.pts)).join('');
+  // Named only once every read is back: a man being read is not a man without numbers.
+  const none = past.asking ? [] : got.without.map(playerById).filter(Boolean).map((p) => p.name);
+  $('pastNote').textContent = 'Each finished week, the best lineup by projection and what it really scored.' +
+    (none.length ? ` No weekly numbers: ${none.join(', ')}.` : '');
 }
 
 // ------------------------------------------------------------------- results
@@ -1021,6 +1180,7 @@ async function enterRoom() {
   $('room').classList.remove('hidden');
 
   if (state.mode === 'practice') runOpponents();
+  loadPast();
   render();
   if (state.mode === 'live') startSync();
 }
@@ -1284,6 +1444,18 @@ function weeksOf(data) {
 }
 
 /**
+ * One man's week off a squad read (js/season.js), as every weekly figure here
+ * takes it. The week in play: a man who has finished carries his score as
+ * `projected` and what was projected as `pregame`.
+ */
+function squadWeek(p, over) {
+  const played = over || p.done === true;
+  const score = played ? (finite(p.actual) ?? (over ? 0 : finite(p.projected)) ?? 0) : null;
+  const proj = p.done === true ? finite(p.pregame) : finite(p.projected);
+  return { proj, act: score, counts: played ? score : proj, done: played };
+}
+
+/**
  * Put a draft and its weeks together: every drafted man's season week by week,
  * then the review itself.
  *
@@ -1317,12 +1489,8 @@ function assemble({ draft, data, rosters, gapOf, byes, isDemo, ranks = null, val
         m.name = p.name || m.name;
         m.position = p.position || m.position;
         m.proTeamId = p.proTeamId ?? m.proTeamId;
-        // The week in play: a man who has finished carries his score as
-        // `projected` and what was projected as `pregame` (js/season.js).
-        const played = over || p.done === true;
-        const score = played ? (finite(p.actual) ?? (over ? 0 : finite(p.projected)) ?? 0) : null;
-        const proj = p.done === true ? finite(p.pregame) : finite(p.projected);
-        m.byWeek[w] = { proj, act: score, counts: played ? score : proj, done: played };
+        m.byWeek[w] = squadWeek(p, over);
+        const proj = m.byWeek[w].proj;
         if (w <= currentWeek || m.injuryStatus === null) m.injuryStatus = p.injuryStatus || m.injuryStatus;
         if (w === currentWeek) m.glance = { avg: p.seasonAvg, proj, rank: p.posRank, pos: p.position };
       }

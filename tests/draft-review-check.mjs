@@ -334,7 +334,8 @@ const CHILDREN = {
       otherHeat: league.filter((c) => [0, 1, 3].some((i) => /heat/.test(c[i].className))).length,
       team: { cell: text(league[0][2]).replace(/\s*[▲▼]/g, ''), name: text(league[0][1]), card: over(league[0][2]) },
     };
-    return { entered: Boolean(entered), board, cells, previews, pick, wait, sheet, heads, results, fetches: p.fetchCalls, errors: p.errors };
+    const pastHidden = p.$('pastBox') ? p.$('pastBox').hasAttribute('hidden') : null;
+    return { entered: Boolean(entered), board, cells, previews, pick, wait, sheet, heads, results, pastHidden, fetches: p.fetchCalls, errors: p.errors };
   },
 
   async live() {
@@ -704,6 +705,51 @@ const CHILDREN = {
     return { ok, drafted, pages, pop, one, three, goals, own, back, prefsPerfect, prefsBack: prefs(), before, after: p.calls(), fetches: p.fetchCalls.filter((u) => /espn/i.test(u)), errors: p.errors };
   },
 
+  // THE ROOM, MID-SEASON: a practice draft with the league connected (weeks 1-4
+  // are played). "Your weeks so far" after each of my picks.
+  async roomWeeks() {
+    const p = await boot({ store: { 'ff.prefs': { 'draft.source': 'live' }, 'ff.connection': CONN } });
+    const ok = await p.settle('live');
+    const { document } = p;
+    const past = () => ({
+      there: Boolean(p.$('pastBox')),
+      hidden: !p.$('pastBox') || p.$('pastBox').hasAttribute('hidden'),
+      head: text(p.$('pastBox') && p.$('pastBox').querySelector('h2')),
+      tiles: [...document.querySelectorAll('#pastWeeks .slot')].map((s) => [text(s.querySelector('.slot-tag')), text(s.querySelector('.slot-name'))]),
+      note: text(p.$('pastNote')),
+      roster: text(p.$('rosterNote')),
+      after: (() => { const prev = p.$('pastBox') && p.$('pastBox').previousElementSibling; return prev ? text(prev.querySelector('h2')) : ''; })(),
+    });
+    // My men, off the room's own pick log (a practice draft is not stored), first pick first.
+    const mine = () => [...document.querySelectorAll('#pickLog .log-pick.mine')]
+      .map((el) => Number(String(el.getAttribute('data-dcard')).split(':')[1])).reverse();
+    const before = past();
+    p.fire(p.$('viewToggle').querySelector('button[data-view="room"]'), 'click');
+    p.fire(p.$('startBtn'), 'click');
+    const entered = Boolean(await waitFor(() => !p.$('room').classList.contains('hidden') && document.querySelector('#boardTable tbody tr'), 20000));
+    const shown = Boolean(await waitFor(() => p.$('pastBox') && !p.$('pastBox').hasAttribute('hidden'), 20000));
+    const start = { ...past(), mine: mine() };
+    // Five times the room's own pick, then a man the league never drafted (found on the board by his name).
+    const FX = JSON.parse(readFileSync(path.join(HERE, 'fixtures/draft-players-1241838-2026.json'), 'utf8'));
+    const known = new Set(Object.values(FX.players).map((x) => x.name.toLowerCase().split(' ').slice(0, 2).join(' ')));
+    const { demoPlayerPool } = await import(moduleUrl('js/draft-demo.js'));
+    const stranger = demoPlayerPool().reverse().find((x) => !known.has(x.name.toLowerCase().split(' ').slice(0, 2).join(' ')));
+    const steps = [];
+    for (let i = 0; i < 6; i++) {
+      if (i === 5) { p.$('search').value = stranger.name; p.fire(p.$('search'), 'input'); }
+      const btn = i < 5 ? p.$('takeBtn') : document.querySelector(`#boardTable tbody button.mark[data-id="${stranger.id}"][data-mine="1"]`);
+      p.fire(btn, 'click');
+      await sleep(60);
+      steps.push({ ...past(), mine: mine() });
+    }
+    const calls = p.calls();
+    // Again: nothing is asked twice.
+    p.fire(p.$('againBtn'), 'click');
+    await sleep(60);
+    const again = { ...past(), mine: mine(), calls: p.calls() };
+    return { ok, entered, shown, before, start, steps, calls, again, fetches: p.fetchCalls.filter((u) => /espn/i.test(u)), errors: p.errors };
+  },
+
   // THE GOAL IS REMEMBERED: the page opened with Perfect draft and Best worst week stored.
   async goalStored() {
     const p = await boot({ store: { 'ff.prefs': { 'draft.source': 'live', 'draft.team.1241838-2026': 3, 'draft.box': 'perfect', 'draft.goal': 'low' }, 'ff.connection': CONN } });
@@ -922,6 +968,7 @@ function checkAvg(page, name, figure, said, rounds) {
     const { board: b, cells: c, previews: v, results: z } = r;
     ok(r.entered, 'room: a practice draft opens');
     eq([r.fetches, r.errors], [[], []], 'room: not one request, no errors');
+    eq(r.pastHidden, true, 'room: no league connected, no “Your weeks so far” (the room is as it was)');
 
     // HEADINGS: a one-line title each, and no others.
     const titled = (o) => Object.entries(o).filter(([, t]) => t).map(([k]) => k);
@@ -1880,6 +1927,71 @@ function checkAvg(page, name, figure, said, rounds) {
     eq(r.own.box.on, ['own'], 'perfect: Own now still works after it');
     eq(r.back.cells, r.drafted.cells, 'perfect: and Drafted puts every cell back');
     eq(r.prefsBack['draft.box'], undefined, 'perfect: Drafted is not stored, being the default');
+  }
+}
+
+// ------------------------------------------- the draft room, mid-season
+// Tim, 2026-11-30: "in the draft room, if you draft midway through the season,
+// show what you would have scored each week if you played the player with the
+// highest proj for all the weeks that have already finished."
+{
+  const r = run('roomWeeks');
+  ok(!r.boot, 'weeks: boots', r.boot);
+  if (!r.boot) {
+    const FX = JSON.parse(readFileSync(path.join(HERE, 'fixtures/draft-players-1241838-2026.json'), 'utf8'));
+    const { demoPlayerPool } = await import(moduleUrl('js/draft-demo.js'));
+    const pool = new Map(demoPlayerPool().map((x) => [x.id, x]));
+    // WHAT THE BOX SHOULD SAY, worked out here plainly from the fixture. A pool
+    // man is ESPN's man of the same name and position (no Jr / III).
+    const plain = (s) => String(s).toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/( (jr|sr|ii|iii|iv|v))+$/, '').replace(/ /g, '');
+    const byName = new Map(Object.entries(FX.players).map(([id, x]) => [`${plain(x.name)}|${x.position}`, id]));
+    const lineOf = (poolId, w) => {
+      const m = pool.get(poolId);
+      const id = byName.get(`${plain(m.name)}|${m.pos}`);
+      const wk = id === undefined ? null : FX.players[id].weeks[w];
+      return wk && wk[0] !== null ? { pos: m.pos, proj: wk[0], act: wk[1] ?? 0 } : null;
+    };
+    // The league's lineup, filled by projection: QB, 2 RB, 3 WR, TE, D/ST, K, then one more RB/WR/TE. What they scored counts.
+    const weekOf = (ids, w) => {
+      const men = ids.map((id) => lineOf(id, w)).filter(Boolean).sort((a, b) => b.proj - a.proj);
+      const used = new Set();
+      const take = (poss, n) => { for (const x of men) if (n > 0 && poss.includes(x.pos) && !used.has(x)) { used.add(x); n--; } };
+      take(['QB'], 1); take(['RB'], 2); take(['WR'], 3); take(['TE'], 1); take(['DST'], 1); take(['K'], 1); take(['RB', 'WR', 'TE'], 1);
+      return [...used].reduce((a, x) => a + x.act, 0);
+    };
+    const want = (ids) => {
+      const wk = FX.finished.map((w) => weekOf(ids, w));
+      return [['AVG', (wk.reduce((a, b) => a + b, 0) / wk.length).toFixed(1)], ...FX.finished.map((w, i) => [`WK ${w}`, wk[i].toFixed(1)])];
+    };
+    const none = (ids) => ids.filter((id) => !FX.finished.some((w) => lineOf(id, w))).map((id) => pool.get(id).name);
+    const SAYS = 'Each finished week, the best lineup by projection and what it really scored.';
+    const noteOf = (ids) => SAYS + (none(ids).length ? ` No weekly numbers: ${none(ids).join(', ')}.` : '');
+
+    eq([r.ok, r.entered, r.shown, r.errors, r.fetches], [true, true, true, [], []], 'weeks: a practice draft opens, the box comes, no errors, nothing to ESPN around the stubs');
+    eq([r.before.there, r.before.hidden], [true, true], 'weeks: nothing before the room is entered');
+    eq([r.start.head, r.start.after], ['Your weeks so far', 'Your roster'], 'weeks: “Your weeks so far”, right under “Your roster”');
+    eq(r.start.tiles.map((t) => t[0]), ['AVG', ...FX.finished.map((w) => `WK ${w}`)], 'weeks: the average, then one tile a FINISHED week (1-4 of 17)');
+    eq([r.start.mine, r.start.tiles.map((t) => t[1])], [[], ['0.0', '0.0', '0.0', '0.0', '0.0']], 'weeks: before my first pick, every week 0.0');
+    eq(r.start.note, SAYS, 'weeks: one line says what it is');
+    eq(r.steps.map((s) => s.mine.length), [1, 2, 3, 4, 5, 6], 'weeks: six picks of mine');
+    r.steps.forEach((s, i) => {
+      eq(s.tiles, want(s.mine), `weeks: after pick ${i + 1} (${s.mine.map((id) => pool.get(id).name).join(', ')}), each week is that roster’s best lineup by projection, scored`);
+      eq(s.note, noteOf(s.mine), `weeks: after pick ${i + 1}, the note`);
+    });
+    const last = r.steps[r.steps.length - 1];
+    const avgOf = (s) => Number(s && s.tiles[0] ? s.tiles[0][1] : NaN);
+    ok(avgOf(r.steps[0]) > 0 && avgOf(last) > avgOf(r.steps[0]), 'weeks: the average climbs as the team fills', `${r.steps.map(avgOf)}`);
+    eq(none(last.mine).length, 1, 'weeks: (the last man taken is one the league never drafted: he has no weekly numbers, and is named)');
+    // A man on a squad costs nothing; a man on none is asked for once a finished week.
+    const loose = last.mine.filter((id) => {
+      const m = pool.get(id);
+      const fx = FX.players[byName.get(`${plain(m.name)}|${m.pos}`)];
+      return !fx || !FX.teams.some((t) => t.id === fx.onTeamId);
+    });
+    eq(r.calls.loose || 0, loose.length * FX.finished.length, `weeks: only the ${loose.length} of them on nobody’s squad were asked for, once a finished week`);
+    // Another practice draft: the league's weeks are not read again.
+    eq([r.again.calls.schedule, r.again.calls.squads, r.again.calls.loose || 0], [r.calls.schedule, r.calls.squads, r.calls.loose || 0], 'weeks: a second practice draft reads nothing again');
+    eq([r.again.hidden, r.again.tiles.map((t) => t[1])], [false, ['0.0', '0.0', '0.0', '0.0', '0.0']], 'weeks: and starts from 0.0');
   }
 }
 
