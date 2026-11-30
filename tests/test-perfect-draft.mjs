@@ -242,6 +242,38 @@ block('the room: whose picks are mine in a followed draft', () => {
   eq(R.followedTeam({ draft: auction, leagueId: '66', slot: 3, connection: mine }), null, 'follow: an auction of another league — nobody');
   eq(R.followedTeam({ draft: null, leagueId: '66', slot: 3, connection: null }), null, 'follow: no draft read — nobody');
 });
+block('the room: my slot in a followed draft', () => {
+  // The manager, 2026-11-30: the turn line follows the same team as the roster.
+  // In a snake of the connected league my slot is my team's place in ESPN's
+  // own order, not the number typed in Setup.
+  eq(typeof R.followedSlot, 'function', 'slot: js/draft-review.js has `followedSlot`');
+  // ESPN's payload: three teams, 7 first, 4 second, 9 third, and back.
+  const rawOf = (type, pickOrder, teams) => ({
+    settings: { draftSettings: { type, ...(pickOrder ? { pickOrder } : {}) } },
+    draftDetail: { drafted: false, picks: teams.map((teamId, i) => ({ overallPickNumber: i + 1, roundId: Math.floor(i / 3) + 1, roundPickNumber: (i % 3) + 1, teamId, playerId: 100 + i, bidAmount: type === 'AUCTION' ? 5 : 0 })) },
+  });
+  const made = [7, 4, 9, 9, 4, 7];
+  const mine = { leagueId: '55', season: 2026, teamId: 4 };
+  const typed = (slot) => ({ slot, own: false });
+  // THE CONNECTED LEAGUE'S SNAKE: my team's place in ESPN's order, whatever was typed.
+  eq(R.followedSlot({ raw: rawOf('SNAKE', [7, 4, 9], made), leagueId: '55', slot: 1, connection: mine }), { slot: 2, own: true }, 'slot: the connected league — team 4 is second in ESPN’s order, though 1 was typed');
+  eq(R.followedSlot({ raw: rawOf('SNAKE', [7, 4, 9], []), leagueId: 55, slot: 3, connection: { ...mine, teamId: '4' } }), { slot: 2, own: true }, 'slot: known before the first pick (a numeric league id, a team id kept as text)');
+  eq(R.followedSlot({ raw: rawOf('SNAKE', [7, 4, 9], made), leagueId: '55', slot: 1, connection: { ...mine, teamId: 9 } }), { slot: 3, own: true }, 'slot: team 9 is third');
+  // ESPN sends no order: the team's own pick of round 1 says it, once made.
+  eq(R.followedSlot({ raw: rawOf('SNAKE', null, made), leagueId: '55', slot: 1, connection: { ...mine, teamId: 9 } }), { slot: 3, own: true }, 'slot: no order sent — team 9 made the third pick of round 1');
+  eq(R.followedSlot({ raw: rawOf('SNAKE', [], made.slice(0, 1)), leagueId: '55', slot: 1, connection: mine }), typed(1), 'slot: no order and my team has not picked — the typed slot for now');
+  eq(R.followedSlot({ raw: rawOf('SNAKE', [7, 9], made), leagueId: '55', slot: 1, connection: mine }), { slot: 2, own: true }, 'slot: an order that leaves my team out — its pick of round 1');
+  // EVERYTHING ELSE: the typed slot, exactly as before.
+  eq(R.followedSlot({ raw: rawOf('SNAKE', [7, 4, 9], made), leagueId: '66', slot: 3, connection: mine }), typed(3), 'slot: another league than the connected one — the typed slot');
+  eq(R.followedSlot({ raw: rawOf('SNAKE', [7, 4, 9], made), leagueId: '55', slot: 3, connection: { ...mine, teamId: null } }), typed(3), 'slot: connected with no team chosen — the typed slot');
+  eq(R.followedSlot({ raw: rawOf('SNAKE', [7, 4, 9], made), leagueId: '55', slot: 3, connection: null }), typed(3), 'slot: nothing connected — the typed slot');
+  eq(R.followedSlot({ raw: rawOf('AUCTION', [7, 4, 9], made), leagueId: '55', slot: 3, connection: mine }), typed(3), 'slot: an auction has no slots — the typed slot');
+  eq(R.followedSlot({ raw: null, leagueId: '55', slot: 3, connection: mine }), typed(3), 'slot: no draft read — the typed slot');
+  // ONE TEAM: whenever the slot is ESPN's, the picks marked mine are that team's.
+  const raw = rawOf('SNAKE', [7, 4, 9], made);
+  const at = R.followedSlot({ raw, leagueId: '55', slot: 1, connection: mine });
+  eq([R.followedTeam({ draft: R.parseDraft(raw), leagueId: '55', slot: 1, connection: mine }), [7, 4, 9][at.slot - 1]], [4, 4], 'slot: and it is the slot of the team whose picks are mine');
+});
 block('the room: the practice pool’s men by name', () => {
   // The practice pool's names against ESPN's: one key for a man.
   eq(typeof R.nameKey, 'function', 'the room: js/draft-review.js has `nameKey`');

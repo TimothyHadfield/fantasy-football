@@ -755,6 +755,8 @@ const CHILDREN = {
   // the followed league is the connected one, whose own team is 8. DR_FOLLOW=slot:
   // another league is connected, so it is the team in my slot (4) of the snake,
   // which is team 9. The slot is 4 in both, so neither rule can pass for the other.
+  // DR_FOLLOW=own (with DR_SNAKE=1): the connected league drafting as a snake —
+  // ESPN's order has team 8 sixth, so the turn line and Setup go by 6, not the 4.
   async roomFollow() {
     const conn = process.env.DR_FOLLOW === 'slot' ? { leagueId: '999', season: 2026, teamId: 8 } : CONN;
     globalThis.__drPicks = 60;
@@ -774,17 +776,31 @@ const CHILDREN = {
       note: text(p.$('pastNote')),
       bar: text(p.$('draftBar')),
       status: text(p.$('setupStatus')),
+      // The turn line, and Setup's "Your draft slot" (its value, and whether it can be typed in).
+      pick: text(p.$('barPick')),
+      turn: text(p.$('barTurn')),
+      myTurn: p.$('draftBar').classList.contains('my-turn'),
+      slot: [String(p.$('setupSlot').value), p.$('setupSlot').disabled === true || p.$('setupSlot').hasAttribute('disabled')],
     });
     const entered = Boolean(await waitFor(() => !p.$('room').classList.contains('hidden') && logged() === 60, 20000));
     const shown = Boolean(await waitFor(() => p.$('pastBox') && !p.$('pastBox').hasAttribute('hidden'), 20000));
     await sleep(150);
     const first = snap();
+    // Five more picks: pick 66 is on the clock (7.06, the sixth of round 7).
+    globalThis.__drPicks = 65;
+    const five = Boolean(await waitFor(() => logged() === 65, 15000));
+    await sleep(150);
+    const clock = snap();
     // The rest of the draft arrives: the room asks ESPN again every four seconds.
     globalThis.__drPicks = 170;
     const all = Boolean(await waitFor(() => logged() === 170, 15000));
     await sleep(150);
     const last = snap();
-    return { entered, shown, all, first, last, fetches: p.fetchCalls.filter((u) => /espn/i.test(u)), errors: p.errors };
+    // Back in Setup, another league typed in, then this one again.
+    const typeLeague = (v) => { p.$('setupLeague').value = v; p.fire(p.$('setupLeague'), 'input'); return snap().slot; };
+    const other = typeLeague('999');
+    const back = typeLeague('1241838');
+    return { entered, shown, five, all, first, clock, last, other, back, fetches: p.fetchCalls.filter((u) => /espn/i.test(u)), errors: p.errors };
   },
 
   // THE GOAL IS REMEMBERED: the page opened with Perfect draft and Best worst week stored.
@@ -2052,9 +2068,28 @@ function checkAvg(page, name, figure, said, rounds) {
     // The room's slot is 4 in both runs, and the 4th pick is another team's than
     // the connection's: so each run can only pass by its own rule.
     ok(sent[3].teamId !== CONN.teamId, 'follow: (the team in slot 4 is not the connection’s team)', [sent[3].teamId, CONN.teamId]);
-    for (const [how, env, teamId, why] of [
-      ['team', {}, CONN.teamId, `the team the site has as mine for the connected league (${CONN.teamId}), not the slot’s`],
-      ['slot', { DR_SNAKE: '1' }, sent[3].teamId, `the team in my slot, 4th of the snake (${sent[3].teamId}): another league is the connected one`],
+    // THE TURN LINE speaks of the same team (the manager, 2026-11-30): in a
+    // snake of the connected league my slot is my team's place in ESPN's own
+    // order, not the 4 typed in Setup. ESPN's order puts team 8 sixth.
+    const ORDER = RAW.settings.draftSettings.pickOrder;
+    const own = ORDER.indexOf(CONN.teamId) + 1;
+    ok(own > 0 && own !== 4 && ORDER.length === 10, 'follow: (ESPN’s order has the connection’s team in another slot than the typed 4)', [ORDER, own]);
+    // A ten-team snake, plainly: the overall number of a slot's pick in a round, and how the bar writes it.
+    const overallOf = (slot, round) => (round - 1) * 10 + (round % 2 ? slot : 11 - slot);
+    const turnAt = (slot, made) => {
+      const now = made + 1;
+      for (let round = 1; round <= 17; round++) {
+        const o = overallOf(slot, round);
+        if (o === now) return 'YOUR PICK';
+        if (o > now) return `Your next pick is ${round}.${String(o - (round - 1) * 10).padStart(2, '0')} — ${o - now} away`;
+      }
+      return 'No picks left';
+    };
+    eq([turnAt(4, 60), turnAt(6, 60), turnAt(6, 65), turnAt(4, 65)], ['Your next pick is 7.04 — 3 away', 'Your next pick is 7.06 — 5 away', 'YOUR PICK', 'Your next pick is 8.07 — 11 away'], 'follow: (the plain snake arithmetic the turn line is held to)');
+    for (const [how, env, teamId, why, slot] of [
+      ['team', {}, CONN.teamId, `the team the site has as mine for the connected league (${CONN.teamId}), not the slot’s`, 4],
+      ['slot', { DR_SNAKE: '1' }, sent[3].teamId, `the team in my slot, 4th of the snake (${sent[3].teamId}): another league is the connected one`, 4],
+      ['own', { DR_SNAKE: '1' }, CONN.teamId, `the team the site has as mine (${CONN.teamId}), the connected league drafting as a snake`, own],
     ]) {
       const f = run('roomFollow', { DR_FOLLOW: how, ...env });
       ok(!f.boot, `follow, ${how}: boots`, f.boot);
@@ -2071,6 +2106,15 @@ function checkAvg(page, name, figure, said, rounds) {
         eq(s.note, SAYS + (noneId.length ? ` No weekly numbers: ${noneId.join(', ')}.` : ''), `follow, ${how}, ${when}: the note`);
       }
       ok(teamMen(teamId, 170).length > teamMen(teamId, 60).length, `follow, ${how}: (more of them at the end than after 60 picks)`);
+      // The turn line: my team's slot in ESPN's order when it is the connected
+      // league's snake (`own`), the typed slot otherwise, exactly as before.
+      const said = slot === 4 ? 'the typed slot, 4, as before' : `my team’s own slot, ${slot}, not the typed 4`;
+      eq([f.first.pick, f.first.turn, f.first.myTurn], ['7.01', turnAt(slot, 60), false], `follow, ${how}, 60 picks in: the turn line goes by ${said}`);
+      ok(f.five && f.clock.pick === '7.06' && f.clock.turn.startsWith(turnAt(slot, 65)) && f.clock.myTurn === (slot === own), `follow, ${how}, 65 picks in: and says whose turn pick 7.06 is by it`, [f.five, f.clock.pick, f.clock.turn, f.clock.myTurn]);
+      eq(f.last.turn, 'Draft complete', `follow, ${how}: the draft done`);
+      // Setup's "Your draft slot": ESPN's, shown and not typed, only while it is that league's.
+      eq([f.last.slot, f.other, f.back], slot === 4 ? [['4', false], ['4', false], ['4', false]] : [[String(slot), true], [String(slot), false], [String(slot), true]],
+        `follow, ${how}: Setup’s slot ${slot === 4 ? 'stays the typed 4, open' : `shows ${slot}, closed while this league is the one typed`}`);
     }
   }
 }
