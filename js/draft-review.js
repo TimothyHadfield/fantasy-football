@@ -897,13 +897,46 @@ export function playedWeeks(ids, manOf, weeks, slots) {
  * @returns {number|null} the team id
  */
 export function followedTeam({ draft, leagueId, slot, connection }) {
-  if (connection && connection.teamId !== null && connection.teamId !== undefined && connection.teamId !== '' &&
-      String(connection.leagueId) === String(leagueId) && Number.isFinite(Number(connection.teamId))) {
-    return Number(connection.teamId);
-  }
+  const own = connectionTeam(connection, leagueId);
+  if (own !== null) return own;
   if (!draft || draft.type !== 'snake') return null;
   const at = (draft.picks || []).find((p) => p.overall === Number(slot));
   return at ? at.teamId : null;
+}
+
+/** The connection's team, when the league being followed is the connected one; else null. */
+function connectionTeam(connection, leagueId) {
+  return connection && connection.teamId !== null && connection.teamId !== undefined && connection.teamId !== '' &&
+    String(connection.leagueId) === String(leagueId) && Number.isFinite(Number(connection.teamId))
+    ? Number(connection.teamId) : null;
+}
+
+/**
+ * MY SLOT in a draft the room is following: the turn line's half of
+ * `followedTeam`, so "Your next pick" and the roster speak of ONE team. When
+ * the draft is the connected league's and a snake, the slot is the connection's
+ * team's place in ESPN's own order (`draftSettings.pickOrder`; if ESPN sends no
+ * order, that team's pick of round 1 once it is made), whatever number was
+ * typed in Setup. In every other case the typed slot stands: another league,
+ * no team chosen, an auction (it has no slots), an order not known yet.
+ *
+ * @param {Object} o
+ * @param {Object|null} o.raw ESPN's draft payload (`espn.fetchDraft()`)
+ * @param {string|number} o.leagueId the league being followed
+ * @param {number} o.slot the slot typed in Setup (1 = first pick)
+ * @param {{leagueId, teamId}|null} o.connection `savedConfig()`
+ * @returns {{ slot:number, own:boolean }} `own`: the slot is ESPN's, not the typed one
+ */
+export function followedSlot({ raw, leagueId, slot, connection }) {
+  const typed = { slot: Number(slot), own: false };
+  const teamId = connectionTeam(connection, leagueId);
+  const draft = parseDraft(raw);
+  if (teamId === null || !raw || draft.type !== 'snake') return typed;
+  const listed = raw.settings && raw.settings.draftSettings && raw.settings.draftSettings.pickOrder;
+  const at = Array.isArray(listed) ? listed.map(Number).indexOf(teamId) : -1;
+  if (at >= 0) return { slot: at + 1, own: true };
+  const first = draft.picks.find((p) => p.round === 1 && p.teamId === teamId && p.roundPick > 0);
+  return first ? { slot: first.roundPick, own: true } : typed;
 }
 
 /**

@@ -187,6 +187,10 @@
 .slot-grid.weeks { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
 .slot-grid.weeks .slot-name { margin-left: auto; font-variant-numeric: tabular-nums; }
 
+/* Setup's "Your draft slot" when ESPN's own order sets it (a followed draft of
+   the connected league): still shown, closed, dimmed like a disabled button. */
+#setupSlot:disabled { opacity: 0.45; cursor: default; }
+
 /* ---------------------------------------------------------------- the log */
 
 .pick-log { display: flex; flex-wrap: wrap; gap: 5px; }

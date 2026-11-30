@@ -62,6 +62,9 @@ const state = {
   slotNotice: '',
   leagueId: '',
   slot: 1,
+  // The slot ESPN's own order gave my team in a followed draft of the connected
+  // league (`draftReview.followedSlot`): { leagueId, slot }, else null.
+  espnSlot: null,
   teams: LEAGUE.teams,
   rounds: LEAGUE.rounds,
   players: [],
@@ -83,6 +86,7 @@ function save() {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
       mode: state.mode, level: state.level,
       source: state.source, leagueId: state.leagueId, slot: state.slot,
+      espnSlot: state.espnSlot,
       teams: state.teams, rounds: state.rounds,
       // Only a real draft is worth resuming; practice always starts fresh.
       drafted: state.mode === 'live' ? state.drafted : [],
@@ -999,8 +1003,16 @@ function ordinal(n) {
 async function syncDraft() {
   try {
     const raw = await fetchDraft();
+    // MY SLOT, so the turn line speaks of the team the roster does: in a snake
+    // of the connected league it is my team's place in ESPN's own order, not
+    // the number typed in Setup (`draftReview.followedSlot`). Known before the
+    // first pick, so it is settled before the early return below.
+    const moved = followSlot(raw);
     const picks = raw?.draftDetail?.picks || [];
-    if (!picks.length || picks.length < state.drafted.length) return;
+    if (!picks.length || picks.length < state.drafted.length) {
+      if (moved) { save(); render(); }
+      return;
+    }
 
     // WHOSE PICKS ARE MINE: the site's own team for this league, else the team
     // in my slot (`draftReview.followedTeam`). Until 2026-11-30 nothing set
@@ -1024,6 +1036,50 @@ async function syncDraft() {
     renderBar();
   }
 }
+
+/**
+ * Take my slot from ESPN's order when the followed draft says it (see
+ * `syncDraft`). The typed slot stands in every other case, and in practice.
+ * @returns {boolean} whether anything changed
+ */
+function followSlot(raw) {
+  const at = draftReview.followedSlot({ raw, leagueId: state.leagueId, slot: state.slot, connection: savedConfig() });
+  const league = String(state.leagueId);
+  const known = state.espnSlot && state.espnSlot.leagueId === league ? state.espnSlot.slot : null;
+  if (at.own && at.slot >= 1 && at.slot <= state.teams) {
+    if (at.slot === state.slot && known === at.slot) return false;
+    state.slot = at.slot;
+    state.espnSlot = { leagueId: league, slot: at.slot };
+  } else {
+    if (!state.espnSlot) return false;
+    state.espnSlot = null;
+  }
+  slotControl();
+  return true;
+}
+
+/**
+ * Setup's "Your draft slot" is ESPN's, not typed, once the room has read the
+ * connected league's order: shown at that slot and closed, not hidden, for as
+ * long as Setup would follow that league with that connection.
+ */
+function slotControl() {
+  const el = $('setupSlot');
+  if (!el) return;
+  const at = state.espnSlot;
+  const cfg = savedConfig();
+  const own = Boolean(at) && $('setupMode').value === 'live' && $('setupSource').value === 'live' &&
+    $('setupLeague').value.trim() === at.leagueId && Boolean(cfg) && String(cfg.leagueId) === at.leagueId &&
+    cfg.teamId !== null && cfg.teamId !== undefined && cfg.teamId !== '';
+  if (own && Number(el.value) !== at.slot) {
+    el.value = at.slot;
+    refreshSlotAdvice();
+  }
+  el.disabled = own;
+}
+
+// Setup's line under the form, redrawn when the slot above is set for it (`init`).
+let refreshSlotAdvice = () => {};
 
 function startSync() {
   if (state.source !== 'live') return;
@@ -1205,6 +1261,8 @@ function init() {
     $('setupSource').value = saved.source || 'demo';
     $('setupLeague').value = saved.leagueId || '';
     $('setupSlot').value = saved.slot || 1;
+    const es = saved.espnSlot;
+    state.espnSlot = es && es.leagueId && Number(es.slot) >= 1 ? { leagueId: String(es.leagueId), slot: Number(es.slot) } : null;
     $('setupTeams').value = saved.teams || 10;
     $('setupRounds').value = saved.rounds || 16;
     if (saved.level) $('setupLevel').value = saved.level;
@@ -1245,7 +1303,11 @@ function init() {
       : 'Set this up <strong>before</strong> the draft starts. Your league randomises ' +
         'the order an hour beforehand, so come back and set your slot once you know it.';
     updateAdvice();
+    slotControl();
   };
+  refreshSlotAdvice = updateAdvice;
+  $('setupSource').addEventListener('change', slotControl);
+  $('setupLeague').addEventListener('input', slotControl);
   $('setupSlot').addEventListener('input', updateAdvice);
   $('setupTeams').addEventListener('input', updateAdvice);
   $('setupMode').addEventListener('change', updateMode);
