@@ -442,6 +442,12 @@
     },
     "playoff-switch-check.mjs": {
       "assertions": 42
+    },
+    "test-team-value-history.mjs": {
+      "assertions": 66
+    },
+    "team-value-check.mjs": {
+      "assertions": 46
     }
   }
 }
