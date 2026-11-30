@@ -1166,7 +1166,7 @@ const runAt = async (w, at, force = true) => { w.clock.now = at; return w.run(fo
     return ctx.Autopilot.actionNotes(run, { week: 12, href: 'https://fantasy.espn.com/football/team?leagueId=1241838&teamId=4', when: () => 'Tue 10:00 AM' });
   })();
   same(notes.map((x) => x.title), [
-    'Picked up Big Back (RB)', 'Waiver King (RB) is on waivers until Tue 10:00 AM', 'Dropped TreVeyon Henderson (RB)',
+    'Picked up Big Back (RB)', 'Waiver King (RB) is on waivers', 'Dropped TreVeyon Henderson (RB)',
     'Moved Jadarian Price (RB) to IR',
   ], 'and the panel’s lines say what was done');
 
@@ -1193,6 +1193,31 @@ const runAt = async (w, at, force = true) => { w.clock.now = at; return w.run(fo
   const rj = await just.run(false);
   same([rj.result.pickup.act, rj.result.lineup && rj.result.lineup.act], ['added', 'set'],
     'the lineup was checked 90 seconds ago, then a pickup lands: the lineup rule runs again at once');
+}
+
+// ===========================================================================
+// 11b. One league at a time: a page of another league that asks for nothing
+// ===========================================================================
+{
+  const w = makeWorker(makeWorld({ open: true }), { stored: ALL_ON });
+  await w.send(SET);
+  same((await w.run()).result.pickup.act, 'added', '(his league is running: one pickup made)');
+  const HERE = { leagueId: '1241838', season: 2026, teamId: 4 };
+  same((await w.send({ type: 'AUTOPILOT_STATE' })).data.cfg, HERE, 'what the page is shown names the league and team it is about');
+
+  const other = await w.send({ ...SET, leagueId: '777', teamId: 2, lineups: false, pickups: false });
+  same([other.ok, other.data.cfg, other.data.ask, other.data.pickups, other.data.memory],
+    [true, { leagueId: '777', season: 2026, teamId: 2 }, NONE_ASKED, [], null],
+    'another league’s page, asking for nothing: answered about that league — nothing asked, nothing done');
+  const kept = w.local.get('autopilot');
+  same([kept.cfg, kept.ask.lineups, kept.ask.pickups, kept.pickups.length], [HERE, true, true, 1], 'and the league that is running is left exactly as it was');
+  ok([...w.held.keys()].includes('ff-tick'), 'its alarms too');
+
+  const took = await w.send({ ...SET, leagueId: '777', teamId: 2, pickups: false });
+  same([took.data.cfg.leagueId, took.data.ask.lineups, took.data.pickups], ['777', true, []], 'that league asks for something: it takes over, and nothing kept for the old one carries over');
+  same(w.local.get('autopilot').cfg.leagueId, '777', 'one league at a time');
+  await w.send({ ...SET, leagueId: '777', teamId: 2, lineups: false, pickups: false });
+  same([w.local.get('autopilot').ask, [...w.held.keys()]], [NONE_ASKED, []], 'the running league turning everything off is obeyed: nothing asked, no alarms');
 }
 
 // ===========================================================================

@@ -83,7 +83,8 @@ if (hasWindow) window.addEventListener('message', (event) => {
   if (!msg || msg.source !== EXT) return;
 
   if (msg.type === 'HELLO') {
-    const first = !detected;
+    // "First" also when an answer came before this hello: its version is news.
+    const first = !detected || (Boolean(msg.version) && msg.version !== version);
     detected = true;
     version = msg.version || null;
     if (first) emit();
@@ -363,4 +364,69 @@ export async function setLineup({ leagueId, season, week, teamId, moves, full = 
   } catch {
     return { ok: false, reason: 'no-extension' };
   }
+}
+
+// ---------------------------------------------------------------------------
+// AUTOPILOT (Tim, 2026-11-30): the extension's worker makes the obvious
+// decisions itself — the lineup, a free-agent pickup, a drop of a player out
+// for the season, an IR move — from its own alarms, with no tab open.
+// ---------------------------------------------------------------------------
+//
+// The page only ASKS: which league and team, and which decisions. Each one
+// also needs its own switch in the extension's popup, and no call here names a
+// player — the worker chooses from reads it makes itself (extension/
+// background.js, docs/autopilot-plan.md). Extension 0.6.0 and later; an older
+// one answers `old-extension`.
+//
+//   autopilotSet({ leagueId, season, teamId, lineups, pickups, drops, ir, memory })
+//   autopilotRun({ force })    one run now (a page loaded; a switch was turned on)
+//   autopilotState()           what the last runs did, and the popup's switches
+//
+// Each resolves `{ ok: true, data }` or `{ ok: false, reason }`; none rejects.
+// `data`: `{ cfg, allow, ask, memory, pickups, waiting, drops, looksOut,
+// irMoves, stuck, week, next }` (+ `result` after a run).
+
+// One run can be four writes, each with its own reads.
+const AUTOPILOT_RUN_TIMEOUT_MS = 120000;
+
+async function autopilotAsk(request, timeoutMs) {
+  try {
+    if (!(await settled())) return { ok: false, reason: 'no-extension' };
+    const res = await ask(request, { timeoutMs });
+    if (res && res.ok === true && res.data && typeof res.data === 'object') return { ok: true, data: res.data };
+    if (res && typeof res.reason === 'string' && res.reason) return { ok: false, reason: res.reason };
+    const error = String((res && res.error) || '');
+    if (/did not answer in time/.test(error)) return { ok: false, reason: 'timeout' };
+    if (/not installed/.test(error)) return { ok: false, reason: 'no-extension' };
+    if (/not allowed/.test(error)) return { ok: false, reason: 'origin' };
+    // Anything else — "Unknown request", or an answer with nothing in it — is an extension before 0.6.0.
+    return { ok: false, reason: 'old-extension' };
+  } catch {
+    return { ok: false, reason: 'no-extension' };
+  }
+}
+
+/** Say which league and team, and which decisions the site asks for. Never rejects. */
+export function autopilotSet({ leagueId, season, teamId, lineups, pickups, drops, ir, memory = null } = {}) {
+  return autopilotAsk({
+    type: 'AUTOPILOT_SET',
+    leagueId: String(leagueId),
+    season: Number(season),
+    teamId: Number(teamId),
+    lineups: lineups === true,
+    pickups: pickups === true,
+    drops: drops === true,
+    ir: ir === true,
+    ...(memory && typeof memory === 'object' ? { memory } : {}),
+  });
+}
+
+/** One run now. `force`: a switch was just turned on. Never rejects. */
+export function autopilotRun({ force = false } = {}) {
+  return autopilotAsk({ type: 'AUTOPILOT_RUN', ...(force === true ? { force: true } : {}) }, AUTOPILOT_RUN_TIMEOUT_MS);
+}
+
+/** What the worker last did, and which decisions its popup allows. Never rejects. */
+export function autopilotState() {
+  return autopilotAsk({ type: 'AUTOPILOT_STATE' });
 }

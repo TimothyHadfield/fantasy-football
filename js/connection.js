@@ -614,14 +614,22 @@ async function maybeAutoLineup({ force = false } = {}) {
   if (!/^\d+$/.test(String(state.leagueId))) return null;
   let result = null;
   try {
-    const [auto, prefs, forecast, projection, startSit] = await Promise.all([
+    const [auto, prefs, forecast, projection, startSit, ap] = await Promise.all([
       import('./auto-lineup.js'), import('./prefs.js'), import('./forecast.js'),
-      import('./projection.js'), import('./start-sit.js'),
+      import('./projection.js'), import('./start-sit.js'), import('./autopilot.js'),
     ]);
+    // What the Notifications switches ask for: Autopilot, and each decision's own.
+    const want = ap.asked((key, fallback) => prefs.scope('notify').get(key, fallback));
+    const viaWorker = await autopilotInWorker({ auto, ap, want, force });
+    if (viaWorker !== undefined) {
+      document.dispatchEvent(new CustomEvent('ff:autolineup', { detail: viaWorker }));
+      return viaWorker;
+    }
+    // An extension before 0.6.0: the lineup alone, set from this page as before.
     let week = null;
     result = await auto.runAutoLineup({
       cfg: { leagueId: state.leagueId, season: state.season, teamId: state.teamId ?? null },
-      on: prefs.scope('notify').get('autoLineup', false) === true,
+      on: want.ask.lineups,
       force,
       canWrite: () => bridge.canSetLineup(),
       setLineup: (req) => bridge.setLineup(req),
@@ -672,7 +680,56 @@ async function maybeAutoLineup({ force = false } = {}) {
   return result;
 }
 
-/** The Notifications switch was just turned on: run now, not on the next page load. */
+/**
+ * AUTOPILOT IN THE EXTENSION (0.6.0 and later; Tim, 2026-11-30). The worker
+ * decides and writes — and runs from its own alarms with no tab open — so the
+ * page only tells it what the switches ask for, asks for one run, and keeps
+ * the answer for Notifications to draw (js/autopilot.js `keepView`; the
+ * lineup's memory under the key it always had). The page names no player.
+ *
+ * @returns {Promise<Object|null|undefined>} the lineup's answer, as
+ *   `runAutoLineup` gives it; null when nothing ran; undefined when this
+ *   extension is too old to know (the caller then does what it always did)
+ */
+async function autopilotInWorker({ auto, ap, want, force }) {
+  if (!ap.versionAtLeast(bridge.extensionVersion(), ap.MIN_VERSION)) return undefined;
+  const teamId = Number(state.teamId);
+  if (state.teamId === null || state.teamId === undefined || !Number.isInteger(teamId)) return null;
+  const cfg = { leagueId: String(state.leagueId), season: Number(state.season), teamId };
+  const memKey = auto.memoryKey(cfg.leagueId, cfg.season, teamId);
+  const kept = (key) => { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; } };
+
+  const set = await bridge.autopilotSet({ ...cfg, ...want.ask, memory: kept(memKey) });
+  if (!set.ok) return set.reason === 'old-extension' ? undefined : null;
+  let view = set.data;
+  let result = null;
+  if (Object.values(want.ask).some(Boolean)) {
+    const run = await bridge.autopilotRun({ force });
+    if (run.ok) {
+      view = run.data;
+      result = run.data.result || null;
+    }
+  }
+
+  const mine = ap.keepView(view, cfg);
+  if (mine) {
+    try {
+      localStorage.setItem(ap.viewKey(cfg.leagueId, cfg.season, teamId), JSON.stringify(mine));
+      if (view.memory && typeof view.memory === 'object') localStorage.setItem(memKey, JSON.stringify(view.memory));
+    } catch { /* storage full or off: the next load asks again */ }
+  }
+  if (mine && ap.wrote(result)) {
+    // The roster on ESPN changed: read this week again, then let every page draw it.
+    try {
+      const season = await import('./season.js');
+      if (mine.week !== null) await season.fetchWeekRosters(mine.week, { fresh: true, assumed: false });
+    } catch { /* the pages read it themselves */ }
+    announceRefresh();
+  }
+  return (mine && result && result.lineup) || null;
+}
+
+/** A Notifications switch was just turned on or off: tell the extension and run now, not on the next page load. */
 export function autoLineupNow() {
   return maybeAutoLineup({ force: true });
 }

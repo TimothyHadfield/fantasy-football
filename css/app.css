@@ -2420,6 +2420,15 @@ header.site .wrap:not(:has(.site-bell)) nav { margin-right: 42px; }
 .nt-why { font-size: 13px; color: var(--dim); }
 .nt-opts .switch:has(input:disabled) { cursor: default; opacity: 0.55; }
 .nt-row[data-kind="auto-lineup"] .nt-detail { white-space: normal; }
+/* AUTOPILOT (2026-11-30): its switch and the decisions' share the row and wrap
+ * (the row's own gap); what it did (a pickup, a drop, an IR move) reads like
+ * the lineup's line. The usual 18px between two switches is kept, but on the
+ * RIGHT of the first, so a switch that wraps to a new line starts at the edge. */
+.nt-opts .switch + .switch { margin-left: 0; }
+.nt-opts .switch:has(+ .switch:not([hidden])) { margin-right: 6px; }
+.nt-row[data-kind="auto-pickup"] .nt-detail,
+.nt-row[data-kind="auto-drop"] .nt-detail,
+.nt-row[data-kind="auto-ir"] .nt-detail { white-space: normal; }
 /* ===================================================== end of auto-set lineup */
 
 /* ===================================== Trade: Tim's checklist (2026-10-31)

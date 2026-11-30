@@ -521,8 +521,11 @@ const cases = (autopilot) => {
   same(notes.map((n) => [n.title, n.detail]), [
     ['Picked up Quinton Hargett (WR)', 'Value 1.5 · t111'],
     ['Could not pick up Cal Reed (RB)', 'no longer a free agent'],
-    ['Cameron Dicker (K) is on waivers until t333', 'Claim on ESPN · Value 0.8'],
-  ], 'this week’s pickup, the one that failed, and the one on waivers — last week’s is not shown');
+    ['Cameron Dicker (K) is on waivers', 'Until t333 · claim on ESPN · Value 0.8'],
+  ], 'this week’s pickup, the one that failed, and the one on waivers (until when is in the detail, which is never cut short) — last week’s is not shown');
+  same(A.pickupNotes({ waiting: [{ playerId: 10, name: 'Cameron Dicker', position: 'K', value: 0.8 }] }, { week: 12, when }).map((n) => [n.title, n.detail]),
+    [['Cameron Dicker (K) is on waivers', 'Claim on ESPN · Value 0.8']], 'no clearing time known: the line says so without one');
+  ok(notes.every((n) => n.title.length <= 40), 'every title is short enough to read whole on a laptop', notes.map((n) => n.title.length).join(','));
   ok(notes.every((n) => n.kind === 'auto-pickup' && n.level === 'now' && n.action.label === 'Open ESPN' && /^https:\/\/fantasy\.espn\.com\//.test(n.action.href)),
     'each line is in "This week" with an Open ESPN link');
   same(new Set(notes.map((n) => n.id)).size, 3, 'each line has its own id');

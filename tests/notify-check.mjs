@@ -34,7 +34,8 @@ const NAV_LINKS = ((readFileSync(path.join(REPO, 'index.html'), 'utf8')
   .match(/<header class="site">[\s\S]*?<nav>([\s\S]*?)<\/nav>/) || ['', ''])[1].match(/<a\s/g) || []).length;
 const LEAGUE = '99';
 const ME = 4;
-const SCENARIOS = ['demo', 'live', 'farHoles', 'lineupOk', 'lineupStale', 'lineupRefused', 'synced', 'syncedHeld', 'past', 'noTeam', 'over', 'ended', 'autoOn', 'autoBlocked', 'autoSwitch'];
+const SCENARIOS = ['demo', 'live', 'farHoles', 'lineupOk', 'lineupStale', 'lineupRefused', 'synced', 'syncedHeld', 'past', 'noTeam', 'over', 'ended', 'autoOn', 'autoBlocked', 'autoSwitch',
+  'apWorker', 'apSwitches', 'apOld', 'apPhone', 'apOtherLeague', 'apStale'];
 
 const text = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -55,8 +56,16 @@ async function boot({ conn = null, stub = {}, store = {} } = {}) {
   const teams = [1, 2, 3, 4].map((id) => ({ id, name: `Team ${id}`, abbrev: `T${id}` }));
   window.postMessage = (msg) => {
     if (!msg || msg.source !== 'ff-site') return;
+    // `silent`: no extension at all (a phone) — nothing ever answers.
+    if (stub.silent) return;
     const req = msg.request || {};
     let data = null;
+    // `ap`: an extension that says its version, and (0.6.0+) answers the
+    // autopilot requests with what the scenario says. Each is recorded.
+    if (stub.ap && /^AUTOPILOT_/.test(String(req.type))) {
+      stub.calls.push([req.type, JSON.parse(JSON.stringify(req))]);
+      data = stub.ap.answer(req);
+    }
     if (req.type === 'PING') data = { version: 'test' };
     else if (req.type === 'GET_CONFIG') data = { leagueId: LEAGUE };
     else if (req.type === 'PROBE') {
@@ -72,6 +81,17 @@ async function boot({ conn = null, stub = {}, store = {} } = {}) {
 
   stub.calls = [];
   globalThis.__notifyStub = stub;
+  if (stub.ap) {
+    // The content script's hello, with the extension's version (said more than once, as the real one does).
+    const hello = () => {
+      const ev = new window.Event('message');
+      ev.data = { source: 'ff-ext', type: 'HELLO', version: stub.ap.version };
+      ev.source = window;
+      window.dispatchEvent(ev);
+    };
+    const timer = setInterval(hello, 5);
+    setTimeout(() => clearInterval(timer), 700);
+  }
 
   const errors = [];
   const origError = console.error;
@@ -369,6 +389,194 @@ if (process.argv[2]) {
       eq(p.calls('setLineup')[0][1].full, true, 'switch turned on: the full request goes at once');
       const prefs = JSON.parse(p.map.get('ff.prefs') || '{}');
       eq([prefs['notify.autoLineup'], prefs['@league']], [true, `${LEAGUE}-${season}`], 'switch: remembered for this league');
+      ok(p.errors.length === 0, 'nothing thrown', p.errors.join(' | '));
+    }
+
+    // AUTOPILOT (Tim, 2026-11-30: "a setting that automatically makes obvious
+    // decisions"). With extension 0.6.0 the WORKER decides and writes; the
+    // page says what its switches ask for, asks for a run, and draws the
+    // answer. (The "extension" here is the scenario's `ap.answer`: nothing real.)
+    const AP_ALL = { lineups: true, pickups: true, drops: true, ir: true };
+    const AP_NONE = { lineups: false, pickups: false, drops: false, ir: false };
+    const AP_IDS = ['ntAutopilot', 'ntAutoLineup', 'ntAutoPickup', 'ntAutoDrop', 'ntAutoIr'];
+    const apPrefs = (o) => ({ 'ff.prefs': { ...Object.fromEntries(Object.entries(o).map(([k, v]) => [`notify.${k}`, v])), '@league': `${LEAGUE}-${season}` } });
+    const apView = (over = {}) => ({
+      cfg: { leagueId: LEAGUE, season, teamId: ME }, allow: AP_ALL, ask: AP_NONE, memory: null,
+      pickups: [], waiting: [], drops: [], looksOut: [], irMoves: [], stuck: [], week: 5, next: null, ...over,
+    });
+    const el = (p, id) => p.document.getElementById(id);
+    /** Each switch as [on, greyed out, hidden]: Autopilot, lineup, pickups, drops, IR. */
+    const switches = (p) => AP_IDS.map((id) => [el(p, id).checked, el(p, id).disabled, el(p, id).closest('label').hidden]);
+    const whys = (p) => ['ntAutoWhy', 'ntApWhy'].map((id) => (el(p, id).hidden ? '' : text(el(p, id))));
+    const apCalls = (p) => p.calls().filter((c) => /^AUTOPILOT_/.test(c[0]));
+    const asks = (req) => AP_IDS.slice(1).map((_, i) => req[['lineups', 'pickups', 'drops', 'ir'][i]]);
+    const flip = (p, id, on) => { el(p, id).checked = on; p.fire(el(p, id), 'change'); };
+    const savedPrefs = (p) => JSON.parse(p.map.get('ff.prefs') || '{}');
+
+    if (scenario === 'apWorker') {
+      const now = Date.now();
+      const memory = { v: 1, week: 5, team: ME, checkedAt: now, lineup: { 402: 20, 409: 2 }, last: { kind: 'set', at: now, said: 'Start T4 Man 09 (RB), bench T4 Man 02' } };
+      const ran = apView({
+        ask: AP_ALL, memory,
+        pickups: [
+          { at: now - 60000, week: 5, playerId: 9001, name: 'Free Runner', position: 'RB', value: 2.34, ok: true },
+          { at: now - 8 * 86400000, week: 4, playerId: 9009, name: 'Last Week', position: 'WR', value: 1, ok: true },
+        ],
+        waiting: [{ playerId: 9002, name: 'Waiver Guy', position: 'WR', value: 1.2, until: now + 86400000 }],
+        drops: [{ at: now - 120000, week: 5, playerId: 9003, name: 'Gone Guy', position: 'TE', ok: true }],
+        irMoves: [{ at: now - 180000, week: 5, playerId: 404, name: 'T4 Man 04', position: 'WR', kind: 'to-ir', ok: true }],
+        stuck: [{ playerId: 405, name: 'T4 Man 05' }],
+        result: { act: 'ran', ir: { act: 'moved' }, drop: { act: 'dropped' }, pickup: { act: 'added' }, lineup: { act: 'set' } },
+      });
+      const p = await boot({
+        conn, store: apPrefs({ autoLineup: true, autoPickup: true, autoDrop: true, autoIr: true }),
+        stub: { lineup: { can: true, result: { ok: true }, applies: true }, ap: { version: '0.6.0', answer: (req) => (req.type === 'AUTOPILOT_RUN' ? ran : apView({ ask: AP_ALL })) } },
+      });
+      await waitFor(() => p.calls('AUTOPILOT_RUN').length >= 1 && p.rows().some((x) => x.kind === 'auto-ir') && p.settled(), 8000);
+      await tick(80);
+      eq(p.calls('setLineup').length, 0, 'worker: the page itself sets no lineup');
+      const sent = apCalls(p).filter((c) => c[0] !== 'AUTOPILOT_STATE');
+      eq(sent.map((c) => c[0]), ['AUTOPILOT_SET', 'AUTOPILOT_RUN'], 'worker: one page load says what is asked for, then asks for one run');
+      eq(sent[0][1], { type: 'AUTOPILOT_SET', leagueId: LEAGUE, season, teamId: ME, lineups: true, pickups: true, drops: true, ir: true },
+        'worker: the league, the season, your team and the four switches — nothing else');
+      ok(globalThis.Autopilot.parseSet(sent[0][1]).ok === true, 'worker: and it is a request the extension’s own check takes');
+      eq(sent[1][1], { type: 'AUTOPILOT_RUN' }, 'worker: the run names nothing');
+      ok(!/playerId|"moves"|"items"/.test(JSON.stringify(apCalls(p))), 'worker: no request from the page names a player or a move');
+      eq(p.calls('AUTOPILOT_STATE').length, 1, 'worker: the page asked once which decisions the popup allows');
+
+      const order = p.order();
+      eq(order.slice(0, 7), ['[This week]', 'auto-lineup', 'auto-pickup', 'auto-pickup', 'auto-drop', 'auto-ir', 'auto-ir'], 'worker: what it did heads This week, the lineup first', order);
+      const mine = p.rows().filter((x) => /^auto-/.test(x.kind));
+      const when = (ms) => new Date(ms).toLocaleString('en-US', { weekday: 'short' }) + ' ' + new Date(ms).toLocaleString('en-US', { hour: 'numeric', minute: '2-digit' });
+      eq(mine.map((x) => x.title), [
+        'Lineup set for week 5', 'Picked up Free Runner (RB)', 'Waiver Guy (WR) is on waivers',
+        'Dropped Gone Guy (TE)', 'Moved T4 Man 04 (WR) to IR', 'T4 Man 05 is healthy but on IR',
+      ], 'worker: who was picked up, who waits on waivers, who was dropped, who was moved, who needs a hand decision');
+      eq(mine.map((x) => x.detail), [
+        'Start T4 Man 09 (RB), bench T4 Man 02', `Value 2.3 · ${when(now - 60000)}`, `Until ${when(now + 86400000)} · claim on ESPN · Value 1.2`,
+        `On IR, projected 0 every week left, out for the season · ${when(now - 120000)}`, when(now - 180000), 'No open roster spot: make room on ESPN',
+      ], 'worker: each with its Value, its reasons and when');
+      ok(mine.every((x) => x.controls === 1 && x.label === 'Open ESPN' && x.href === ESPN(season) && x.target === '_blank'), 'worker: each line has one button, to ESPN', mine.map((x) => `${x.label} ${x.href}`));
+      ok(!p.rows().some((x) => /Last Week/.test(x.title)), 'worker: last week’s pickup is not this week’s news');
+      eq(JSON.parse(p.map.get(`ff.autolineup.${LEAGUE}-${season}-${ME}`) || 'null'), memory, 'worker: the lineup’s memory is kept where the page always kept it');
+      const kept = JSON.parse(p.map.get(`ff.autopilot.${LEAGUE}-${season}-${ME}`) || 'null');
+      eq(kept && [kept.v, kept.week, kept.allow, kept.pickups.length, kept.drops.length, kept.irMoves.length, Object.keys(kept).includes('memory')],
+        [1, 5, AP_ALL, 2, 1, 1, false], 'worker: its answer is kept for the next draw');
+      ok(p.calls('week').some((c) => c[1] === 5 && c[2] === 'fresh'), 'worker: the roster changed on ESPN, so week 5 is read again', p.calls('week'));
+      eq(switches(p), AP_IDS.map(() => [true, false, false]), 'worker: all five switches on, working, shown');
+      eq(whys(p), ['', ''], 'worker: no excuse beside them');
+      ok(p.errors.length === 0, 'nothing thrown', p.errors.join(' | '));
+    }
+
+    if (scenario === 'apSwitches') {
+      // The popup allows the lineup and pickups only. Everything starts off.
+      const allow = { lineups: true, pickups: true, drops: false, ir: false };
+      const p = await boot({ conn, stub: { lineup: { can: true }, ap: { version: '0.6.0', answer: () => apView({ allow }) } } });
+      await waitFor(() => !el(p, 'ntAutoLineup').closest('label').hidden && p.calls('AUTOPILOT_SET').length >= 1 && p.settled(), 6000);
+      await tick(80);
+      eq(switches(p), [[false, false, false], [false, false, false], [false, false, false], [false, true, false], [false, true, false]],
+        'switches: all off by default; the two the popup does not allow are greyed out');
+      eq(whys(p), ['', 'Greyed out: turn it on in the extension'], 'switches: a few words say why');
+      eq([p.calls('AUTOPILOT_SET').map((c) => asks(c[1])), p.calls('AUTOPILOT_RUN').length], [[[false, false, false, false]], 0],
+        'switches: on load the extension is told nothing is asked for, and no run is asked for');
+
+      flip(p, 'ntAutoPickup', true);
+      await waitFor(() => p.calls('AUTOPILOT_RUN').length >= 1, 6000);
+      await tick(60);
+      eq(asks(p.calls('AUTOPILOT_SET').pop()[1]), [false, true, false, false], 'switches: pickups turned on: the extension is asked for pickups alone');
+      eq(p.calls('AUTOPILOT_RUN').pop()[1], { type: 'AUTOPILOT_RUN', force: true }, 'switches: and for a run now');
+      eq([el(p, 'ntAutopilot').checked, savedPrefs(p)['notify.autoPickup'], 'notify.autopilot' in savedPrefs(p)], [true, true, false],
+        'switches: Autopilot comes on with the first decision, and the choice is remembered');
+
+      flip(p, 'ntAutopilot', false);
+      await waitFor(() => p.calls('AUTOPILOT_SET').length >= 3, 6000);
+      await tick(60);
+      eq([asks(p.calls('AUTOPILOT_SET').pop()[1]), p.calls('AUTOPILOT_RUN').length], [[false, false, false, false], 1],
+        'switches: Autopilot turned off: the extension is told at once that nothing is asked for; no run');
+      eq([el(p, 'ntAutopilot').checked, el(p, 'ntAutoPickup').checked, savedPrefs(p)['notify.autopilot']], [false, true, false],
+        'switches: the pickup switch keeps its place under it');
+
+      flip(p, 'ntAutoLineup', true);
+      await waitFor(() => p.calls('AUTOPILOT_RUN').length >= 2, 6000);
+      await tick(60);
+      eq([asks(p.calls('AUTOPILOT_SET').pop()[1]), el(p, 'ntAutopilot').checked, savedPrefs(p)['notify.autopilot']], [[true, true, false, false], true, true],
+        'switches: a decision turned on brings Autopilot back, with the ones left on');
+      eq(p.calls('setLineup').length, 0, 'switches: the page itself set nothing');
+      ok(p.errors.length === 0, 'nothing thrown', p.errors.join(' | '));
+    }
+
+    if (scenario === 'apOld') {
+      // An extension from before autopilot: the lineup works as it always did, the rest waits.
+      const p = await boot({ conn, stub: { lineup: { can: true, result: { ok: true }, applies: true }, ap: { version: '0.5.3', answer: () => null } } });
+      await waitFor(() => !el(p, 'ntAutoLineup').disabled, 4000);
+      await tick(200);
+      eq(switches(p), [[false, false, false], [false, false, false], [false, true, false], [false, true, false], [false, true, false]],
+        'old extension: the lineup switch works; the three new decisions are greyed out');
+      eq(whys(p), ['', 'Reload the extension in Chrome for the rest'], 'old extension: and a few words say what to do');
+      flip(p, 'ntAutoLineup', true);
+      await waitFor(() => p.calls('setLineup').length >= 1, 8000);
+      eq([p.calls('setLineup')[0][1].full, apCalls(p).length], [true, 0], 'old extension: the lineup is set from the page as before, and nothing it does not know is asked of it');
+      ok(p.errors.length === 0, 'nothing thrown', p.errors.join(' | '));
+    }
+
+    if (scenario === 'apPhone') {
+      // No extension at all (a phone): one row, greyed out, saying where it works.
+      const p = await boot({ stub: { silent: true }, store: apPrefs({ autoLineup: true, autoPickup: true }) });
+      await waitFor(() => !el(p, 'ntAutoWhy').hidden, 4000);
+      eq(switches(p), [[true, true, false], [true, true, true], [true, true, true], [false, true, true], [false, true, true]],
+        'phone: the Autopilot switch alone is shown, greyed out; the decisions’ switches are hidden');
+      eq(whys(p), ['Laptop with the extension only', ''], 'phone: and it says where it works');
+      ok(p.errors.length === 0, 'nothing thrown', p.errors.join(' | '));
+    }
+
+    if (scenario === 'apOtherLeague') {
+      // The worker is running ANOTHER league: nothing of its is drawn or kept here.
+      const theirs = apView({
+        cfg: { leagueId: '12345', season, teamId: 7 }, ask: AP_ALL,
+        memory: { v: 1, week: 5, team: 7, checkedAt: Date.now(), lineup: {}, last: { kind: 'set', said: 'Start Somebody Else' } },
+        pickups: [{ at: Date.now(), week: 5, playerId: 1, name: 'Not Yours', position: 'RB', value: 3, ok: true }],
+        result: { act: 'ran', pickup: { act: 'added' } },
+      });
+      const p = await boot({
+        conn, store: apPrefs({ autoPickup: true }),
+        stub: { lineup: { can: true }, ap: { version: '0.6.0', answer: () => theirs } },
+      });
+      await waitFor(() => p.calls('AUTOPILOT_RUN').length >= 1 && p.settled(), 8000);
+      await tick(120);
+      ok(!p.rows().some((x) => /^auto-/.test(x.kind)), 'other league: none of its lines are drawn here', p.order());
+      eq([p.map.get(`ff.autopilot.${LEAGUE}-${season}-${ME}`) ?? null, p.map.get(`ff.autolineup.${LEAGUE}-${season}-${ME}`) ?? null], [null, null],
+        'other league: and nothing of its is kept under this league');
+      ok(!p.calls('week').some((c) => c[2] === 'fresh'), 'other league: no roster is read again for it', p.calls('week'));
+      ok(p.errors.length === 0, 'nothing thrown', p.errors.join(' | '));
+    }
+
+    if (scenario === 'apStale') {
+      // Who waits on waivers, looks out or is stuck on IR is today's news only:
+      // this week's, and only of a decision that is still switched on.
+      const lists = {
+        waiting: [{ playerId: 9002, name: 'Waiver Guy', position: 'WR', value: 1.2, until: Date.now() + 86400000 }],
+        looksOut: [{ playerId: 9003, name: 'Gone Guy', position: 'TE' }],
+        stuck: [{ playerId: 405, name: 'T4 Man 05' }],
+      };
+      let week = 5;
+      const p = await boot({
+        conn, store: apPrefs({ autoLineup: true, autoDrop: true, autoIr: true }),
+        stub: { lineup: { can: true }, ap: { version: '0.6.0', answer: () => apView({ ask: AP_ALL, week, ...lists }) } },
+      });
+      const mine = () => p.rows().filter((x) => /^auto-(pickup|drop|ir)$/.test(x.kind));
+      await waitFor(() => p.calls('AUTOPILOT_RUN').length >= 1 && mine().length >= 2 && p.settled(), 8000);
+      await tick(80);
+      eq(mine().map((x) => [x.title, x.detail]), [
+        ['Gone Guy (TE) looks out for the season', 'Keeper league: not dropped'],
+        ['T4 Man 05 is healthy but on IR', 'No open roster spot: make room on ESPN'],
+      ], 'today’s news: who looks out (a keeper league) and who is stuck on IR are said; the waiver line is not, pickups being off');
+
+      // The worker's next answer is about last week: none of it is this week's news.
+      week = 4;
+      flip(p, 'ntAutoPickup', true);
+      await waitFor(() => p.calls('AUTOPILOT_RUN').length >= 2 && mine().length === 0, 8000).catch(() => {});
+      await tick(80);
+      eq(mine().map((x) => x.title), [], 'today’s news: an answer about week 4 draws nothing in week 5');
       ok(p.errors.length === 0, 'nothing thrown', p.errors.join(' | '));
     }
 

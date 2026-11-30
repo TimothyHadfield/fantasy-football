@@ -426,9 +426,10 @@ globalThis.Autopilot = (() => {
     }
     for (const w of (view && Array.isArray(view.waiting) ? view.waiting : [])) {
       if (!w) continue;
-      const until = Number.isFinite(w.until) ? ` until ${when(w.until)}` : '';
-      row(`auto-wait-${w.playerId}`, `${w.name || 'A player'} (${w.position || '?'}) is on waivers${until}`,
-        join('Claim on ESPN', valueText(w.value)));
+      // The time goes in the detail: a title is one line and is cut short on a laptop.
+      const until = Number.isFinite(w.until) ? `Until ${when(w.until)}` : '';
+      row(`auto-wait-${w.playerId}`, `${w.name || 'A player'} (${w.position || '?'}) is on waivers`,
+        join(until, until ? 'claim on ESPN' : 'Claim on ESPN', valueText(w.value)));
     }
     return out;
   }

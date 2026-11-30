@@ -1,6 +1,6 @@
 {
   "_": "Per-suite counts off a green run. run-all.mjs FAILS when one of these falls (AUDIT §3.5); a rise is fine and is recorded by `node run-all.mjs --bless`. Do not hand-edit: re-bless on a green run and say what changed.",
-  "measured": "2026-10-20",
+  "measured": "2026-11-30",
   "suites": {
     "test-forecast.mjs": {
       "assertions": 68
@@ -63,7 +63,7 @@
       "assertions": 95
     },
     "test-extension.mjs": {
-      "assertions": 369
+      "assertions": 384
     },
     "test-bridge-settle.mjs": {
       "assertions": 7
@@ -72,7 +72,7 @@
       "assertions": 392
     },
     "test-bridge-lineup.mjs": {
-      "assertions": 51
+      "assertions": 99
     },
     "auto-lineup-check.mjs": {
       "assertions": 91
@@ -375,11 +375,11 @@
       "scenarios": 7
     },
     "test-notify.mjs": {
-      "assertions": 86
+      "assertions": 95
     },
     "notify-check.mjs": {
-      "assertions": 167,
-      "scenarios": 15
+      "assertions": 210,
+      "scenarios": 21
     },
     "bell-check.mjs": {
       "assertions": 145,
@@ -430,6 +430,21 @@
     },
     "value-change-check.mjs": {
       "assertions": 18
+    },
+    "test-pickup-guard.mjs": {
+      "assertions": 159
+    },
+    "test-drop-guard.mjs": {
+      "assertions": 232
+    },
+    "test-ir-guard.mjs": {
+      "assertions": 165
+    },
+    "test-autopilot.mjs": {
+      "assertions": 250
+    },
+    "test-autopilot-worker.mjs": {
+      "assertions": 336
     }
   }
 }

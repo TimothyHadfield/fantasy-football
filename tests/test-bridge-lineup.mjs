@@ -230,5 +230,92 @@ for (const [reply, why] of [
   same(can, false, 'and canSetLineup resolves to false');
 }
 
+// ---------------------------------------------------------------------------
+// AUTOPILOT (Tim, 2026-11-30): autopilotSet / autopilotRun / autopilotState.
+// The page says which league, which team and which decisions — never a player —
+// and each call resolves {ok:true, data} or {ok:false, reason}.
+// ---------------------------------------------------------------------------
+await import(moduleUrl('extension/autopilot.js'));
+const VIEW = { cfg: { leagueId: '1241838', season: 2026, teamId: 4 }, allow: {}, ask: {}, pickups: [], week: 13 };
+const pilot = (answers = {}) => ({
+  version: '0.6.0',
+  answer: (req) => (req.type in answers ? answers[req.type] : (/^AUTOPILOT_/.test(req.type) ? { ok: true, data: VIEW } : { ok: false, error: `Unknown request "${req.type}".` })),
+});
+const three = (bridge) => [
+  ['autopilotSet', () => bridge.autopilotSet({ leagueId: 1241838, season: 2026, teamId: 4, lineups: true })],
+  ['autopilotRun', () => bridge.autopilotRun()],
+  ['autopilotState', () => bridge.autopilotState()],
+];
+{
+  const { bridge, asked } = await page(null);
+  const t0 = Date.now();
+  for (const [name, call] of three(bridge)) same(await call(), { ok: false, reason: 'no-extension' }, `autopilot, no extension: ${name} → no-extension`);
+  ok(Date.now() - t0 < 3000, 'autopilot, no extension: said within the hello wait, not after a request timeout', `${Date.now() - t0}ms`);
+  same(asked.length, 0, 'autopilot, no extension: nothing was posted');
+}
+{
+  const { bridge } = await page({ version: '0.5.4', answer: (req) => ({ ok: false, error: `Unknown request "${req.type}".` }) });
+  for (const [name, call] of three(bridge)) same(await call(), { ok: false, reason: 'old-extension' }, `autopilot, an extension before 0.6.0: ${name} → old-extension`);
+}
+{
+  const { bridge, asked } = await page(pilot());
+  same(await bridge.autopilotSet({
+    leagueId: 1241838, season: '2026', teamId: '4', lineups: true, pickups: 'yes', drops: 1,
+    playerId: 4429023, moves: [{ playerId: 1 }], items: [{ type: 'DROP' }],
+  }), { ok: true, data: VIEW }, 'autopilot: what the extension answers comes back as data');
+  same(asked.filter((r) => r.type === 'AUTOPILOT_SET'), [
+    { type: 'AUTOPILOT_SET', leagueId: '1241838', season: 2026, teamId: 4, lineups: true, pickups: false, drops: false, ir: false },
+  ], 'autopilot: the request is the league, the season, the team and four switches (only true is on) — a player, a move or an item handed in is not passed on');
+  ok(globalThis.Autopilot.parseSet(asked.find((r) => r.type === 'AUTOPILOT_SET')).ok === true, 'autopilot: and the extension’s own check takes it');
+
+  const memory = { v: 1, week: 13, team: 4 };
+  await bridge.autopilotSet({ leagueId: 1241838, season: 2026, teamId: 4, ir: true, memory });
+  same(asked.filter((r) => r.type === 'AUTOPILOT_SET')[1],
+    { type: 'AUTOPILOT_SET', leagueId: '1241838', season: 2026, teamId: 4, lineups: false, pickups: false, drops: false, ir: true, memory },
+    'autopilot: the lineup memory the page kept goes along when there is one');
+  for (const bad of ['x', 7, true]) await bridge.autopilotSet({ leagueId: 1241838, season: 2026, teamId: 4, memory: bad });
+  same(asked.filter((r) => r.type === 'AUTOPILOT_SET').slice(2).filter((r) => 'memory' in r).length, 0, 'autopilot: a memory that is not an object is not sent');
+
+  await bridge.autopilotRun();
+  await bridge.autopilotRun({ force: true });
+  for (const force of ['true', 1, false]) await bridge.autopilotRun({ force, playerId: 9 });
+  same(asked.filter((r) => r.type === 'AUTOPILOT_RUN'),
+    [{ type: 'AUTOPILOT_RUN' }, { type: 'AUTOPILOT_RUN', force: true }, { type: 'AUTOPILOT_RUN' }, { type: 'AUTOPILOT_RUN' }, { type: 'AUTOPILOT_RUN' }],
+    'autopilot: a run names nothing; `force` only when exactly true');
+  await bridge.autopilotState();
+  same(asked.filter((r) => r.type === 'AUTOPILOT_STATE'), [{ type: 'AUTOPILOT_STATE' }], 'autopilot: the state is asked for by name alone');
+}
+for (const reason of ['off', 'busy', 'origin', 'bad-request', 'signed-out']) {
+  const refusal = { ok: false, reason };
+  const { bridge } = await page(pilot({ AUTOPILOT_SET: refusal, AUTOPILOT_RUN: refusal, AUTOPILOT_STATE: refusal }));
+  for (const [name, call] of three(bridge)) same(await call(), { ok: false, reason }, `autopilot: the extension’s "${reason}" reaches the page unchanged (${name})`);
+}
+for (const [reply, why, want] of [
+  [{ ok: true }, 'ok with no data', 'old-extension'],
+  [{ ok: true, data: 'yes' }, 'data that is not an object', 'old-extension'],
+  [{ ok: 'true', data: VIEW }, 'ok as text', 'old-extension'],
+  [{ ok: false, error: 'This page is not allowed to use the bridge.' }, 'a page the bridge will not talk to', 'origin'],
+]) {
+  const { bridge } = await page(pilot({ AUTOPILOT_SET: reply, AUTOPILOT_RUN: reply, AUTOPILOT_STATE: reply }));
+  for (const [name, call] of three(bridge)) same(await call(), { ok: false, reason: want }, `autopilot: ${why} → ${want} (${name})`);
+}
+{
+  // Never rejects, whatever it is handed; and a page that cannot post still gets an answer.
+  const { bridge } = await page(pilot());
+  for (const [name, call] of [
+    ['autopilotSet()', () => bridge.autopilotSet()],
+    ['autopilotSet(null ids)', () => bridge.autopilotSet({ leagueId: null, season: {}, teamId: 'x' })],
+    ['autopilotRun()', () => bridge.autopilotRun(undefined)],
+  ]) {
+    const res = await call().then((r) => r, (e) => `REJECTED: ${e && e.message}`);
+    ok(res && typeof res === 'object' && 'ok' in res, `autopilot: ${name} resolves`, JSON.stringify(res));
+  }
+  globalThis.window.postMessage = () => { throw new Error('detached'); };
+  for (const [name, call] of three(bridge)) {
+    const res = await call().then((r) => r, (e) => `REJECTED: ${e && e.message}`);
+    same(res, { ok: false, reason: 'no-extension' }, `autopilot: a page that cannot post resolves to no-extension (${name})`);
+  }
+}
+
 console.log(fail ? `${pass} passed, ${fail} failed` : `All ${pass} assertions passed`);
 process.exit(fail ? 1 : 0);

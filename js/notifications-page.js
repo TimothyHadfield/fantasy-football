@@ -28,6 +28,15 @@
 // load (js/connection.js → js/auto-lineup.js); this page draws the switch and,
 // at the top of "This week", what the auto-set last did this week.
 //
+// AUTOPILOT (Tim, 2026-11-30: "a setting that automatically makes obvious
+// decisions"). One switch over four decisions, each with its own: the lineup
+// (the switch above), a free-agent pickup, a drop of a player out for the
+// season, an IR move. All off by default (`notify.autopilot`, `.autoLineup`,
+// `.autoPickup`, `.autoDrop`, `.autoIr`; js/autopilot.js `asked`). The
+// extension's worker does all of it, and each decision also needs its switch in
+// the extension's popup — one that is off there is drawn greyed out here. What
+// it did heads "This week", under the lineup's line.
+//
 // A line disappears when its cause does: no read mark. An offer of yours that
 // ended (2026-10-22) has two buttons instead of one: Follow up (saved as a
 // trade, opened in the Trade page's builder) and Dismiss; either is remembered.
@@ -38,6 +47,8 @@ import { load, forgetEnded } from './notify-load.js';
 import { LEVELS } from './notify.js';
 import { scope } from './prefs.js';
 import { memoryKey, noteFor } from './auto-lineup.js';
+import * as ap from './autopilot.js';
+import { whenText } from './pending-view.js';
 import { espnLineupHref } from './links.js';
 
 const $ = (id) => document.getElementById(id);
@@ -124,11 +135,11 @@ function draw() {
   // even empty, so it can be seen that it was checked (Tim, 2026-10-22: "also
   // in the notifications setting show pending trades aswell").
   const listed = s.status === 'live' || s.status === 'demo';
-  const auto = autoNote(s);
+  // What autopilot did this week heads "This week": the lineup, then the rest.
+  const auto = [autoNote(s), ...apNotes(s)].filter(Boolean);
   for (const level of LEVELS) {
     const mine = notes.filter((n) => n.level === level);
-    // What the auto-set did this week heads "This week".
-    if (level === 'now' && auto) mine.unshift(auto);
+    if (level === 'now') mine.unshift(...auto);
     if (!mine.length && level === 'pending' && listed) {
       html += `<div class="nt-group" data-level="pending">${HEADINGS.pending}</div>` +
         '<div class="nt-row nt-wait nt-none" data-empty="pending">No pending trades or claims right now.</div>';
@@ -149,7 +160,47 @@ const keyOf = (c) => (c ? `${c.leagueId}|${c.season}|${c.teamId ?? ''}` : 'demo'
 // ------------------------------------------------------- auto-set best lineup
 
 const notifyPrefs = scope('notify');
-const autoOn = () => notifyPrefs.get('autoLineup', false) === true;
+/** What the switches ask for (js/autopilot.js `asked`): Autopilot, and each decision's own. */
+const want = () => ap.asked((key, fallback) => notifyPrefs.get(key, fallback));
+const autoOn = () => want().ask.lineups;
+
+/** The switch of each decision. */
+const SWITCH = { lineups: 'ntAutoLineup', pickups: 'ntAutoPickup', drops: 'ntAutoDrop', ir: 'ntAutoIr' };
+
+/**
+ * What is known of the extension. `can`: may it set a lineup (null until it
+ * answers). `present`: is there one at all. `allow`: its popup's switch for
+ * each decision — 0.6.0 and later; null from an older one.
+ */
+const ext = { can: null, present: true, allow: null };
+
+/** What the extension's worker last told this browser about this league and team, or null. */
+function keptView(c) {
+  if (!c || c.teamId === null || c.teamId === undefined) return null;
+  try {
+    const v = JSON.parse(localStorage.getItem(ap.viewKey(c.leagueId, c.season, c.teamId)) || 'null');
+    return v && v.v === 1 ? v : null;
+  } catch { return null; }
+}
+
+/** Autopilot's other lines for the week on screen: pickups, drops, IR moves (your league only, while it is on). */
+function apNotes(s) {
+  if (!s || s.status !== 'live' || !s.league || s.week === null || s.week === undefined) return [];
+  const ask = want().ask;
+  if (!Object.values(ask).some(Boolean)) return [];
+  const kept = keptView({ ...s.league, teamId: s.teamId });
+  if (!kept) return [];
+  // Who is waiting, stuck or looks out is today's news only: this week's, of a decision still on.
+  const fresh = (list, on) => (on && kept.week === s.week ? list : []);
+  const shown = {
+    ...kept,
+    waiting: fresh(kept.waiting, ask.pickups),
+    looksOut: fresh(kept.looksOut, ask.drops),
+    stuck: fresh(kept.stuck, ask.ir),
+  };
+  const href = espnLineupHref({ ...s.league, teamId: s.teamId, week: s.week });
+  return ap.actionNotes(shown, { week: s.week, href, when: (ms) => whenText(ms) });
+}
 
 /** The auto-set's line for the week on screen (your league only, switch on), or null. */
 function autoNote(s) {
@@ -168,29 +219,79 @@ function autoNote(s) {
  * why not — a phone (no extension), the extension's own lineup switch off, or
  * no league connected.
  */
-function drawSwitch(can, present = true) {
-  const input = $('ntAutoLineup');
+function drawSwitch(can = ext.can, present = ext.present) {
+  ext.can = can;
+  ext.present = present;
+  const master = $('ntAutopilot');
   const why = $('ntAutoWhy');
-  if (!input || !why) return;
-  input.checked = autoOn();
-  const reason = can === null ? ''
-    : can === true ? (!savedConfig() ? 'Connect your league first' : '')
-      : !present ? 'Laptop with the extension only'
-        : 'Turn on the lineup switch in the extension';
-  input.disabled = can !== true || Boolean(reason);
+  const more = $('ntApWhy');
+  if (!master || !why || !more) return;
+  const w = want();
+  const here = can !== null && present;
+  const connected = Boolean(savedConfig());
+  const allow = here ? ext.allow : null;
+
+  // Which decisions can work here. An extension before 0.6.0 knows the lineup only.
+  const able = {};
+  for (const d of ap.DECISIONS) {
+    able[d] = here && connected && (allow ? allow[d] === true : d === 'lineups' && can === true);
+    const input = $(SWITCH[d]);
+    if (!input) continue;
+    input.checked = w.each[d];
+    input.disabled = !able[d];
+    // The decisions are shown only where an extension is: a phone keeps one row.
+    if (input.closest) input.closest('label').hidden = !here;
+  }
+  master.checked = w.on;
+  master.disabled = !Object.values(able).some(Boolean);
+
+  let reason = '';
+  let rest = '';
+  if (can === null) reason = '';
+  else if (!present) reason = 'Laptop with the extension only';
+  else if (allow) {
+    if (!connected) reason = 'Connect your league first';
+    else if (ap.DECISIONS.some((d) => !able[d])) rest = 'Greyed out: turn it on in the extension';
+  } else {
+    reason = can === true ? (!connected ? 'Connect your league first' : '') : 'Turn on the lineup switch in the extension';
+    if (!reason) rest = 'Reload the extension in Chrome for the rest';
+  }
   why.textContent = reason;
   why.hidden = !reason;
+  more.textContent = rest;
+  more.hidden = !rest;
 }
 
-$('ntAutoLineup')?.addEventListener('change', (e) => {
-  const on = e.target.checked === true;
-  notifyPrefs.set('autoLineup', on);
+/** A switch moved: remember it, draw, and tell the extension now (not on the next page load). */
+function switched() {
+  drawSwitch();
   draw();
-  if (on) autoLineupNow().catch(() => {});
+  autoLineupNow().catch(() => {});
+}
+
+for (const d of ap.DECISIONS) {
+  $(SWITCH[d])?.addEventListener('change', (e) => {
+    const on = e.target.checked === true;
+    notifyPrefs.set(ap.PREF[d], on);
+    // A decision turned on turns Autopilot back on with it.
+    if (on && notifyPrefs.get('autopilot', null) === false) notifyPrefs.set('autopilot', true);
+    switched();
+  });
+}
+
+$('ntAutopilot')?.addEventListener('change', (e) => {
+  notifyPrefs.set('autopilot', e.target.checked === true);
+  switched();
 });
 
-// The auto-set ran (this page load, or the switch just turned on): draw its line.
-document.addEventListener('ff:autolineup', () => draw());
+// Autopilot ran (this page load, or a switch just moved): draw its lines, and
+// the extension's switches as it just reported them.
+document.addEventListener('ff:autolineup', () => {
+  const kept = ext.allow ? keptView(savedConfig()) : null;
+  if (kept && kept.allow && ap.DECISIONS.every((d) => typeof kept.allow[d] === 'boolean')) ext.allow = kept.allow;
+  drawSwitch();
+  draw();
+});
 
 function show(state) {
   // A line dismissed or followed up while a run was still in the air stays gone.
@@ -314,6 +415,24 @@ document.addEventListener('ff:refresh', (e) => {
   if (e.detail && typeof e.detail.waitUntil === 'function') e.detail.waitUntil(job);
 });
 
+/**
+ * Extension 0.6.0 and later: ask it, once, which decisions its popup allows,
+ * then draw the switches. Its version rides its hello, which can land after
+ * its first answer — so this is tried again when the hello does.
+ */
+let allowAsked = false;
+async function learnAllow() {
+  if (allowAsked || typeof bridge.autopilotState !== 'function') return;
+  if (!ap.versionAtLeast(bridge.extensionVersion(), ap.MIN_VERSION)) return;
+  allowAsked = true;
+  try {
+    const st = await bridge.autopilotState();
+    if (st && st.ok && st.data && st.data.allow && typeof st.data.allow === 'object') ext.allow = st.data.allow;
+  } catch { /* not known: drawn as an older extension */ }
+  drawSwitch();
+}
+if (typeof bridge.onAvailability === 'function') bridge.onAvailability(() => { learnAllow().catch(() => {}); });
+
 // May the extension set a lineup? Until it answers yes, every lineup button is
 // the link to ESPN — which is also what a phone always shows.
 drawSwitch(null);
@@ -321,14 +440,14 @@ if (typeof bridge.canSetLineup === 'function' && typeof bridge.setLineup === 'fu
   Promise.resolve()
     .then(() => bridge.canSetLineup())
     .then(async (yes) => {
-      if (yes !== true) {
-        // Why not: no extension at all (a phone), or its lineup switch is off.
-        let present = false;
+      // Why not: no extension at all (a phone), or its lineup switch is off.
+      let present = yes === true;
+      if (!present) {
         try { present = (await bridge.settled()) === true || bridge.isAvailable() === true; } catch { present = false; }
-        drawSwitch(false, present);
-        return;
       }
-      drawSwitch(true);
+      if (present) await learnAllow();
+      drawSwitch(yes === true, present);
+      if (yes !== true) return;
       view.canWrite = true;
       draw();
     })

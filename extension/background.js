@@ -1259,6 +1259,8 @@ async function apRun({ force = false, alarm = false } = {}) {
 async function apView(state) {
   const next = Autopilot.alarmPlan({ kickoffs: (state.plan && state.plan.kickoffs) || [], now: Date.now() })[0];
   return {
+    // Which league and team this is about: the page sent it, and shows nothing kept for another.
+    cfg: state.cfg ? { leagueId: String(state.cfg.leagueId), season: state.cfg.season, teamId: state.cfg.teamId } : null,
     allow: await apSwitches(),
     ask: state.ask,
     memory: state.memory,
@@ -1280,8 +1282,14 @@ async function autopilotSet(msg, sender) {
   if (!parsed.ok) return parsed;
   return apQueue(async () => {
     let state = await apLoad();
-    // Another league, season or team: nothing kept for the old one carries over.
-    if (!Autopilot.sameCfg(state.cfg, parsed.cfg)) state = { ...Autopilot.cleanState(null), cfg: parsed.cfg };
+    if (!Autopilot.sameCfg(state.cfg, parsed.cfg)) {
+      // A league that asks for nothing never takes the place of the one that
+      // is running (he opened another league's page): told so, nothing kept.
+      const asks = Object.values(parsed.ask).some(Boolean);
+      if (state.cfg && !asks) return { ok: true, data: await apView({ ...Autopilot.cleanState(null), cfg: parsed.cfg }) };
+      // Another league, season or team: nothing kept for the old one carries over.
+      state = { ...Autopilot.cleanState(null), cfg: parsed.cfg };
+    }
     state.ask = parsed.ask;
     state.memory = Autopilot.newerMemory(state.memory, parsed.memory);
     await apSave(state);

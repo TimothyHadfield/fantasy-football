@@ -52,13 +52,39 @@
          the highest projections once that week is current, on the laptop with
          the extension. Off by default; js/notifications-page.js says why when
          it cannot work here. -->
+    <!-- AUTOPILOT (Tim, 2026-11-30): "a setting that automatically makes
+         obvious decisions". One switch over the decisions, each with its own;
+         all off by default, and each also needs its switch in the extension.
+         The decisions' switches are shown only where the extension is (never
+         on a phone). docs/autopilot-plan.md. -->
     <div class="nt-opts">
-      <label class="switch" for="ntAutoLineup">
+      <label class="switch" for="ntAutopilot">
+        <input type="checkbox" role="switch" id="ntAutopilot">
+        <span class="switch-track" aria-hidden="true"></span>
+        <span class="switch-text">Autopilot</span>
+      </label>
+      <label class="switch" for="ntAutoLineup" hidden>
         <input type="checkbox" role="switch" id="ntAutoLineup">
         <span class="switch-track" aria-hidden="true"></span>
         <span class="switch-text">Auto-set best lineup</span>
       </label>
+      <label class="switch" for="ntAutoPickup" hidden>
+        <input type="checkbox" role="switch" id="ntAutoPickup">
+        <span class="switch-track" aria-hidden="true"></span>
+        <span class="switch-text">Auto-pick up free agents</span>
+      </label>
+      <label class="switch" for="ntAutoDrop" hidden>
+        <input type="checkbox" role="switch" id="ntAutoDrop">
+        <span class="switch-track" aria-hidden="true"></span>
+        <span class="switch-text">Auto-drop season-ending injuries</span>
+      </label>
+      <label class="switch" for="ntAutoIr" hidden>
+        <input type="checkbox" role="switch" id="ntAutoIr">
+        <span class="switch-track" aria-hidden="true"></span>
+        <span class="switch-text">Auto IR moves</span>
+      </label>
       <span class="nt-why" id="ntAutoWhy" hidden></span>
+      <span class="nt-why" id="ntApWhy" hidden></span>
     </div>
     <!-- One sentence when there is no list to show (an earlier season, nobody
          set as you), and the sample league's one-line label. -->
