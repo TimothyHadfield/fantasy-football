@@ -323,6 +323,16 @@ div.panel-note > p:last-child { margin-bottom: 0; }
     <section class="panel" id="panelStrength">
       <h2>Roster strength<span id="strengthSpan"></span></h2>
       <p class="lede">Best lineup, averaged over weeks left.</p>
+      <!-- PLAYOFFS (Tim, 2026-11-29: "make the roster strenght have a switch
+           for it to include playoffs or not"). Off is the box as it was: the
+           regular-season weeks left. On adds the playoff weeks still to come.
+           One choice for the site (js/count-weeks.js); hidden when the league
+           has no playoff week left. Wording is Tim's. -->
+      <label class="switch" for="strengthPlayoffs" id="strengthPlayoffsWrap" hidden>
+        <input type="checkbox" role="switch" id="strengthPlayoffs">
+        <span class="switch-track" aria-hidden="true"></span>
+        <span class="switch-text">Playoffs</span>
+      </label>
       <div id="strengthChart"></div>
       <p class="panel-note" id="strengthKey" hidden></p>
       <details class="explain">

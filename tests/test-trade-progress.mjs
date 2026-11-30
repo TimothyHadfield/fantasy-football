@@ -23,9 +23,12 @@
 
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+// The goal guard's band (a row that lowers your goal chance by more than this
+// never sits above one that does not), read from the page's own module.
+const { TIE_BAND: GUARD_BAND } = await import(pathToFileURL(path.join(HERE, '..', 'js', 'trade-odds.js')).href);
 
 let pass = 0;
 const fails = [];
@@ -87,17 +90,34 @@ const value = (list, name) => ((list.find((x) => x.name === name) || {}).v || ''
     ok('accept-by counts from the week in progress: too late for it, in time for the next',
       new RegExp(`for wk ${W + 1}`).test(r.accept.text) && new RegExp(`too late for ${W}\\b`).test(r.accept.text),
       r.accept.text);
-    ok('offers are found and ranked', r.page.trades > 0 && /ranked by net increase/.test(r.page.count),
+    ok('offers are found and ranked', r.page.trades > 0 && /ranked by your checklist \(tap ✓\), at most two per manager/.test(r.page.count),
       r.page.count);
-    // NET INCREASE (Tim, 2026-10-09: "order them from top to bottom by net
-    // increase (your dif+op dif)"): each row's printed "You gain" a week plus
-    // its printed "He gains" a week, in tenths, never rising down the table.
+    // TIM'S CHECKLIST (2026-10-31, "set up the new trade algorithm",
+    // js/trade-fit.js, commit 1a3102c) REPLACED the net-increase order of
+    // 2026-10-09 in the finder: a deal is kept at +2.0 a week to you or more,
+    // rows run by how many of the seven checks they meet (the "✓ n/7" tag),
+    // goal-lowering rows below, at most two per manager. This block held the
+    // old order ("ranked by net increase", more than three rows, net never
+    // rising) and had been red since that day. Same predicate as tr-test's
+    // `fitOrdered`, on this stub's rows.
     {
       const tenths = (s) => Math.round(Number(String(s).replace('−', '-').replace('+', '').match(/^-?\d+\.\d/)[0]) * 10);
       const net = r.page.rows.map((t) => tenths(t.gainText) + tenths(t.theirText));
-      ok('the offers run from the largest net increase (You gain + He gains, as printed) to the smallest',
-        net.length === r.page.trades && net.length > 3 && net.every((v, i) => i === 0 || net[i - 1] >= v),
-        r.page.rows.map((t, i) => `${t.gainText.split('/wk')[0]}${t.theirText.split('/wk')[0]}=${net[i] / 10}`).join(' '));
+      const fitCount = (t) => { const m = String(t.fit || '').match(/^✓ (\d)\/7$/); return m ? Number(m[1]) : NaN; };
+      const lowers = (t) => Number.isFinite(t.goalGain) && t.goalGain < -GUARD_BAND;
+      const perManager = [...r.page.rows.reduce((m, t) => m.set(t.partner, (m.get(t.partner) || 0) + 1), new Map()).values()];
+      const line = r.page.rows.map((t) => `${t.partner} ${t.fit} ${t.gainText.split('/wk')[0]}${lowers(t) ? ' lowers' : ''}`).join(' | ');
+      ok('every offer carries its checklist tag and is worth +2.0 a week to you or more',
+        r.page.rows.length === r.page.trades && r.page.rows.length >= 2 &&
+        r.page.rows.every((t) => Number.isFinite(fitCount(t)) && tenths(t.gainText) >= 20), line);
+      ok('the offers run by the checklist: most checks met first, goal-lowering rows below',
+        r.page.rows.every((t, i, a) => {
+          if (i === 0) return true;
+          const lp = lowers(a[i - 1]) ? 1 : 0;
+          const lt = lowers(t) ? 1 : 0;
+          return lp < lt || (lp === lt && fitCount(a[i - 1]) >= fitCount(t));
+        }), line);
+      ok('and no manager has more than two rows', perManager.length > 0 && perManager.every((n) => n <= 2), line);
       // REPLACED, 2026-10-16. Was "and that is a different order from your
       // own gain alone". With no kicker or D/ST offered (Tim, 2026-10-16) the
       // rows this stub keeps net the same or run the same way by either order,
@@ -110,12 +130,14 @@ const value = (list, name) => ((list.find((x) => x.name === name) || {}).v || ''
       // AND WHEN THE OFFERS CANNOT BE PLAYED OUT — "The selected week" prices
       // one week, so the goal has nothing to simulate. The list used to fall
       // back to the finder's own order ("Ranked by points").
-      // (The ORDER of that list is held in tr-test on the demo league: on this
-      // stub the finder's own order and net increase happen to coincide.)
+      // (The ORDER of that list is held in tr-test on the demo league.)
       const L = r.weekMeasure.list;
-      ok('on a measure the goal cannot play out, the line still says net increase, with why there is no chance column',
-        /ranked by net increase \(You gain \+ He gains\)\. No .* yet: /.test(L.count) && !/Ranked by points/.test(L.count),
+      ok('on a measure the goal cannot play out, the line still says the checklist order, with why there is no chance column',
+        /ranked by your checklist \(tap ✓\), at most two per manager\. No .* yet: /.test(L.count) && !/Ranked by points|ranked by net increase/.test(L.count),
         L.count.slice(0, 220));
+      ok('and its rows are tagged and worth +2.0 a week to you as well',
+        L.rows.length > 0 && L.rows.every((t) => Number.isFinite(fitCount(t)) && tenths(t.gainText) >= 20),
+        L.rows.map((t) => `${t.partner} ${t.fit} ${t.gainText.split('/wk')[0]}`).join(' | '));
     }
 
     // A finished man: his number IS his score, and the card sets it against
