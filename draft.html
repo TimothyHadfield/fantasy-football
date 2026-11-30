@@ -185,7 +185,9 @@
     <div class="segmented seg-sm dr-compare" id="compareToggle" hidden>
       <button type="button" data-compare="now" class="on">Value difference</button>
       <button type="button" data-compare="exp" hidden>Expected value</button>
-      <button type="button" data-compare="val" hidden>Value now</button>
+      <!-- Tim, 2026-11-29: "don't measure value in the draft as current value (future
+           weeks), measure it as total value (past scoring and future proj)". -->
+      <button type="button" data-compare="val" hidden>Season value</button>
       <button type="button" data-compare="pre">Rank difference</button>
     </div>
 
@@ -221,6 +223,18 @@
             <!-- Tim, 2026-10-22: "Make the Perfect Draft a button next to drafted and own now." Snake drafts only. -->
             <button type="button" data-box="perfect" hidden>Perfect draft</button>
           </div>
+        </div>
+        <!-- Tim, 2026-11-29: "make a couple different settings on how to measure
+             "perfect" … max value … maximum lowest weekly score … highest avg
+             scoring". Only while Perfect draft is on: what it maximises, and
+             that figure for the real draft and for the perfect one. -->
+        <div class="dr-goal" id="perfectBox" hidden>
+          <div class="segmented seg-sm" id="goalToggle">
+            <button type="button" data-goal="value" class="on">Most value</button>
+            <button type="button" data-goal="low">Best worst week</button>
+            <button type="button" data-goal="avg">Best avg week</button>
+          </div>
+          <div class="stat-row" id="perfectStats"></div>
         </div>
         <div class="table-scroll">
           <table id="draftBoard" class="dr-board">
