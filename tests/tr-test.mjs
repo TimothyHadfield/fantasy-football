@@ -4614,8 +4614,12 @@ SCENARIOS.progress = async function progressScenario() {
     count: text($('tradeCount')),
     note: text($('tradeNote')),
     trades: readTrades(document).length,
-    // The two gain cells as printed, row by row, for the net-increase order.
-    rows: readTrades(document).map((t) => ({ gainText: t.gainText, theirText: t.theirText })),
+    // The two gain cells as printed, row by row, with what the checklist order
+    // (Tim, 2026-10-31) is read off: the manager, the "✓ n/7" tag, and the
+    // goal cell's unrounded change for the goal guard.
+    rows: readTrades(document).map((t) => ({
+      gainText: t.gainText, theirText: t.theirText, partner: t.partner, fit: t.fit, goalGain: t.goal ? t.goal.gain : NaN,
+    })),
     asked: stub.calls.week.slice(),
   };
 
@@ -4653,7 +4657,9 @@ SCENARIOS.progress = async function progressScenario() {
   weekMeasure.list = {
     count: text($('tradeCount')),
     ranked: $('tradeTable').getAttribute('data-ranked'),
-    rows: readTrades(document).map((t) => ({ gainText: t.gainText, theirText: t.theirText })),
+    rows: readTrades(document).map((t) => ({
+      gainText: t.gainText, theirText: t.theirText, partner: t.partner, fit: t.fit, goalGain: t.goal ? t.goal.gain : NaN,
+    })),
   };
 
   return {

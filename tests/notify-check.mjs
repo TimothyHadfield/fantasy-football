@@ -194,7 +194,7 @@ if (process.argv[2]) {
       ok(p.calls('setLineup').length === 0 && p.calls('canSetLineup').length === 1, 'start: the extension was asked once whether it may, and nothing was set');
       // bad-start
       eq([by('bad-405').title, by('bad-405').detail, by('bad-405').label, by('bad-405').href],
-        ['T4 Man 05 is out', 'In your lineup at TE', 'See him', 'waivers.html?player=405'], 'bad-start: the starter ruled out, and a link to him');
+        ['T4 Man 05 is out', 'In your lineup at TE', 'See them', 'waivers.html?player=405'], 'bad-start: the starter ruled out, and a link to him');
       // offer
       eq([by('offer-abc').title, by('offer-abc').detail, by('offer-abc').label, by('offer-abc').href],
         ['Trade offer from Team 3', 'Sent to you · Get T3 Man 03 for T4 Man 04, T4 Man 10', 'Open it', 'trade.html?with=3&get=303&send=404,410'],
@@ -205,8 +205,8 @@ if (process.argv[2]) {
       eq(r.filter((x) => x.kind === 'hole').length, 1, 'hole: the other nine weeks are whole and say nothing');
       // pickup: the kicker is worth 4 + 12 + 4 over weeks 5-7, the tight end 13 + 2 + 2.
       eq(r.filter((x) => x.kind === 'pickup').map((x) => [x.title, x.detail, x.label, x.href]), [
-        ['Pick up Free Kicker', '+6.7 pts a week', 'See him', 'waivers.html?player=901'],
-        ['Pick up Free Tightend', '+5.7 pts a week', 'See him', 'waivers.html?player=902'],
+        ['Pick up Free Kicker', '+6.7 pts a week', 'See them', 'waivers.html?player=901'],
+        ['Pick up Free Tightend', '+5.7 pts a week', 'See them', 'waivers.html?player=902'],
       ], 'pickup: the free agents who beat your men, best first, and never the one who does not');
       eq(p.calls('wire').map((c) => c[1]).sort((a, b) => a - b), [5, 6, 7], 'pickup: priced over the next three weeks, one wire read each — and the hole in week 6 costs no read of its own');
       // trade

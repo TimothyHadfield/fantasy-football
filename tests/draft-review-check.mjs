@@ -840,8 +840,12 @@ function checkAvg(page, name, figure, said, rounds) {
     eq(f.tiles.map((t) => t.pid), [knownRows[0].pid, knownRows[knownRows.length - 1].pid], 'demo: and name those two men');
     ok(f.table.every((t) => f.cells.find((c) => c.pid === t.pid && c.team === f.team && c.d === t.cells[3])), 'demo: the table and the board agree on every pick');
     eq(f.titles, 0, 'demo: no `title` on a cell (a phone would open it over the preview)');
-    ok(/smoothed line/.test(f.note) && /read at his pick/.test(f.note) && !/Rank/.test(f.note) && !/drafted again today/.test(f.note),
-      'demo: how it works is said under the fold — the line, read at his pick — without the auction’s line', f.note);
+    // "their", not "his", since Tim's 2026-11-10 "Make all language reffering
+    // to other users non-binary (their, them, etc.)" (fb819ea). No "his/him/he"
+    // may come back into the note.
+    ok(/smoothed line/.test(f.note) && /read at their pick/.test(f.note) && !/Rank/.test(f.note) && !/drafted again today/.test(f.note) &&
+      !/\b(?:he|his|him)\b/i.test(f.note),
+      'demo: how it works is said under the fold — the line, read at their pick — without the auction’s line', f.note);
 
     const p = r.picked;
     eq([p.team, p.mineHead, p.mineTeams, p.mineCells], [f.teams[3][0], [f.teams[3][0]], [f.teams[3][0]], 17], 'demo: picking a team moves the mark to its column');
@@ -1177,7 +1181,7 @@ function checkAvg(page, name, figure, said, rounds) {
     const t3 = R.teamReview(rv.rows, 3, 'valueDiff');
     eq(r.headCard && r.headCard.rows.slice(3).map((x) => [x[0].replace(/^(Best steal|Biggest miss).*/, '$1'), x[1]]),
       [['Best steal', sv(t3.steal.valueDiff)], ['Biggest miss', sv(t3.miss.valueDiff)]], 'value: a team’s card carries its two ends on Value');
-    ok(/smoothed line/.test(f.note) && /read at his price rank/.test(f.note) && /Rank/.test(f.note) && !/drafted again today/.test(f.note), 'value: how it works explains the line, and the auction’s Rank', f.note);
+    ok(/smoothed line/.test(f.note) && /read at their price rank/.test(f.note) && /Rank/.test(f.note) && !/drafted again today/.test(f.note) && !/\b(?:he|his|him)\b/i.test(f.note), 'value: how it works explains the line, and the auction’s Rank', f.note);
 
     // THE CARDS: a man on a squad is looked up; a man nobody holds is handed in.
     eq(r.cards, { [gibbs.playerId]: `Value ${gibbs.valueNow.toFixed(1)}`, [achane.playerId]: 'Value 0.0' }, 'value: a player’s card opens with his Value, held or dropped');
@@ -1731,7 +1735,7 @@ function checkAvg(page, name, figure, said, rounds) {
     // Steals & misses: its perfect picks.
     eq(f.table.map((x) => x.pid).sort(), prow.filter((x) => x.teamId === 3).map((x) => String(x.playerId)).sort(), 'perfect: Steals & misses lists its perfect-draft picks');
     eq(r.pop && r.pop.rows.slice(0, 2), [['Perfect draft', `Pick ${star.overall}`], ['Drafted', `Pick ${star.from}`]], 'perfect: a moved man’s number opens his perfect pick and his real one');
-    ok(/Perfect draft/.test(f.note) && /selected team/.test(f.note) && /keeps his numbers/.test(f.note), 'perfect: how it works says what the perfect draft is', f.note);
+    ok(/Perfect draft/.test(f.note) && /selected team/.test(f.note) && /keeps their numbers/.test(f.note) && !/\b(?:he|his|him)\b/i.test(f.note), 'perfect: how it works says what the perfect draft is', f.note);
     // ANOTHER TEAM PICKED: its own perfect draft.
     const o1 = orderOf(1);
     const slot1 = new Map(o1.map((s) => [String(s.playerId), s]));

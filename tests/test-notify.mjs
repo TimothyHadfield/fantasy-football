@@ -114,7 +114,7 @@ const ESPN = 'https://fantasy.espn.com/football/team?leagueId=99&seasonId=2026&t
 
   // The sample league has no ESPN page and no lineup to change.
   const demo = kind(buildNotes({ week: WEEK, teamId: ME, league: null, team: teamOf(s), slots: SLOTS, isLocked: unlocked }), 'start');
-  eq(demo[0] && demo[0].action, { label: 'See him', href: 'waivers.html?player=110' }, 'start: on the sample league the button shows the man, and offers no lineup change');
+  eq(demo[0] && demo[0].action, { label: 'See them', href: 'waivers.html?player=110' }, 'start: on the sample league the button shows the man, and offers no lineup change');
   eq(demo[0] && demo[0].suggest, 'Move Jon Ross into RB, bench Cal Rivers', 'start: the sample league still says which slot');
 
   // His game has started: nothing to change.
@@ -164,7 +164,7 @@ const ESPN = 'https://fantasy.espn.com/football/team?leagueId=99&seasonId=2026&t
   eq(kind(ns, 'bad-start'), [{
     id: 'bad-106', kind: 'bad-start', level: 'now', title: 'Finn Tate is out', detail: 'In your lineup at TE',
     suggest: 'Add a TE this week',
-    action: { label: 'See him', href: 'waivers.html?player=106' },
+    action: { label: 'See them', href: 'waivers.html?player=106' },
   }], 'bad-start: a starter ruled out with nobody to swap in, so the suggestion is to add one');
 
   // Ruled out but still projected above the bench man: no swap line, so this
@@ -310,9 +310,9 @@ const ESPN = 'https://fantasy.espn.com/football/team?leagueId=99&seasonId=2026&t
     'pickups: the three biggest gains, best first, and never a man you hold');
   const ns = kind(notes({ team, wire }), 'pickup');
   eq(ns.map((n) => [n.id, n.level, n.title, n.action]), [
-    ['pickup-901', 'idea', 'Pick up Ray Keane', { label: 'See him', href: 'waivers.html?player=901' }],
-    ['pickup-902', 'idea', 'Pick up Sam Teller', { label: 'See him', href: 'waivers.html?player=902' }],
-    ['pickup-903', 'idea', 'Pick up Quarry D/ST', { label: 'See him', href: 'waivers.html?player=903' }],
+    ['pickup-901', 'idea', 'Pick up Ray Keane', { label: 'See them', href: 'waivers.html?player=901' }],
+    ['pickup-902', 'idea', 'Pick up Sam Teller', { label: 'See them', href: 'waivers.html?player=902' }],
+    ['pickup-903', 'idea', 'Pick up Quarry D/ST', { label: 'See them', href: 'waivers.html?player=903' }],
   ], 'pickup: a line each, opening that man on Players');
   eq(ns.map((n) => n.detail), ['+4.0 pts a week', '+2.0 pts a week', '+1.0 pts a week'], 'pickup: the detail is the gain a week, and no longer who to drop');
   const dropped = got[0] && got[0].gain.drop;

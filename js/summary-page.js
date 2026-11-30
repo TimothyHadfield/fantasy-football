@@ -39,6 +39,7 @@ import * as season from './season.js';
 import * as espn from './espn.js';
 import * as forecast from './forecast.js';
 import * as capture from './capture.js';
+import * as snapshots from './snapshots.js';
 // The floor's one sentence, in the words Analysis and Trade use (rule 7).
 import { describeFloors } from './floor.js';
 import { enableSort, resort } from './sortable.js';
@@ -252,6 +253,10 @@ const state = {
   liveWeek: null,      // capture.liveWeek(): where the week in progress stands, or null
   projToken: 0,        // a roster read that lands after the week moved is dropped
   projPending: false,  // a roster read is in flight, so the sim would be doomed
+  // "Before week N" for a week already played, when the Schedule page's saved
+  // reading for week N is what `proj` holds: { week, spread } — its own spread.
+  asOf: null,
+  archive: null,       // { key, promise }: the committed readings, asked for once
   sim: null,           // { key, result, ms }
   simPending: null,    // key of a run currently in flight
   simToken: 0,         // a run that lands after the data moved is thrown away
@@ -313,12 +318,52 @@ function isRemaining(g) {
   return g.week > state.throughWeek || capture.gameState(g) !== 'final';
 }
 
+/**
+ * The Schedule page's saved reading for `week` — the projections and the
+ * spread as they stood BEFORE that week was played — or null.
+ *
+ * Read from this browser's time machine (js/snapshots.js), which also holds
+ * whatever the committed archive handed over. A reading that does not cover
+ * the week it is filed under is no use and is refused.
+ */
+function savedBefore(week) {
+  const cfg = espn.getConfig();
+  if (!cfg || !cfg.leagueId) return null;
+  const snap = snapshots.get(String(cfg.leagueId), Number(cfg.season), week);
+  const got = snap ? snapshots.hydrate(snap) : null;
+  const proj = got && got.projection ? got.projection.proj : null;
+  if (!proj || !proj.has(week)) return null;
+  return {
+    proj,
+    takenAt: snap.takenAt,
+    // The spread in force then, as the Schedule page's replay reads it.
+    spread: typeof snap.sigma === 'number'
+      ? { sigma: snap.sigma, calibrated: Boolean(snap.sigmaCalibrated), sample: snap.sigmaSample || 0 }
+      : null,
+  };
+}
+
+/** The committed readings for this league, asked for at most once a league. */
+function archiveOnce() {
+  const cfg = espn.getConfig();
+  if (!cfg || !cfg.leagueId) return Promise.resolve();
+  const key = `${cfg.leagueId}.${cfg.season}`;
+  if (!state.archive || state.archive.key !== key) {
+    state.archive = {
+      key,
+      promise: snapshots.fetchRemote(String(cfg.leagueId), Number(cfg.season)).catch(() => null),
+    };
+  }
+  return state.archive.promise;
+}
+
 async function loadDemo() {
   // A live league's forward projections may still be in the air. They are not
   // this league's: drop them, and let the sample season simulate now rather
   // than wait on a read it will never use (sweep 2026-10-16 #3).
   state.projToken++;
   state.projPending = false;
+  state.asOf = null;
   setStatus('Generated sample data — not your real league.');
   const d = generateDemoLeague();
   // The demo carries a projection on every game, played or not, so it needs no
@@ -458,6 +503,43 @@ async function refreshProjections() {
   const token = ++state.projToken;
   const stale = () => token !== state.projToken;
 
+  // BEFORE A WEEK ALREADY PLAYED (Tim, 2026-11-29: "if you missed a summary you
+  // can still send it"). The season is played out from the projections saved
+  // before that week — the Schedule page's time machine, from this browser or
+  // the committed archive — with the spread saved beside them. No reading: the
+  // read below, of ESPN as it stands today, and the note says so.
+  state.asOf = null;
+  const before = state.throughWeek + 1;
+  const past = state.throughWeek < L.lastDecided;
+  let missing = false;
+  if (past) {
+    let saved = savedBefore(before);
+    if (!saved) {
+      state.projPending = true;
+      render();
+      await archiveOnce();
+      if (stale()) return;
+      saved = savedBefore(before);
+    }
+    if (saved) {
+      const when = new Date(saved.takenAt);
+      const stamp = Number.isNaN(when.getTime())
+        ? ''
+        : ` on ${when.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`;
+      state.proj = saved.proj;
+      state.asOf = { week: before, spread: saved.spread };
+      state.liveWeek = null;
+      state.projPending = false;
+      state.projNote =
+        `Weeks ${before} on are scored from the projections saved before week ${before}${stamp}, ` +
+        `not today’s.`;
+      setStatus(`Loaded ${esc(L.name)} — projections saved before week ${before}.`);
+      render();
+      return;
+    }
+    missing = true;
+  }
+
   // Every week with a game still to play out, then the bracket weeks — at the
   // default cut-off, exactly the weeks the Schedule page projects.
   const ahead = L.weeks.filter((w) => (L.data.byWeek.get(w) || []).some(isRemaining));
@@ -506,8 +588,10 @@ async function refreshProjections() {
   // THE WEEK IN PROGRESS, exactly as the Schedule page reads it (Tim,
   // 2026-10-04): played out from the score so far, not from kickoff. Null when
   // nobody has kicked off, the read fails or a stub has no such read.
+  // Never for a week already played: the game being played now is no part of
+  // the season as it stood then.
   let live = null;
-  if (built && typeof season.fetchProGames === 'function') {
+  if (built && !past && typeof season.fetchProGames === 'function') {
     let proGames = null;
     try { proGames = await season.fetchProGames(); } catch { proGames = null; }
     if (stale()) return;
@@ -526,6 +610,11 @@ async function refreshProjections() {
       `that week, with the best legal lineup filled.`
     : `ESPN returned no usable projection for the weeks still to play, so the ` +
       `simulation has nothing to play them out with.`;
+  if (missing && built) {
+    state.projNote =
+      `No projections were saved before week ${before}, so ESPN’s current ones are used. ` +
+      state.projNote;
+  }
 
   // THE FLOOR, SAID (rule 7, AUDIT §1.5): it moves every projected week the
   // simulation plays, so the numbers it used are printed with the rest.
@@ -682,17 +771,22 @@ function simInputs(view) {
   // it is being asked to forecast. Each banked score is set against its started
   // lineup's projection — the Schedule page's residuals exactly — and below
   // twelve of them calibrateSigma says it assumed rather than pretending.
-  const spread = capture.leagueSpread(L.data, (g) => !isRemaining(g), L.started);
+  // Before a week already played, with a saved reading: the spread saved with
+  // it, as the Schedule page's replay uses — not one measured since.
+  const spread = (state.asOf && state.asOf.spread)
+    || capture.leagueSpread(L.data, (g) => !isRemaining(g), L.started);
 
   // THE SCHEDULE PAGE'S OWN BUILDER. Title % here and there is one question
   // about one league, so it is asked with one banked table, one set of
   // remaining games and projections, and one bracket — read from the league.
+  // The week in progress is played from where it stands only at the default
+  // cut-off; stepped back, it is a week like any other still to play.
   const built = capture.simulationInputs({
     data: L.data,
     isRemaining,
     proj: state.proj,
     sigma: spread.sigma,
-    live: L.isDemo ? null : state.liveWeek || null,
+    live: L.isDemo || state.throughWeek < L.lastDecided ? null : state.liveWeek || null,
   });
   if (!built) return null;
 
@@ -847,7 +941,9 @@ function renderWeekPicker() {
 
   const weeks = L.weeks.filter((w) => w <= Math.max(lastOffered, L.weeks[0] ?? 0));
   sel.innerHTML = weeks
-    .map((w) => `<option value="${w}"${w === state.throughWeek ? ' selected' : ''}>Week ${w}</option>`)
+    // "Before week ___" (Tim, 2026-11-29): the summary through week w is the
+    // one sent before week w + 1. The value stays the last week counted.
+    .map((w) => `<option value="${w}"${w === state.throughWeek ? ' selected' : ''}>${w + 1}</option>`)
     .join('');
   sel.value = String(state.throughWeek);
 }
@@ -1890,6 +1986,33 @@ $('weekSelect').addEventListener('change', (e) => {
 $('shareBtn').addEventListener('click', onShare);
 $('downloadBtn').addEventListener('click', onDownload);
 $('copyBtn').addEventListener('click', onCopy);
+
+// THE SEND POP-UP (Tim, 2026-11-29: "something small or a pop-up or something
+// so it doesn't take up all of the summary section"). The image, the text and
+// the buttons are drawn where they always were — only the frame opens and
+// closes — so what is sent is what was sent before.
+let sendOpener = null;
+
+function openSend() {
+  sendOpener = document.activeElement;
+  sendStatus('');
+  $('sendModal').hidden = false;
+  try { $('sendClose').focus(); } catch { /* focus is a nicety */ }
+}
+
+function closeSend() {
+  if ($('sendModal').hidden) return;
+  $('sendModal').hidden = true;
+  try { if (sendOpener && typeof sendOpener.focus === 'function') sendOpener.focus(); } catch { /* same */ }
+  sendOpener = null;
+}
+
+$('sendOpen').addEventListener('click', openSend);
+$('sendClose').addEventListener('click', closeSend);
+$('sendBack').addEventListener('click', closeSend);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeSend();
+});
 
 enableSort($('summaryTable'));
 // One delegated set of listeners for the chart's cards; the rows are redrawn
