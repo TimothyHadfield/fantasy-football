@@ -848,7 +848,7 @@ function renderPast() {
   if (!box) return;
   const on = past.ready && past.weeks.length > 0;
   box.hidden = !on;
-  if (!on) return;
+  if (!on) { for (const id of ['roomPlayedBox', 'resultPlayedBox']) $(id).hidden = true; return; }
   configure(past.league);
   const got = draftReview.playedWeeks(myPlayerIds(), pastMan, past.weeks, past.slots);
   const tile = (tag, v) => `<div class="slot"><span class="slot-tag">${esc(tag)}</span>` +
@@ -858,6 +858,86 @@ function renderPast() {
   const none = past.asking ? [] : got.without.map(playerById).filter(Boolean).map((p) => p.name);
   $('pastNote').textContent = 'Each finished week, the best lineup by projection and what it really scored.' +
     (none.length ? ` No weekly numbers: ${none.join(', ')}.` : '');
+  for (const id of ['roomPlayed', 'resultPlayed']) $(id).innerHTML = !draftIsOver() ? '' : weeksTable({
+    ids: myPlayerIds(), weeks: past.weeks, slots: past.slots, manOf: pastMan, first: 'You',
+    nameCell: (pid) => {
+      const p = playerById(pid);
+      return p ? { text: shortName({ name: p.name, position: p.pos }), attr: dcard('p', pid) } : { text: `Player ${pid}`, attr: '' };
+    },
+    byeOf: (pid) => { const p = playerById(pid); return p && p.bye ? Number(p.bye) : null; },
+  });
+  for (const id of ['roomPlayedBox', 'resultPlayedBox']) $(id).hidden = !draftIsOver();
+}
+
+// -------------------------------------------------- every player, every week
+//
+// Tim, 2026-11-30: "show specifically how many points you scored and how many
+// points each player you hypothetically drafted scored in each week that has
+// already happened in both the our draft (and perfect/hypothetical draft) and
+// draft room after you finish."
+//
+// One table for all of them: the team's total on top, then its men in the order
+// given, a column a finished week. The lineups are `draftReview.playedWeeks`
+// (the tiles' and the goals' own). A starter's score is bold and underlined, a
+// bench score dim; a bye says BYE, a week with no numbers a dash.
+
+/**
+ * @param {Object} o `manOf`, `weeks`, `slots` as `playedWeeks`
+ * @param {string} o.first the name of the total row
+ * @param {Array<{label:string, pts:Map<number,number>}>} [o.extra] more team rows under it
+ * @param {function} o.nameCell id -> {text, attr}
+ * @param {function} o.byeOf id -> his bye week or null
+ * @param {boolean} [o.pending] the roster is still being searched for: no figures
+ */
+function weeksTable({ ids, weeks, slots, manOf, first, extra = [], nameCell, byeOf, pending = false }) {
+  const got = draftReview.playedWeeks(ids, manOf, weeks, slots);
+  const said = (v) => (pending ? '…' : v === null || v === undefined ? '—' : v.toFixed(1));
+  const sum = (list) => { const n = list.filter((v) => v !== null && v !== undefined); return n.length ? n.reduce((a, b) => a + b, 0) : null; };
+  const pts = got.rows.map((r) => r.pts);
+  const row = (label, total, cells, cls) => `<tr class="${cls}"><td class="name">${esc(label)}</td><td>${said(total)}</td>${cells}</tr>`;
+  const top = row(first, sum(pts), got.rows.map((r) => `<td>${said(r.pts)}</td>`).join(''), 'pw-team');
+  const more = extra.map((x) => row(x.label, sum(weeks.map((w) => x.pts.get(w) ?? null)),
+    weeks.map((w) => `<td>${said(x.pts.get(w) ?? null)}</td>`).join(''), 'pw-real')).join('');
+  const starts = new Map(got.rows.map((r) => [r.week, new Set(r.starters)]));
+  const men = ids.map((id) => {
+    const m = manOf(id);
+    const n = nameCell(id);
+    const of = (w) => (m && m.byWeek && m.byWeek[w] ? finite(m.byWeek[w].act) : null);
+    const bye = byeOf(id);
+    return `<tr data-pid="${esc(id)}"><td class="name"><span${n.attr}>${esc(n.text)}</span>` +
+      `${m && m.position && m.position !== 'DST' ? ` <span class="muted">${esc(posSaid(m.position))}</span>` : ''}</td>` +
+      `<td class="pw-tot">${said(sum(weeks.filter((w) => w !== bye).map(of)))}</td>` +
+      weeks.map((w) => {
+        if (!pending && w === bye && !of(w)) return '<td class="pw-off">BYE</td>';
+        const on = !pending && starts.get(w).has(id);
+        return `<td class="${on ? 'pw-on' : 'pw-off'}">${on ? `<span>${said(of(w))}</span>` : said(of(w))}</td>`;
+      }).join('') + '</tr>';
+  }).join('');
+  return '<table class="pw-table"><thead><tr><th class="name">Player</th><th>Total</th>' +
+    weeks.map((w) => `<th>${w}</th>`).join('') + `</tr></thead><tbody>${top}${more}${men}</tbody></table>`;
+}
+
+/** Our draft's: the picked team's drafted men, on whichever board is on show (Own now shows its real picks). */
+function drawPlayed() {
+  const w = shown();
+  const weeks = w.weeks.filter((wk) => w.finished.has(wk));
+  const on = weeks.length > 0 && w.slots.length > 0;
+  $('playedPanel').hidden = !on;
+  if (!on) return;
+  const ids = w.rv.rows.filter((r) => same(r.teamId, review.teamId))
+    .sort((a, b) => (a.overall ?? 0) - (b.overall ?? 0)).map((r) => r.playerId);
+  const byId = new Map(w.rv.rows.map((r) => [r.playerId, r]));
+  const perf = boxPerfect();
+  const kind = wiOn() ? 'What if' : perf ? 'Perfect draft' : 'Drafted';
+  $('playedHead').textContent = `Points each week: ${kind.toLowerCase()}`;
+  $('playedTable').innerHTML = weeksTable({
+    ids, weeks, slots: w.slots, pending: perf && w.pending === true,
+    manOf: (id) => w.men.get(id) || w.men.get(Number(id)) || null,
+    first: kind,
+    extra: [{ label: 'Really scored', pts: w.scored.get(String(review.teamId)) || new Map() }],
+    nameCell: (id) => { const r = byId.get(id); return { text: shortName({ name: nameOf(r), position: r.position }), attr: cardAttr(r) }; },
+    byeOf: (id) => { const m = w.men.get(id); return m ? byeWeekOf(m, w.byes) : null; },
+  });
 }
 
 // ------------------------------------------------------------------- results
@@ -956,6 +1036,9 @@ function showResults() {
     grade: g.grade,
   });
   renderHistory();
+  // (The room is not drawn again: its last picks' weeks are asked for here.)
+  renderPast();
+  askPast();
 }
 
 function renderHistory() {
@@ -1758,6 +1841,16 @@ function assemble({ draft, data, rosters, gapOf, byes, isDemo, ranks = null, val
 
   // A TEAM'S CARD (the board's headings): its record and average off the games
   // that are final, and what its lineup is projected for in the week in play.
+  // `scored`: what each team really scored, by finished week.
+  const scored = new Map(data.teams.map((t) => [String(t.id), new Map()]));
+  for (const g of data.games || []) {
+    if (!finished.has(g.week)) continue;
+    for (const side of ['home', 'away']) {
+      const pts = finite(g[`${side}Score`]);
+      const of = scored.get(String(g[`${side}Id`]));
+      if (of && pts !== null) of.set(g.week, pts);
+    }
+  }
   const standing = new Map(data.teams.map((t) => [String(t.id), { w: 0, l: 0, t: 0, pts: 0, n: 0, proj: null }]));
   for (const g of data.games || []) {
     if (capture.gameState(g) !== 'final') continue;
@@ -1781,7 +1874,7 @@ function assemble({ draft, data, rosters, gapOf, byes, isDemo, ranks = null, val
 
   return {
     isDemo, name: data.leagueName, teams: data.teams, weeks, poWeeks, finished, currentWeek,
-    draft, men, byes, slots, rv, standing,
+    draft, men, byes, slots, rv, standing, scored,
     board: draftReview.boardOf(draft),
     // One scale for the whole draft: a pick's colour is its difference against everybody's.
     scale: heatScale(rv.rows.map((r) => r.diff)),
@@ -2074,6 +2167,7 @@ function renderReview() {
   }
   $('drMain').hidden = !any;
   $('drExplain').hidden = !any;
+  if (!any) $('playedPanel').hidden = true;
   if (!any) { $('pageSub').textContent = w.name || ''; drawWhatIf(); return; }
 
   const auction = w.draft.type === 'auction';
@@ -2340,6 +2434,7 @@ function drawTeam() {
       (d === null ? '—' : whyHtml(r, `${dSaid(d)}${heatMarkHtml(h)}`)) + '</td></tr>';
   }).join('');
   resort($('teamTable'));
+  drawPlayed();
 
   // The picked team's box on the board.
   paintBox();

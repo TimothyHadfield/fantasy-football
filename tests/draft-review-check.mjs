@@ -237,6 +237,10 @@ async function boot({ store = {}, stubs = true } = {}) {
   return { ...dom, $, fire, settle, read, asTouch, clickTo, errors, calls: () => ({ ...(globalThis.__dr || {}) }) };
 }
 
+const playedOf = (p, box, table) => (!p.$(box) || p.$(box).hasAttribute('hidden') ? null : {
+  heads: [...p.$(table).querySelectorAll('thead th')].map(text),
+  rows: [...p.$(table).querySelectorAll('tbody tr')].map((tr) => ({ pid: tr.getAttribute('data-pid'), cells: [...tr.querySelectorAll('td')].map((td) => text(td)), on: [...tr.querySelectorAll('td')].map((td, i) => (td.classList.contains('pw-on') ? i : -1)).filter((i) => i > 0) })),
+});
 const CHILDREN = {
   // NOTHING CONNECTED. The stubs are not even installed: a request would throw.
   async demo() {
@@ -656,8 +660,10 @@ const CHILDREN = {
     const click = (sel) => p.fire(p.document.querySelector(sel), 'click');
     const prefs = () => JSON.parse(p.map.get('ff.prefs') || '{}');
     const drafted = p.read();
+    const played = { drafted: playedOf(p, 'playedPanel', 'playedTable') };
     const before = p.calls();
     click('#boxToggle button[data-box="perfect"]');
+    played.perfect = playedOf(p, 'playedPanel', 'playedTable');
     const pages = {};
     for (const k of ['now', 'exp', 'val', 'pre']) {
       click(`#compareToggle button[data-compare="${k}"]`);
@@ -702,7 +708,7 @@ const CHILDREN = {
     const own = p.read();
     click('#boxToggle button[data-box="drafted"]');
     const back = p.read();
-    return { ok, drafted, pages, pop, one, three, goals, own, back, prefsPerfect, prefsBack: prefs(), before, after: p.calls(), fetches: p.fetchCalls.filter((u) => /espn/i.test(u)), errors: p.errors };
+    return { ok, played, drafted, pages, pop, one, three, goals, own, back, prefsPerfect, prefsBack: prefs(), before, after: p.calls(), fetches: p.fetchCalls.filter((u) => /espn/i.test(u)), errors: p.errors };
   },
 
   // THE ROOM, MID-SEASON: a practice draft with the league connected (weeks 1-4
@@ -747,7 +753,11 @@ const CHILDREN = {
     p.fire(p.$('againBtn'), 'click');
     await sleep(60);
     const again = { ...past(), mine: mine(), calls: p.calls() };
-    return { ok, entered, shown, before, start, steps, calls, again, fetches: p.fetchCalls.filter((u) => /espn/i.test(u)), errors: p.errors };
+    const early = playedOf(p, 'roomPlayedBox', 'roomPlayed');
+    for (let i = 0; i < 30 && p.$('results').classList.contains('hidden'); i++) { p.fire(p.$('takeBtn'), 'click'); await sleep(20); }
+    await sleep(150);
+    const finish = { results: !p.$('results').classList.contains('hidden'), played: playedOf(p, 'resultPlayedBox', 'resultPlayed'), tiles: past().tiles };
+    return { ok, early, finish, entered, shown, before, start, steps, calls, again, fetches: p.fetchCalls.filter((u) => /espn/i.test(u)), errors: p.errors };
   },
 
   // THE ROOM FOLLOWING ESPN'S DRAFT, mid-season: the picks come in from ESPN
@@ -769,6 +779,7 @@ const CHILDREN = {
     const snap = () => ({
       logged: logged(),
       mine: [...document.querySelectorAll('#pickLog .log-pick.mine')].map((el) => Number(String(el.getAttribute('data-dcard')).split(':')[1])).reverse(),
+      played: playedOf(p, 'roomPlayedBox', 'roomPlayed'),
       roster: text(p.$('rosterNote')),
       starters: [...document.querySelectorAll('#rosterSlots .slot:not(.empty) .slot-name')].map(text),
       hidden: !p.$('pastBox') || p.$('pastBox').hasAttribute('hidden'),
@@ -1851,6 +1862,26 @@ function checkAvg(page, name, figure, said, rounds) {
     eq(r.pages.now.box.on, ['perfect'], 'perfect: it lights');
     eq(r.prefsPerfect['draft.box'], 'perfect', 'perfect: and is remembered');
 
+    // POINTS EACH WEEK (Tim, 2026-11-30): every man of team 3's, on both boards, off the fixture.
+    const weekSaid = (id, w) => { const wk = FX.players[id].weeks[w]; return (wk ? wk[1] ?? 0 : 0).toFixed(1); };
+    for (const [k, list] of [['drafted', rv.rows], ['perfect', prow]]) {
+      const t = r.played[k];
+      const ids = list.filter((x) => x.teamId === 3).map((x) => String(x.playerId));
+      ok(t, `played, ${k}: the table is there`);
+      if (!t) continue;
+      eq(t.heads, ['Player', 'Total', ...FX.finished.map(String)], `played, ${k}: a column a finished week, none to come`);
+      const men = t.rows.filter((x) => x.pid);
+      eq(men.map((x) => x.pid).sort(), ids.slice().sort(), `played, ${k}: team 3’s men on that board`);
+      eq(men.filter((x) => x.cells.slice(2).some((c, i) => c !== weekSaid(x.pid, FX.finished[i]) && !(c === 'BYE' && weekSaid(x.pid, FX.finished[i]) === '0.0') && !(c === '—' && !FX.players[x.pid].weeks[FX.finished[i]]))).map((x) => [x.pid, x.cells]), [], `played, ${k}: each man’s real score each week`);
+      FX.finished.forEach((w, i) => {
+        const on = men.filter((x) => x.on.includes(i + 2));
+        ok(on.length > 0 && on.length <= 10, `played, ${k}, week ${w}: a legal number of starters (${on.length})`);
+        ok(Math.abs(on.reduce((a, x) => a + Number(x.cells[i + 2]), 0) - Number(t.rows[0].cells[i + 2])) < 0.6, `played, ${k}, week ${w}: the starters add up to the team’s points`, t.rows[0].cells);
+      });
+      eq([t.rows[0].cells[0], t.rows[1].cells[0]], [k === 'drafted' ? 'Drafted' : 'Perfect draft', 'Really scored'], `played, ${k}: the two team rows`);
+    }
+    ok(r.played.drafted && JSON.stringify(r.played.drafted.rows) !== JSON.stringify(r.played.perfect.rows), 'played: the perfect draft’s table is not the drafted one');
+
     const f = r.pages.now;
     // THE BOARD: the picked team's perfect draft, every slot filled.
     const slotOf = new Map(order.map((s) => [String(s.playerId), s]));
@@ -2052,6 +2083,16 @@ function checkAvg(page, name, figure, said, rounds) {
     eq([r.again.calls.schedule, r.again.calls.squads, r.again.calls.loose || 0], [r.calls.schedule, r.calls.squads, r.calls.loose || 0], 'weeks: a second practice draft reads nothing again');
     eq([r.again.hidden, r.again.tiles.map((t) => t[1])], [false, ['0.0', '0.0', '0.0', '0.0', '0.0']], 'weeks: and starts from 0.0');
 
+    // POINTS EACH WEEK: only once the draft is over, the same totals as the tiles.
+    eq(r.early, null, 'weeks: no player table while the draft is on');
+    ok(r.finish.results && r.finish.played, 'weeks: the finished practice draft shows it');
+    if (r.finish.played) {
+      eq(r.finish.played.rows[0].cells.slice(2), r.finish.tiles.slice(1).map((t) => t[1]), 'weeks: its team row is the tiles’ weeks');
+      const men = r.finish.played.rows.filter((x) => x.pid);
+      eq(men.filter((x) => FX.finished.some((w, i) => { const l = lineOf(Number(x.pid), w) || lineOf(x.pid, w); return l && x.cells[i + 2] !== l.act.toFixed(1) && x.cells[i + 2] !== 'BYE'; })).length, 0, 'weeks: each man’s real score each week');
+      ok(men.length >= 14, 'weeks: every man of mine is listed', men.length);
+    }
+
     // FOLLOWING A REAL DRAFT (ESPN stubbed): the picks of MY team are mine, as
     // they arrive. Until 2026-11-30 nothing said which team was mine, so "Your
     // roster" stayed empty and every tile 0.0.
@@ -2105,6 +2146,8 @@ function checkAvg(page, name, figure, said, rounds) {
         eq(s.tiles, want(mine, lineOfId), `follow, ${how}, ${when}: “Your weeks so far” is that roster, week by week`);
         eq(s.note, SAYS + (noneId.length ? ` No weekly numbers: ${noneId.join(', ')}.` : ''), `follow, ${how}, ${when}: the note`);
       }
+      eq(f.first.played, null, `follow, ${how}: no player table while the draft is on`);
+      eq(f.last.played && [f.last.played.rows.filter((x) => x.pid).map((x) => Number(x.pid)), f.last.played.rows[0].cells.slice(2)], [teamMen(teamId, 170), f.last.tiles.slice(1).map((t) => t[1])], `follow, ${how}: the draft over, every man of mine and the tiles’ weeks`);
       ok(teamMen(teamId, 170).length > teamMen(teamId, 60).length, `follow, ${how}: (more of them at the end than after 60 picks)`);
       // The turn line: my team's slot in ESPN's order when it is the connected
       // league's snake (`own`), the typed slot otherwise, exactly as before.

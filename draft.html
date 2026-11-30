@@ -245,6 +245,14 @@
       </section>
     </div>
 
+    <!-- Tim, 2026-11-30: "show specifically how many points you scored and how many
+         points each player you hypothetically drafted scored in each week". -->
+    <section class="panel" id="playedPanel" hidden>
+      <h2 id="playedHead">Points each week</h2>
+      <div class="table-scroll pw-wrap" id="playedTable"></div>
+      <p class="panel-note">Bold: in the best lineup by projection.</p>
+    </section>
+
     <!-- Tim, 2026-10-26: "Add a "what if" box underneath the draft board that
          shows each user's record, avg scoring, etc." A tap on one of the picked
          team's picks opens the list of men drafted after it (#wiSheet); the
@@ -451,6 +459,13 @@
       </section>
     </div>
 
+    <!-- Once the draft is over. -->
+    <section class="panel" id="roomPlayedBox" hidden>
+      <h2>Points each week</h2>
+      <div class="table-scroll pw-wrap" id="roomPlayed"></div>
+      <p class="panel-note">Bold: in the best lineup by projection.</p>
+    </section>
+
     <section class="panel">
       <h2>Board</h2>
       <div class="row spread">
@@ -512,6 +527,12 @@
         <button type="button" id="againBtn" class="primary">Draft again</button>
         <button type="button" id="resultsExitBtn" class="ghost dark">Back to setup</button>
       </div>
+    </section>
+
+    <section class="panel" id="resultPlayedBox" hidden>
+      <h2>Points each week</h2>
+      <div class="table-scroll pw-wrap" id="resultPlayed"></div>
+      <p class="panel-note">Bold: in the best lineup by projection.</p>
     </section>
 
     <div class="panel-row">

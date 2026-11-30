@@ -364,7 +364,7 @@
       "assertions": 242
     },
     "draft-review-check.mjs": {
-      "assertions": 611
+      "assertions": 649
     },
     "test-perfect-draft.mjs": {
       "assertions": 141

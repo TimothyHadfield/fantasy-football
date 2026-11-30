@@ -2468,3 +2468,13 @@ header.site .wrap:not(:has(.site-bell)) nav { margin-right: 42px; }
 #tradeNear .table-scroll { margin-top: 4px; }
 #tradeNearTable tbody tr { opacity: 0.8; }
 /* ====================================================== end of checklist */
+
+/* POINTS EACH WEEK (2026-11-30, js/draft-page.js `weeksTable`): a starter's
+ * score is bold and underlined, a bench score dim; all rows are on the page. */
+.pw-wrap { max-height: none; }
+.pw-table td.name { font-weight: 400; white-space: nowrap; }
+.pw-table tbody tr.pw-team td { font-weight: 700; color: var(--text); }
+.pw-table tbody tr.pw-real td { color: var(--dim); border-bottom: 1px solid var(--line-2); }
+.pw-table td.pw-on { font-weight: 650; }
+.pw-table td.pw-on span { border-bottom: 1px solid var(--accent); }
+.pw-table td.pw-off { color: var(--dim); }
