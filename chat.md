@@ -212,7 +212,13 @@ The three 2026-10-08 entries: `docs/archive/chat-2026-11-30.md` (moved verbatim 
 
 ## 2026-11-30 (later still) — Draft room weeks in a FOLLOWED ESPN draft (builder ff-perfect-draft)
 - **Asked (coordinator):** "make "Your weeks so far" work when the Draft room follows a real ESPN draft … set which team is yours from what the site already knows as the user's own team for that league"; also find the cause of the flaky check.
-- **Decided:** one pure rule, `draftReview.followedTeam`: the connection's team when the followed league is the connected one; else the team in the room's "Your slot" of a snake; else nobody (an auction of another league). No picker added. Practice untouched.
-- **Built:** js/draft-review.js (`followedTeam`), js/draft-page.js (`syncDraft` asks it on every read), tests/draft-stub-espn.mjs (`__drPicks`, `fetchPlayers`, `fetchByeWeeks`), child `roomFollow`. Commits 5168523, and 55ae3aa (the flaky check: the test rounded the card's tenth a second time, 4.5% of totals; page unchanged).
-- **Verified how:** test-perfect-draft 128 (2 failed first), draft-review-check 583 (16 failed on the old page; three runs green after the flake fix), test-draft-review 242, draft-whatif 58 + 60, pages-render 13, text-audit 12, value-match 17. Headless WebKit 393 + 1440 following 1241838's finished draft as team 8: 17 picks marked, AVG 124.5 and 11 tiles equal to a separate script.
-- **Open:** a draft in progress and the slot rule are stub-tested only. The turn line still goes by the Setup slot. A pick outside ESPN's top 400 is in neither box. Full: 11-30 progress archive, "Eighth trim".
+- **Decided / Built:** `draftReview.followedTeam`: the connection's team when the followed league is the connected one, else the team in "Your slot" of a snake, else nobody. Commits 5168523, 55ae3aa (flaky check: the test rounded twice; page unchanged).
+- **Verified how:** test-perfect-draft 128, draft-review-check 583 (both seen failing first); headless 393 + 1440 following 1241838 as team 8, tiles equal to a separate script.
+- **Open:** a draft in progress and the slot rule are stub-tested only. The four bullets in full: `docs/archive/chat-2026-11-30.md`.
+
+## 2026-11-30 (last) — Draft room: the turn line follows the roster's team (builder ff-perfect-draft, worktree ff-turn-line)
+- **Asked (manager):** "make the Draft room's turn line follow the same team as the roster … not the typed Setup slot … show it set to that team's real slot and disabled rather than hiding it".
+- **Decided:** one pure rule, `draftReview.followedSlot`: in a snake of the connected league, my team's place in ESPN's `pickOrder` (else its round-1 pick); otherwise the typed slot (auction, practice: untouched).
+- **Built:** js/draft-review.js (`followedSlot`), js/draft-page.js (`followSlot` in `syncDraft`, `state.espnSlot`, `slotControl`), css/draft.css (`#setupSlot:disabled`), a third `roomFollow` run. Commit 3daf0f5.
+- **Verified how:** test-perfect-draft 141 (2 failed first), draft-review-check 611 (3 failed on the old page: "7.04 — 3 away" where the team's pick is 7.06); the other draft suites, pages-render, text-audit green. Headless 393 + 1440: Setup's slot dimmed and closed; the real auction follow unchanged.
+- **Open:** stub-tested only for a real snake (1241838 is an auction). Teams and Rounds are still typed. The dimmed box has no words. Full: 11-30 progress archive, "Ninth trim".
