@@ -1011,6 +1011,26 @@
     <div class="empty hidden" id="totalsEmpty"></div>
   </section>
 
+  <!-- TEAM VALUE BY WEEK (Tim, 2026-11-29): "make a graph in the analysis that
+       shows team value over time (week 1, 2, 3) based on what each player's
+       value was at that time. Show dotted lines that show where trades were
+       made." Its own module: js/team-value-page.js draws it, the number is
+       js/team-value-history.js. The team chips under the graph are its key and
+       its control: press one to draw that team strongly. -->
+  <section class="panel" id="teamValue">
+    <h2>Team value by week</h2>
+    <p class="lede">Each roster&rsquo;s Value added up, as it stood each week.</p>
+    <div class="pa-chart" id="tvChart"></div>
+    <div class="ff-scatter-legend" id="tvTeams" role="group" aria-label="Highlight a team"></div>
+    <p class="key-line" id="tvKey"></p>
+    <p class="panel-note" id="tvNote" hidden></p>
+    <div class="empty hidden" id="tvEmpty"></div>
+    <details class="explain">
+      <summary>How this works</summary>
+      <div class="panel-note">A team&rsquo;s value in a week is the Value of every player on its roster that week, bench included, added up. Each player&rsquo;s Value is worked out from the projections saved that week, over the weeks that were still to play, on the same frozen waiver lines as Value everywhere else. The last point is today&rsquo;s rosters at today&rsquo;s Values. A week with no saved projections has no point, and the line is broken there. A dotted line is a trade: before a week&rsquo;s point when that week&rsquo;s rosters already show it. Hover or tap a point or a trade for what is in it.</div>
+    </details>
+  </section>
+
   <section class="panel">
     <h2 id="seasonTitle">Season by week</h2>
     <p class="lede">Every starting slot, every week: real lineups so far, best ahead.</p>
@@ -1184,6 +1204,7 @@
 </div>
 
 <script type="module" src="js/analysis-page.js"></script>
+<script type="module" src="js/team-value-page.js"></script>
 <script type="module" src="js/connection.js"></script>
 <!-- A title attribute draws nothing on iOS, and this site puts real content in
      them. One tag, no page-module changes: see js/touch-titles.js. -->
