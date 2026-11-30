@@ -1521,7 +1521,8 @@ if (booted(page, 'page')) {
   const s = page.skipped;
   ok('the skipped move is said under the charts, naming the man and why',
     !s.notes.hidden && s.notes.t === 'Could not have happened: Manager 4 added Manager 3 QB12 (week 3). ' +
-      'Manager 3 QB12 was not free (Manager 3 still had him).', s.notes);
+      // "them" since Tim's 2026-11-10 they/them wording (fb819ea, js/decisions.js).
+      'Manager 3 QB12 was not free (Manager 3 still had them).', s.notes);
   ok('a second squad’s lineup changed, so "Lineup of" offers it', !s.season.teamRowHidden && same(s.season.teams, ['Manager 3', 'Manager 4']), s.season.teams);
   ok('with one squad changed there is no such select', a.season.teamRowHidden === true);
 
