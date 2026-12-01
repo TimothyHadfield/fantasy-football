@@ -137,8 +137,11 @@ import * as playerHistory from './player-history.js';
 import { searchPlayers } from './value-measure.js';
 // The Synergy box (Tim, 2026-12-01), drawn off what this page holds.
 import * as synergy from './synergy-page.js';
+// The player menu a name in either table opens (Tim, 2026-12-01).
+import * as detail from './player-detail-page.js';
+import * as detailMaths from './player-detail.js';
 import { weekRun, runHtml } from './player-card.js';
-import { startAvg, pregameOf, START_MIN } from './start-avg.js';
+import { startAvg, startText, pregameOf, START_MIN } from './start-avg.js';
 
 const $ = (id) => document.getElementById(id);
 const prefs = scope('waivers');
@@ -3559,6 +3562,7 @@ function render() {
     refresh: refreshPast,
     load: synLoad,
     ask: (need) => (state.isDemo || typeof season.fetchBackLines !== 'function' ? null : season.fetchBackLines(need)) });
+  detail.draw();
 }
 
 // ------------------------------------------------------- player analysis
@@ -3593,14 +3597,14 @@ function paPeople() {
 }
 
 /** The man picked, as the rest of this page knows him, or null. */
-function paPlayer() {
-  if (pa.id === null) return null;
-  const wire = state.pool.get(pa.id) || state.pool.get(Number(pa.id));
+function paPlayer(id = pa.id) {
+  if (id === null) return null;
+  const wire = state.pool.get(id) || state.pool.get(Number(id));
   if (wire) return { p: wire, wire: true };
   const weeks = [...state.rosterWeeks.keys()].sort((a, b) => b - a);
   for (const w of weeks) {
     for (const t of state.rosterWeeks.get(w) || []) {
-      for (const x of t.players || []) if (String(x.playerId) === String(pa.id)) return { p: x, wire: false };
+      for (const x of t.players || []) if (String(x.playerId) === String(id)) return { p: x, wire: false };
     }
   }
   return null;
@@ -3682,6 +3686,21 @@ function paNow(p, wire, regular) {
   return byWeek.size ? { week: now, byWeek } : null;
 }
 
+/** Both graphs' data and the gap line above them: the panel's and the player menu's. */
+function paHistory(p, wire) {
+  const regular = allWeeks().filter((w) => !isPlayoff(w));
+  const hist = playerHistory.history({
+    copies: paCopies(), playerId: p.playerId, regularWeeks: regular,
+    byeWeek: byeWeekOf(p, state.byes), fill: value.fillOf(state.value.base, p.position), now: paNow(p, wire, regular),
+  });
+  const first = regular[0];
+  const words = [];
+  if (hist.firstCopy === null) words.push(`No saved projections${state.currentWeek ? ` before week ${state.currentWeek}` : ''}.`);
+  else if (hist.firstCopy > first) words.push(`No saved projections before week ${hist.firstCopy}.`);
+  if (!hist.points.some((x) => x.live)) words.push('This week’s point fills in as the weeks are read.');
+  return { hist, note: words.join(' '), from: first, to: state.currentWeek ?? undefined };
+}
+
 const paWidth = (el) => Math.min(720, Math.max(240, (el && el.clientWidth) || 340));
 
 function renderAnalysis() {
@@ -3709,20 +3728,10 @@ function renderAnalysis() {
     graphs.hidden = true;
     return;
   }
-  const regular = allWeeks().filter((w) => !isPlayoff(w));
-  const fill = value.fillOf(state.value.base, p.position);
-  const hist = playerHistory.history({
-    copies: paCopies(), playerId: p.playerId, regularWeeks: regular,
-    byeWeek: byeWeekOf(p, state.byes), fill, now: paNow(p, wire, regular),
-  });
+  const { hist, note: words, from: first } = paHistory(p, wire);
   pa.hist = hist;
-  const first = regular[0];
-  const words = [];
-  if (hist.firstCopy === null) words.push(`No saved projections${state.currentWeek ? ` before week ${state.currentWeek}` : ''}.`);
-  else if (hist.firstCopy > first) words.push(`No saved projections before week ${hist.firstCopy}.`);
-  if (!hist.points.some((x) => x.live)) words.push('This week’s point fills in as the weeks are read.');
-  note.textContent = words.join(' ');
-  note.hidden = !words.length;
+  note.textContent = words;
+  note.hidden = !words;
   graphs.hidden = !hist.points.length && !hist.lines.length;
   const trendEl = $('paTrend');
   trendEl.innerHTML = playerHistory.trendSvg(hist.points, {
@@ -3732,8 +3741,8 @@ function renderAnalysis() {
 }
 
 /** The weeks his strip and his live point need, bought like the columns' — never on the synced copy. */
-async function ensureAnalysisWeeks() {
-  if (state.isDemo || pa.id === null) return;
+async function ensureAnalysisWeeks(id = pa.id) {
+  if (state.isDemo || id === null) return;
   const token = state.token;
   ensurePastWeeks();
   const now = state.currentWeek ?? allWeeks()[0];
@@ -3745,8 +3754,7 @@ async function ensureAnalysisWeeks() {
 }
 
 /** A point's or a week's preview. */
-function paCardFor(el) {
-  const hist = pa.hist;
+function paCardFor(el, hist = pa.hist) {
   if (!hist) return null;
   if (el.matches('.pa-pt')) {
     const asOf = Number(el.getAttribute('data-asof'));
@@ -3781,6 +3789,146 @@ function paCardFor(el) {
   }
   return null;
 }
+
+// -------------------------------------------------------- the player menu
+//
+// Tim, 2026-12-01: "if you click on a specific player, open that player up in
+// some new menu that shows details on that player". js/player-detail-page.js
+// draws it; this is what it may ask of the page, every number by the function
+// the tables and cards print it with. Opening it reads what opening a row or
+// searching a man here already read, plus finished weeks the page cannot know
+// of men who changed hands (`pdAsk`: kept by season.js for good, shared with
+// Synergy's Backup weeks, never on the synced copy).
+
+let spanMean = null;     // js/playoffs-players.js, loaded when the menu first opens
+const pd = { asking: false, dry: '', starters: null };
+
+/** One finished week of a man's; null = not read. `none`: ESPN has no line for it. */
+function pdGame(m, week) {
+  const { p, wire } = m;
+  const bye = byeWeekOf(p, state.byes) === week;
+  const got = pastOf(p, week, wire);
+  const back = !state.isDemo && typeof season.backLine === 'function' ? season.backLine(p.playerId, week) : undefined;
+  if (got && typeof got === 'object' && (got.actual !== null || back === undefined)) {
+    return { proj: got.pre ?? got.projected, act: got.actual, played: got.played, bye };
+  }
+  const done = state.playedWeeks.includes(week) ? null : doneFor(p.playerId, week, !wire);
+  if (done) {
+    const v = wire ? valueFor(p.playerId, week) : rosterValueFor(p.playerId, week);
+    return { proj: done.pregame, act: done.actual ?? v, played: done.played ?? null, bye };
+  }
+  if (back) return { proj: back.pre, act: back.actual, played: back.played, bye };
+  if (bye) return { proj: null, act: null, played: null, bye };
+  if (back === null) return { proj: null, act: null, played: null, bye, none: true };
+  const line = state.isDemo || typeof season.looseLine !== 'function' ? null : season.looseLine(p.playerId, week);
+  return line && typeof line.actual === 'number' ? { proj: line.projected, act: line.actual, played: line.played ?? null, bye } : null;
+}
+
+/** A week still to come: a number, a bye, a mark (OUT, IR), not read yet, or nothing said. */
+function pdAhead({ p, wire }, week) {
+  const v = paProj(p, wire, week);
+  if (v === undefined) return { kind: state.failedWeeks.has(week) ? 'none' : 'wait' };
+  const { back, est } = wire ? { back: null, est: false } : rosterBackFor(p, week);
+  const status = wire ? p.injuryStatus : rosterStatusFor(p, week);
+  const zero = zeroKind(v, { week, byeWeek: byeWeekOf(p, state.byes), injuryStatus: status, demo: !wire && state.isDemo, backWeek: back });
+  if (zero === 'bye') return { kind: 'bye' };
+  if (zero) return { kind: 'zero', mark: zero === 'out' ? outMark(status, week, back) : '' };
+  return typeof v === 'number' ? { kind: 'num', v, est } : { kind: 'none' };
+}
+
+/** Finished weeks of these men nobody's read had: one request per week per hundred men, once. */
+async function pdAsk(men) {
+  if (state.isDemo || pd.asking || typeof season.fetchBackLines !== 'function' || state.past.inFlight.size) return;
+  const need = new Map();
+  for (const m of men) {
+    for (const w of state.playedWeeks) {
+      const g = pdGame(m, w);
+      if (g && (g.bye || g.none || typeof g.act === 'number')) continue;
+      if (season.backLine(m.p.playerId, w) !== undefined) continue;
+      if (!need.has(w)) need.set(w, []);
+      need.get(w).push(m.p.playerId);
+    }
+  }
+  // The same gaps as last time, after an answer that brought nothing: not asked again.
+  const key = `${state.token}:${[...need].map(([w, ids]) => `${w}=${ids.length}`).join()}`;
+  if (!need.size || pd.dry === key) return;
+  pd.asking = true;
+  const got = await season.fetchBackLines(need);
+  pd.asking = false;
+  if (!got) pd.dry = key;
+  detail.draw();
+}
+
+/** Every man on a squad now, with whose: the Taken table's own rows. */
+function pdTaken() {
+  const now = state.currentWeek ?? allWeeks()[0];
+  return buildTakenRows(allWeeks().filter((w) => w >= now)).filter((r) => !state.pool.has(r.p.playerId));
+}
+const pdOwner = (m) => (m.wire ? null : pdTaken().find((r) => r.p.playerId === m.p.playerId) || null);
+const pdSquads = () => state.rosterWeeks.get(state.currentWeek) || [];
+
+const pdPage = {
+  man: (id) => paPlayer(id),
+  isDemo: () => state.isDemo,
+  weeks: allWeeks,
+  isPlayoff: (w) => isPlayoff(w),
+  isOver: (m, w) => {
+    if (state.playedWeeks.includes(w)) return true;
+    const done = doneFor(m.p.playerId, w, !m.wire);
+    return Boolean(done) && !doneIsBye(paProj(m.p, m.wire, w), w, m.p, !m.wire, done);
+  },
+  game: pdGame,
+  ahead: pdAhead,
+  loading: () => state.past.inFlight.size > 0 || pd.asking || lateWeeksInFlight(),
+  opponent: (m, w) => {
+    const games = typeof espn.heldProGames === 'function' ? espn.heldProGames() : null;
+    const past = pastOf(m.p, w, m.wire);
+    const g = games && (games[(past && past.gameTeam) || m.p.proTeamId] || {})[w];
+    return g && g.opp ? `${g.home ? '' : '@'}${(espn.PRO_TEAMS || {})[g.opp] || ''}` : '';
+  },
+  history: (m) => paHistory(m.p, m.wire),
+  histCard: paCardFor,
+  glance: (m) => glanceFor(m.p, m.wire),
+  glanceHtml: (m) => glanceLine(m.p, m.wire),
+  restProj: (m) => restProj(m.p, m.wire),
+  value: (m) => ownValue(m.p, m.wire),
+  weekProj: (m) => (state.currentWeek === null ? null : paProj(m.p, m.wire, state.currentWeek) || null),
+  playoffProj: ({ p, wire }) => {
+    const v = state.playoffWeeks.map((w) => paProj(p, wire, w));
+    if (!spanMean || !v.length || v.includes(undefined)) return null;
+    const byes = state.playoffWeeks.map((week, i) =>
+      zeroKind(v[i] === null ? null : 0, { week, byeWeek: byeWeekOf(p, state.byes), demo: state.isDemo }) === 'bye');
+    return spanMean(v, byes, { fill: value.fillOf(state.value.base, p.position) }).mean;
+  },
+  start: (m) => { const s = startOf(m.p, m.wire); return s && s.n >= START_MIN ? s.start : null; },
+  startText: (m) => startText(startOf(m.p, m.wire)),
+  touchdowns: (m, weeks) => detailMaths.touchdownsIn(weeks.map((w) =>
+    (state.past.teams.get(w) || []).flatMap((t) => t.players || []).find((x) => x.playerId === m.p.playerId) || null)),
+  people: () => {
+    pd.starters = new Set(pdSquads().flatMap((t) => (t.players || []).filter((p) => p.started).map((p) => p.playerId)));
+    return [...[...state.pool.values()].map((p) => ({ p, wire: true })), ...pdTaken().map((r) => ({ p: r.p, wire: false }))];
+  },
+  startersKnown: () => pdSquads().some((t) => (t.players || []).some((p) => p.started)),
+  starts: (m) => Boolean(pd.starters && pd.starters.has(m.p.playerId)),
+  owner: (m) => { const row = pdOwner(m); return row ? row.owner : 'Free agent'; },
+  tradeHref: (m) => { const row = pdOwner(m); return row ? tradeManHref(m.p.playerId, row.ownerId, myTeamId()) : null; },
+  injury: (m) => injuryTag(availability(m.p.injuryStatus)),
+  // The man whose Actual row is open already: the same link shuts it.
+  listed: (id) => state.open === id && state.spotlight === id,
+  jump: (id) => {
+    if (!pdPage.listed(id)) { jumpTo(id); return; }
+    state.open = null;
+    render();
+  },
+  askWeeks: (men) => { pdAsk(men); },
+  open: (id) => {
+    state.value.want = true;
+    ensurePlayerValues();
+    ensureValueWeeks(state.token);
+    ensureAnalysisWeeks(id);
+    if (!spanMean) import('./playoffs-players.js').then((m) => { spanMean = m.spanMean; detail.draw(); }).catch(() => {});
+  },
+};
 
 /** The search: suggestions under the box, picked by tap, click or Enter. */
 function wireAnalysisSearch() {
@@ -3978,7 +4126,7 @@ function renderHead(weeks) {
 
   $('waiverTable').querySelector('thead').innerHTML =
     `<tr>
-       <th class="name" data-sort data-col="player" title="A free agent you could claim; click a name for the rest of their season and their actual scores.">Player</th>
+       <th class="name" data-sort data-col="player" title="A free agent you could claim; click a name for their details.">Player</th>
        <th class="left" data-sort data-col="pos" title="Their position.">Pos</th>
        <th class="left" data-sort data-col="team" title="Their NFL team.">Tm</th>
        <th data-sort data-col="avg" title="${avgTitle()}">${avgHead()}</th>
@@ -4357,19 +4505,17 @@ function rowIdentity(playerId, { addressable = true, cls = '' } = {}) {
 function playerLink(p, inner, why, opens = false, href = null) {
   if (p.playerId === null || p.playerId === undefined) return inner;
   // A ROSTERED MAN'S NAME GOES TO THE CUSTOM TRADE instead (`href`, Tim,
-  // 2026-10-16: "if you click a players name in the player section ... it
-  // automatically brings you to the cusome trade section with the appropriate
-  // user and that specific player selected"; js/links.js `tradeManHref`). A
-  // plain link the jump handler below does not catch, so it navigates — a tap
-  // on a phone too, since a name opens no card under a finger (`nameCard`).
+  // 2026-10-16; js/links.js `tradeManHref`) when it is opened in a new tab.
+  // A plain click opens the player menu since 2026-12-01 ("if you click on a
+  // specific player, open that player up in some new menu"), where that trade
+  // is the Trade link.
   if (href) return `<a class="pref" href="${esc(href)}" aria-label="${why}">${inner}</a>`;
   // `aria-label`, not `title`: a title on a link is the one thing HANDOFF's
   // touch rule forbids — js/touch-titles.js leaves links alone, so the words
   // could never be read on a phone, and the W and injury tags beside the name
   // carry their own titles as spans.
-  // `opens`: this is the row his Actual row drops under, so the link says
-  // whether it is open (a "Your …" row sends you to his Taken row instead).
-  const expanded = opens ? ` aria-expanded="${p.playerId === state.open ? 'true' : 'false'}"` : '';
+  // `opens`: the link has no other page to go to; it opens the menu.
+  const expanded = opens ? ' aria-haspopup="dialog"' : '';
   return `<a class="pref" href="waivers.html?player=${esc(p.playerId)}" ` +
     `aria-label="${why}"${expanded}>${inner}</a>`;
 }
@@ -4575,8 +4721,7 @@ function wireRow(row, weeks, lineup, avgScales, weekScales) {
 
   return `<tr${rowIdentity(p.playerId, { cls: status && status.dim ? 'unavailable' : '' })}>
       <td class="name" data-v="${esc(p.name.toLowerCase())}">${nameLine(
-        playerLink(p, nameHtml(p), `${esc(p.name)}${owned} — jump to their row, show every ` +
-          `remaining week and their actual scores`, true), trendMark(p, false) + outlookMark(p, true),
+        playerLink(p, nameHtml(p), `${esc(p.name)}${owned} — open their details`, true), trendMark(p, false) + outlookMark(p, true),
         `${injuryTag(status)}${waiverTag(p)}`, claimTag(p))}</td>
       ${identityCells(row, heat)}
       ${gainCell(p)}
@@ -4608,7 +4753,7 @@ function mineRow(row, weeks, avgScales, weekScales) {
   const why =
     `${esc(p.name)} — on your roster, not on the wire. Your lowest-averaging ` +
     `${esc(p.position)} over ${weekRange(weeks)}, of the ${depth} you hold there. ` +
-    'Open a custom trade with them ticked';
+    'Open their details';
 
   const heat = heatOf(row.shownAvg, avgScales.get(p.position));
   const me = myTeamId();
@@ -4761,7 +4906,7 @@ function renderTakenHead(weeks) {
 
   $('takenTable').querySelector('thead').innerHTML =
     `<tr>
-       <th class="name" data-sort title="A player already on a roster; click a name for a custom trade with them.">Player</th>
+       <th class="name" data-sort title="A player already on a roster; click a name for their details.">Player</th>
        <th class="left" data-sort title="Their position, and their rank at it on their own manager’s roster by Avg — best is 1.">Pos</th>
        <th class="left" data-sort title="Their NFL team.">Tm</th>
        <th class="left" data-sort title="The manager whose roster they are on, as of the earliest week shown.">Owner</th>
@@ -4794,8 +4939,8 @@ function takenRow(row, weeks, avgScales, weekScales) {
 
   return `<tr${rowIdentity(p.playerId, { cls: status && status.dim ? 'unavailable' : '' })}>
       <td class="name" data-v="${esc(p.name.toLowerCase())}">${nameLine(
-        playerLink(p, nameHtml(p), `${esc(p.name)} — on ${esc(owner)}’s roster. Open a ` +
-          'custom trade with them ticked', false, tradeManHref(p.playerId, row.ownerId, myTeamId())),
+        playerLink(p, nameHtml(p), `${esc(p.name)} — on ${esc(owner)}’s roster. Open their details`,
+          false, tradeManHref(p.playerId, row.ownerId, myTeamId())),
         trendMark(p, true) + outlookMark(p, false),
         injuryTag(status), claimTag(p, true))}</td>
       <td class="left pos" data-v="${posOrder * 100 + (rank ?? 99)}" data-c="pos"${tradeHrefFor(row) ? ' data-go' : ''}>${
@@ -5118,8 +5263,8 @@ const PLAYOFF_NOTE =
 const PLAYED_NOTE = () =>
   lead('Played weeks') +
   'The columns left of the thick line are the weeks fully over — a week still being played stays ' +
-  'on the right. Each shows the projection ESPN still keeps for that week; click a name for their ' +
-  'Actual row, what they really scored in each. They are not in Avg, the ranks or the colour scale, ' +
+  'on the right. Each shows the projection ESPN still keeps for that week; click a name, then Show in list, for ' +
+  'their Actual row, what they really scored in each. They are not in Avg, the ranks or the colour scale, ' +
   'and the weeks-to-price control does not touch them. “—” means ESPN had nothing for them that week.' +
   (state.isDemo ? '' : ' They are read once, after the table: wire + rosters per played week.');
 
@@ -5539,22 +5684,22 @@ document.addEventListener('click', (e) => {
   // A name in a table — or, on a preview's sheet, the link to a man: the
   // "Drop X" line and the button under it are answered here too, no reload.
   const link = e.target.closest && e.target.closest(
-    'a.pref[href*="player="], #statCard a[href^="waivers.html?player="]');
+    'a.pref[href*="player="], #takenTable td.name a.pref, #waiverTable td.name a.pref, #statCard a[href^="waivers.html?player="]');
   if (!link) return;
+  // A NAME IN A TABLE opens their menu (Tim, 2026-12-01), a rostered one's too:
+  // the custom trade their name went to is a link in it, and "Show in list" is
+  // the row jump below, which every other `?player=` link still makes.
+  const named = link.closest('#waiverTable td.name, #takenTable td.name, #startersTable td.name');
+  const who = named && /[?&](?:player|get|send)=(-?\d+)/.exec(link.getAttribute('href') || '');
+  if (who && detail.open(Number(who[1]), pdPage, link)) {
+    e.preventDefault();
+    return;
+  }
   hidePop();    // a name's own preview too: his row is about to say the same
   const m = /[?&]player=(\d+)/.exec(link.getAttribute('href') || '');
   if (!m) return;
   e.preventDefault();
   const id = Number(m[1]);
-  // THE NAME OF THE MAN ALREADY SELECTED, on his own row: the click only opens
-  // or closes his Actual row. Nothing else on the page moves.
-  const tr = link.closest('tr');
-  if (id === state.spotlight && tr && tr.id === `p${id}`) {
-    state.open = state.open === id ? null : id;
-    render();
-    ensureValueWeeks(state.token);
-    return;
-  }
   jumpTo(id);
 });
 

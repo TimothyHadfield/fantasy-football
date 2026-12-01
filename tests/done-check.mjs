@@ -309,8 +309,8 @@ async function check(scenario, { document, window, errors, rejections, first }) 
       // A jump narrows that table to the man's position; widen both again so
       // the next man is on screen to be clicked.
       for (const f of ['posFilter', 'takenPosFilter']) click(document.querySelector(`#${f} button[data-pos="ALL"]`));
-      if (t === taken) {
-        // Since 2026-10-16 a TAKEN man's name links to the custom trade, so his
+      {
+        // Since 2026-12-01 a name opens the player menu, so the
         // Actual row is reached the way taken-check does: an in-page
         // `waivers.html?player=<id>` link (the Gain card's "Drop X"), answered
         // by the page's own jump handler.
@@ -321,7 +321,7 @@ async function check(scenario, { document, window, errors, rejections, first }) 
         document.body.appendChild(a);
         click(a);
         a.remove();
-      } else click(t.row(id).querySelector('a.pref'));
+      }
       return settleWaiverPage(document);
     };
     const width = (tr) => [...tr.children].reduce((n, td) => n + Number(td.getAttribute('colspan') || 1), 0);

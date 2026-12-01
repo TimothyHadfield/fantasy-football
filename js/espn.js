@@ -927,7 +927,10 @@ export function parseProGames(data) {
       for (const g of Array.isArray(games) ? games : []) {
         const at = Number(g && g.date);
         if (!Number.isFinite(at) || at <= 0) continue;
-        if (!first || at < first.at) first = { at, done: g.statsOfficial === true };
+        // The opponent, when the game names both teams (the Players page's menu).
+        const home = g.homeProTeamId === t.id;
+        const opp = home ? g.awayProTeamId : g.homeProTeamId;
+        if (!first || at < first.at) first = { at, done: g.statsOfficial === true, ...(opp > 0 ? { opp, home } : {}) };
       }
       if (first) byWeek[week] = first;
     }

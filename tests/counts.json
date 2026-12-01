@@ -343,6 +343,9 @@
     "test-player-history.mjs": {
       "assertions": 53
     },
+    "test-player-detail.mjs": {
+      "assertions": 47
+    },
     "test-synergy.mjs": {
       "assertions": 156
     },

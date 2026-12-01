@@ -224,11 +224,10 @@ function glanceOf(document, tableId, pid) {
 }
 
 function tapName(document, window, tableId, pid) {
-  let link = document.querySelector(`#${tableId} tbody tr#p${pid} a.pref`);
-  if (!link) return false;
-  // A TAKEN man's name is the custom trade's link since 2026-10-16; his row is
+  if (!document.querySelector(`#${tableId} tbody tr#p${pid} a.pref`)) return false;
+  // A name in a table opens the player menu since 2026-12-01; his row is
   // opened the page's other in-page way, a `?player=` link (a card's button).
-  if (!/[?&]player=/.test(link.getAttribute('href') || '')) link = inPageLink(document, pid);
+  const link = inPageLink(document, pid);
   const ev = new window.Event('click', { bubbles: true, cancelable: true });
   Object.defineProperty(ev, 'button', { value: 0 });
   link.dispatchEvent(ev);
@@ -1714,9 +1713,9 @@ async function check(scenario, boot) {
         press(d.querySelector(`#${filterId} button[data-pos="ALL"]`));
         let link = d.querySelector(`#${tableId} tbody tr#p${pid} a.pref`);
         if (!link) return { text: '', under: false, acts: [], wk4: '', pid: Number(pid) };
-        // A taken man's name opens the custom trade (2026-10-16): his row by
-        // the in-page `?player=` link instead.
-        if (!/[?&]player=/.test(link.getAttribute('href') || '')) link = inPageLink(d, pid);
+        // A name opens the player menu (2026-12-01): his row by the in-page
+        // `?player=` link instead.
+        link = inPageLink(d, pid);
         tap(link);
         if (link.hasAttribute('data-in-page')) link.remove();
         const row = d.querySelector(`#${tableId} tbody tr#p${pid}`);

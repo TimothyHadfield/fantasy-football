@@ -252,8 +252,7 @@ const SCENARIOS = {
       const tap = async (table, pid) => {
         fire(document.querySelector(
           `#${table === 'takenTable' ? 'takenPosFilter' : 'posFilter'} button[data-pos="ALL"]`), 'click');
-        if (table === 'takenTable') jumpLink(window, document, pid);
-        else clickLeft(window, link(table, pid));
+        jumpLink(window, document, pid);
         await waitFor();
       };
       const played = (arr) => arr.filter((w) => w <= 3).sort((a, b) => a - b);
@@ -318,14 +317,25 @@ const SCENARIOS = {
       out.p07 = rowView(document, 'waiverTable', 5007);
       await tap('waiverTable', 5002);
       out.p02 = rowView(document, 'waiverTable', 5002);
-      // The same name again closes it; the man stays selected (a free agent's
-      // name: a taken man's opens a trade instead).
-      await tap('waiverTable', 5002);
+      // His name opens the menu (2026-12-01); its "Hide row" closes the Actual
+      // row and the man stays selected.
+      const menuList = async () => {
+        fire(document.querySelector('#posFilter button[data-pos="ALL"]'), 'click');
+        clickLeft(window, link('waiverTable', 5002));
+        const el = document.getElementById('playerDetail');
+        out.menu = { hidden: el ? el.hidden : null, name: el ? (el.querySelector('#pdName') || {}).textContent : null };
+        const a = el && el.querySelector('[data-pd-list]');
+        out.listSaid = [...(out.listSaid || []), a ? a.textContent : null];
+        fire(a, 'click');
+        await waitFor();
+        out.menuAfter = el ? el.hidden : null;
+      };
+      await menuList();
       out.openAfterSecond = actRows();
       out.rossClosed = rowView(document, 'waiverTable', 5002);
       out.spotAfterSecond = [...document.querySelectorAll('tr.spotlight')].map((tr) => tr.getAttribute('data-player'));
-      // And a third opens it again.
-      await tap('waiverTable', 5002);
+      // And its "Show in list" opens it again.
+      await menuList();
       out.openAfterThird = actRows();
 
       out.rosterAfterAll = played(season.calls.rosterWeeks);
@@ -355,7 +365,7 @@ const SCENARIOS = {
   // A free agent's name opens his row; a TAKEN man's name is left to the
   // browser, which follows it to the custom trade (Tim, 2026-10-16).
   'past-touch': {
-    label: '(h) a tap on a free agent’s name opens his row on a phone, and no sheet; a taken name is followed',
+    label: '(h) a ?player= link opens a free agent’s row on a phone, and no sheet; a tapped name opens their menu',
     stub: true,
     coarse: true,
     env: { WV_PAST: '1' },
@@ -371,7 +381,11 @@ const SCENARIOS = {
         open: [...document.querySelectorAll('tr.act-row')].map((tr) => tr.getAttribute('data-actual-for')),
         card: card(),
       };
-      clickLeft(window, document.querySelector('#waiverTable tbody tr#p5000 a.pref'));
+      const pdEl = document.getElementById('playerDetail');
+      takenOut.menu = pdEl && !pdEl.hidden ? pdEl.querySelector('#pdName').textContent : null;
+      takenOut.trade = pdEl && (pdEl.querySelector('.pd-links a[href^="trade.html"]') || { getAttribute: () => null }).getAttribute('href');
+      pdEl && pdEl.querySelector('[data-pd-close]').dispatchEvent(new window.Event('click', { bubbles: true }));
+      jumpLink(window, document, 5000);
       await waitFor();
       globalThis.__past = {
         taken: takenOut,
@@ -433,7 +447,7 @@ const SCENARIOS = {
       jumpLink(window, document, takenId);
       await waitFor();
       const taken = rowView(document, 'takenTable', takenId);
-      clickLeft(window, document.querySelector(`#waiverTable tbody tr#p${wireId} a.pref`));
+      jumpLink(window, document, wireId);
       await waitFor();
       const wire = rowView(document, 'waiverTable', wireId);
       globalThis.__past = {
@@ -529,6 +543,7 @@ function rowView(document, table, pid) {
     ...read(tr),
     avg: tr.children[avgAt].getAttribute('data-v'),
     expanded: (tr.querySelector('a.pref') || { getAttribute: () => null }).getAttribute('aria-expanded'),
+    popup: (tr.querySelector('td.name a.pref') || { getAttribute: () => null }).getAttribute('aria-haspopup'),
     href: (tr.querySelector('td.name a.pref') || { getAttribute: () => null }).getAttribute('href'),
     table,
     act: act && {
@@ -874,7 +889,7 @@ async function check(scenario, boot) {
           got && got.expanded === null && new RegExp(`^trade\\.html\\?(with=\\d+&get|send)=${name.id}$`).test(got.href || ''),
           `${got && got.expanded} ${got && got.href}`);
       } else {
-        c.ok(`${name}: his name says the row is open`, got && got.expanded === 'true', String(got && got.expanded));
+        c.ok(`${name}: his name says it opens a dialog`, got && got.popup === 'dialog' && got.expanded === null, String(got && got.popup));
       }
     };
     const named = (label, id) => ({ id, toString: () => label });
@@ -950,11 +965,12 @@ async function check(scenario, boot) {
 
       // ---- click again: closed; again: open ----------------------------------
       // (Player 02, a free agent: a taken man's name opens a trade since 2026-10-16.)
-      c.ok('clicking his name again closes it',
-        J(w.openAfterSecond) === '[]' && w.rossClosed && w.rossClosed.act === null &&
-        w.rossClosed.expanded === 'false', `${J(w.openAfterSecond)} ${w.rossClosed && w.rossClosed.expanded}`);
+      c.ok('a click on a name opens their menu, and leaving it by the list link shuts it',
+        w.menu && w.menu.hidden === false && /Player 02/.test(w.menu.name || '') && w.menuAfter === true, J([w.menu, w.menuAfter]));
+      c.ok('the menu’s Hide row closes the Actual row', J(w.listSaid) === '["Hide row","Show in list"]' &&
+        J(w.openAfterSecond) === '[]' && w.rossClosed && w.rossClosed.act === null, `${J(w.openAfterSecond)} ${J(w.listSaid)}`);
       c.ok('and leaves him selected', J(w.spotAfterSecond) === '["5002"]', J(w.spotAfterSecond));
-      c.ok('a third click opens it again', J(w.openAfterThird) === '["5002"]', J(w.openAfterThird));
+      c.ok('its Show in list opens it again', J(w.openAfterThird) === '["5002"]', J(w.openAfterThird));
 
       // ---- the awkward men ---------------------------------------------------
       const hale = named('Hale Innis (bye in week 2)', 7106);
@@ -997,11 +1013,12 @@ async function check(scenario, boot) {
     }
 
     if (scenario === 'past-touch') {
-      // A TAKEN name under a finger: nothing on the page catches it, so the
-      // browser follows it — to the custom trade with his manager and him.
+      // A TAKEN name under a finger opens their menu (Tim, 2026-12-01), and the
+      // custom trade it used to be is a link in it.
       const t = w.taken || {};
-      c.ok('a tap on a taken man’s name is left to the link (not caught, no row, no sheet)',
-        t.prevented === false && J(t.open) === '[]' && t.card === false, J(t));
+      c.ok('a tap on a taken man’s name opens their menu (no row, no sheet)',
+        t.prevented === true && /Alden Ross/.test(t.menu || '') && J(t.open) === '[]' && t.card === false, J(t));
+      c.ok('the trade is a link in the menu', t.trade === 'trade.html?send=7101', t.trade);
       // Alden Ross is on squad 1, the connected "you": the send form.
       c.ok('and that link is the custom trade with him ticked on your side (he is yours)',
         t.href === 'trade.html?send=7101', t.href);

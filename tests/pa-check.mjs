@@ -166,6 +166,64 @@ const pointsOf = (d) => [...d.querySelectorAll('#paTrend g.pa-pt')].map((g) => {
   return { asOf: Number(g.getAttribute('data-asof')), avg: m ? Number(m[1]) : null, now: /\bnow\b/.test(g.getAttribute('class')) };
 });
 
+// THE PLAYER MENU (Tim, 2026-12-01): a name in a table, its four switches, and
+// the ways out of it. The suite's linkedom has no history, so this is Close and
+// Escape; Back is checked in a real browser.
+async function menu(scenario, d, w, ok) {
+  const click = (el) => {
+    const ev = new w.Event('click', { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'button', { value: 0 });
+    el.dispatchEvent(ev);
+    return ev;
+  };
+  const key = (k) => { const e = new w.Event('keydown', { bubbles: true, cancelable: true }); Object.defineProperty(e, 'key', { value: k }); d.dispatchEvent(e); };
+  const m = () => d.getElementById('playerDetail');
+  const body = () => text(m().querySelector('.pd-body'));
+  const table = scenario === 'demo' ? 'waiverTable' : 'takenTable';
+  const man = scenario === 'demo' ? null : MAN;
+  const names = [...d.querySelectorAll(`#${table} tbody tr${man ? `[data-player="${man}"]` : ':not(.mine)'} td.name a.pref`)];
+  ok('menu: nothing before a click', hidden(m()), 'open');
+  const ev = click(names[0]);
+  await sleep(1200);
+  const id = names[0].closest('tr').getAttribute('data-player');
+  ok('menu: a click on the name opens it, and does not follow the link', !hidden(m()) && ev.defaultPrevented, 'shut');
+  const name = text(names[0]).replace(/\(.*/, '').replace(/[▲▼💎🪙].*/u, '').trim();
+  ok('menu: it is that man', text(m().querySelector('#pdName')).startsWith(name), `${text(m().querySelector('#pdName'))} / ${name}`);
+  ok('menu: the glance line is the card\'s own', /Avg|Value/.test(text(m().querySelector('.pd-line'))), text(m().querySelector('.pd-line')));
+  ok('menu: four switches', [...m().querySelectorAll('[data-tab]')].map(text).join() === 'Weeks,Proj history,Scoring,Ranks');
+  const trs = [...m().querySelectorAll('.pd-weeks tbody tr')].map((tr) => [...tr.children].map(text));
+  ok('menu: a row for every week of the season', trs.length >= 13 && trs.every((r) => r.length === 5), trs.length);
+  ok('menu: never a 0.0 for a week there is no number for', !trs.some((r) => r[2] === '0.0' || /NaN|undefined|null/.test(r.join())), JSON.stringify(trs.filter((r) => /0\.0|NaN|undef|null/.test(r.join()))));
+  ok('menu: each Diff is the two numbers printed beside it', trs.filter((r) => /\d/.test(r[4])).every((r) =>
+    Math.round((Number(r[3]) - Number(r[2])) * 10) === Math.round(Number(r[4].replace('−', '-')) * 10)) && trs.some((r) => /\d/.test(r[4])), JSON.stringify(trs));
+  const tab = (k) => click(m().querySelector(`[data-tab="${k}"]`));
+  tab('proj');
+  if (scenario === 'demo') ok('menu: the sample has no saved projections, and says so', body() === 'Sample data has no saved projections.', body());
+  else ok('menu: the panel\'s own points', [...m().querySelectorAll('.pa-pt')].map((g) => g.getAttribute('aria-label')).join() ===
+    [...d.querySelectorAll('#paTrend .pa-pt')].map((g) => g.getAttribute('aria-label')).join() && m().querySelector('.pa-pt'), body());
+  tab('score');
+  const tiles = Object.fromEntries([...m().querySelectorAll('.pd-tile')].map((x) => [text(x.querySelector('span')), text(x.querySelector('b'))]));
+  const games = trs.map((r) => Number(r[3])).filter((v, i) => /\d/.test(trs[i][3]));
+  ok('menu: Season points is the Score column added up', Math.abs(Number(tiles['Season points']) - games.reduce((a, b) => a + b, 0)) < 0.051 * games.length + 0.01, JSON.stringify([tiles, games]));
+  ok('menu: Best, Worst and Games are its too', Number(tiles.Best) === Math.max(...games) && Number(tiles.Worst) === Math.min(...games) && Number(tiles.Games) === games.length, JSON.stringify(tiles));
+  const avg = /Avg\s*([\d.]+)/.exec(text(m().querySelector('.pd-line')));
+  ok('menu: Points per game is the card\'s Avg', !avg || tiles['Points per game'] === avg[1], `${tiles['Points per game']} ${avg && avg[1]}`);
+  tab('rank');
+  const rows = [...m().querySelectorAll('.pd-all tbody tr')].map((tr) => [...tr.children].map(text));
+  ok('menu: nine categories, each a number and a rank or dashes', rows.length === 9 && rows.every((r) => (r[1] === '—') === (r[2] === '—')), JSON.stringify(rows));
+  ok('menu: Season points ranks the number Scoring printed', rows[0][1] === tiles['Season points'], `${rows[0][1]} ${tiles['Season points']}`);
+  ok('menu: one line for them, over bars and a curve or dots', m().querySelectorAll('.pd-svg .mine').length === 1 &&
+    (m().querySelector('.pd-svg .curve') ? m().querySelectorAll('.pd-svg .bar').length > 1 : m().querySelector('.pd-svg .dot')), body().slice(0, 200));
+  const g = m().querySelector('#pdGroup');
+  ok('menu: compare with their position, all, rostered', [...g.querySelectorAll('option')].slice(0, 3).map((o) => o.getAttribute('value')).join() === 'pos,all,rostered');
+  key('Escape');
+  ok('menu: Escape closes it', hidden(m()), 'open');
+  click([...d.querySelectorAll(`#${table} tr[data-player="${id}"] td.name a.pref`)][0]);
+  ok('menu: and it opens again, on Weeks', !hidden(m()) && m().querySelector('.pd-weeks'), 'shut');
+  click(m().querySelector('[data-pd-close]'));
+  ok('menu: Close closes it', hidden(m()), 'open');
+}
+
 async function check(scenario, { document: d, window: w, errors, rejections }) {
   const out = [];
   const ok = (name, cond, detail = '') => out.push({ name, pass: Boolean(cond), detail: cond ? '' : String(detail).slice(0, 600) });
@@ -255,6 +313,8 @@ async function check(scenario, { document: d, window: w, errors, rejections }) {
       ok('graph 2: the live line alone, green', strokes.length === 1 && strokes[0] === '#3ba55d', JSON.stringify(strokes));
     }
   }
+  await menu(scenario, d, w, ok);
+
   ok('no console error', !errors.length, errors.join(' | '));
   ok('no unhandled rejection', !rejections.length, rejections.join(' | '));
   return out;

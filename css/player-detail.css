@@ -1,0 +1,90 @@
+/* THE PLAYER MENU (js/player-detail-page.js): a dialog on a laptop, the whole
+ * screen on a phone. The layer itself is the page that scrolls, so no box
+ * inside it does. Frame and layer order are the site's other pop-up (.modal,
+ * 50): over the sticky headers, under the stat card and its sheet (60). */
+
+.pd {
+  position: fixed; inset: 0; z-index: 50;
+  overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+  background: rgba(0, 0, 0, 0.62);
+}
+.pd-card {
+  position: relative; box-sizing: border-box;
+  width: min(calc(100% - 32px), 860px); min-height: min(720px, calc(100dvh - 48px));
+  margin: 24px auto; padding: 16px var(--pad-panel) 18px;
+  background: var(--panel); border: 1px solid var(--line-2); border-radius: var(--r-3);
+  box-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.8);
+}
+html.pd-open { overflow: hidden; }
+
+.pd-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.pd-head h2 { margin: 0; outline: none; }
+.pd-head h2 small { font-size: 13px; font-weight: 400; color: var(--dim); }
+.pd-x { flex: 0 0 auto; }
+.pd-line { margin: 4px 0 10px; font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.pd-line .tc-glance { display: inline; }
+.pd-line b { color: var(--text); font-weight: 600; }
+.pd-line a { color: var(--accent-hi, var(--accent)); margin-right: 14px; }
+.pd-line .pd-links { display: block; margin-top: 4px; }
+.pd-tabs { margin-bottom: 12px; }
+.pd h3 { margin: 12px 0 4px; }
+.pd-note { margin: 6px 0; font-size: 12.5px; color: var(--dim); }
+
+/* Weeks */
+table.pd-weeks { width: 100%; min-width: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+table.pd-weeks th, table.pd-weeks td { padding: 4px 8px; }
+table.pd-weeks tr.next td { border-top: 2px solid var(--line-2); }
+table.pd-weeks small { color: var(--dim); }
+
+/* Scoring */
+.pd-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.pd-tile span { display: block; font-size: 11.5px; color: var(--dim); }
+.pd-tile b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.pd-tile small { color: var(--dim); font-weight: 400; font-size: 12px; }
+
+/* Ranks */
+.pd-picks { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.pd-picks label { flex: 1 1 180px; min-width: 0; }
+.pd-picks select { width: 100%; }
+.pd-place { margin: 10px 0 2px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.pd-place b { font-size: 20px; }
+.pd-all { width: 100%; min-width: 0; margin-top: 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.pd-all td, .pd-all th { padding: 4px 8px; }
+.pd-all tr.on td { background-color: var(--panel-2); }
+.pd-all button {
+  all: unset; cursor: pointer; color: inherit; font: inherit;
+}
+.pd-all button:hover { text-decoration: underline; text-underline-offset: 2px; }
+.pd-all button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: var(--r-1); }
+
+.pd-chart { width: 100%; overflow: hidden; }
+.pd-svg { display: block; }
+.pd-svg .grid { stroke: var(--line); }
+.pd-svg text { fill: var(--dim); font-size: 11px; font-variant-numeric: tabular-nums; }
+.pd-svg text.me { fill: var(--text); font-size: 12px; font-weight: 600; }
+.pd-svg .bar { fill: #3a6f8f; }
+.pd-svg .dot { fill: #4fb0e0; stroke: var(--panel); stroke-width: 1.5; }
+.pd-svg .dot.me { fill: var(--text); }
+.pd-svg .curve { fill: none; stroke: var(--dim); stroke-width: 2; }
+.pd-svg .mine { stroke: var(--accent); stroke-width: 2.5; }
+.pd-svg .tick { stroke: var(--text); stroke-width: 2; }
+.pd-svg .box { fill: rgba(79, 176, 224, 0.16); stroke: #3a6f8f; }
+.pd-svg .hit { fill: transparent; }
+.pd-svg .pd-hit { cursor: pointer; outline: none; }
+.pd-svg .pd-hit:hover .hit, .pd-svg .pd-hit:focus-visible .hit { fill: rgba(255, 255, 255, 0.06); }
+
+@media (max-width: 760px) {
+  .pd { background: var(--panel); }
+  .pd-card {
+    width: 100%; min-height: 100dvh; margin: 0; border: 0; border-radius: 0; box-shadow: none;
+    padding: 10px 14px calc(14px + env(safe-area-inset-bottom));
+  }
+  .pd-x { min-height: 44px; }
+  .pd-tabs { margin-bottom: 8px; }
+  .pd-tabs button { padding-left: 2px; padding-right: 2px; }
+  table.pd-weeks th, table.pd-weeks td { padding: 2px 4px; line-height: 18px; }
+  .pd-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .pd-picks label { flex-basis: 140px; }
+  .pd-picks select { font-size: 16px; }
+  .pd-all td, .pd-all th { padding: 3px 4px; }
+}
