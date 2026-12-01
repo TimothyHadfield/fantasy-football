@@ -184,7 +184,14 @@ async function menu(scenario, d, w, ok) {
   const names = [...d.querySelectorAll(`#${table} tbody tr${man ? `[data-player="${man}"]` : ':not(.mine)'} td.name a.pref`)];
   ok('menu: nothing before a click', hidden(m()), 'open');
   const ev = click(names[0]);
-  await sleep(1200);
+  // Its weeks land one read at a time: until the menu has stood still for 600 ms
+  // (a busy laptop took longer than any fixed wait).
+  for (let i = 0, same = 0, was = ''; i < 120 && same < 12; i++) {
+    await sleep(50);
+    const is = m() ? m().innerHTML : '';
+    same = is === was && !/Reading/.test(is) ? same + 1 : 0;
+    was = is;
+  }
   const id = names[0].closest('tr').getAttribute('data-player');
   ok('menu: a click on the name opens it, and does not follow the link', !hidden(m()) && ev.defaultPrevented, 'shut');
   const name = text(names[0]).replace(/\(.*/, '').replace(/[▲▼💎🪙].*/u, '').trim();

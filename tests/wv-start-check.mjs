@@ -484,9 +484,12 @@ async function check(scenario, boot) {
   if (scenario === 'wr') {
     // A name on the list, clicked with a mouse: his Actual row opens (and the
     // span goes to every remaining week).
-    const link = d.querySelector('#waiverTable tbody tr:not(.mine) td.name a.pref');
+    // (2026-12-01: a name opens the player menu; its row by the in-page link.)
+    const row = d.querySelector('#waiverTable tbody tr:not(.mine)');
+    const link = row && d.body.appendChild(Object.assign(d.createElement('a'), { className: 'pref', href: `waivers.html?player=${row.getAttribute('data-player')}` }));
     if (link) link.dispatchEvent(Object.assign(new w.Event('click', { bubbles: true, cancelable: true }), { button: 0 }));
     await sleep(1500);
+    if (link) link.remove();
     seen.open = snap(d);
     // Sorting the list is the list's own business.
     const avg = d.querySelectorAll('#waiverTable thead th')[3];

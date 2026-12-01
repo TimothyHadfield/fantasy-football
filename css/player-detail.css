@@ -19,7 +19,7 @@ html.pd-open { overflow: hidden; }
 
 .pd-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .pd-head h2 { margin: 0; outline: none; }
-.pd-head h2 small { font-size: 13px; font-weight: 400; color: var(--dim); }
+.pd-head h2 small { display: inline-block; font-size: 13px; font-weight: 400; color: var(--dim); }
 .pd-x { flex: 0 0 auto; }
 .pd-line { margin: 4px 0 10px; font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
 .pd-line .tc-glance { display: inline; }
