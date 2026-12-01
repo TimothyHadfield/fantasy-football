@@ -171,7 +171,7 @@ e. A word ceiling for the new page in the text audit (set to whatever the plain 
 - Verified: decisions-check 381, test-decisions 200 (new checks failed on the code before each change); headless 393 / 1280 / 1440 on league 1241838, screenshots looked at.
 - Still open: his iPhone and private league; the Points/wk tile can be 0.1 off printed Total ÷ weeks; a man who only moved slots is not marked; wording is Tim's.
 
-## Automatic decisions — PLAN 2026-12-01
+## Automatic decisions — planned and BUILT 2026-12-01
 
 > **Tim asked (2026-12-01):** "the deceisions menu is a little funky because it doesn't think about automatic decisions or whatnot. For example if I don't have a QB after the trade, it assumes I just don't pick one up at all. Additionally if I played sub-optamilly don"
 > **Tim answered the rest:** "keep any mistakes that that player made that don't relate to the specific "what if" change. If they do relate, assume the most reasonable, simple action." ("that player" = that manager. No switch.)
@@ -195,7 +195,7 @@ A slot is TOUCHED when the man who really started in it is not on the mirror ros
 5. **Free agent** = on no real roster that week, owned by nobody in the mirror, not dropped after his kickoff that week. So a man freed by the decision (really on a roster) is never the pickup, and neither is the undone add itself.
 6. **His stay is one week at a time.** He is kept while the slot still needs him and no free agent is projected higher (a tie keeps him). The moment a real manager owns him he is that manager's, and the next best is picked up. So no real later pickup is ever undone and no knock-on is invented.
 7. **Two teams, one man:** a team that already holds its pickup goes first and nobody can take him from it; then worst real record before that week, fewer points, lower id (waiver order). Equal projections: the man already held, then the lower id.
-8. **Roster size:** with no open spot the drop is the lowest-projected bench man not in IR. He cannot change that week (he was not starting) and comes back when the pickup goes, so it never changes a score; the engine only names him (`mirror.pickups`).
+8. **Roster size:** with no open spot the drop is the bench man not in IR with the lowest AVERAGE projection so far (that week's own projection named bye-week stars: 40 of 52 later started, against 18 of 52). He cannot change that week (he was not starting) and comes back when the pickup goes, so it never changes a score; the engine only names him (`mirror.pickups`).
 9. **Past wire not held:** the slot counts the positional floor (`floor.slotFloor`, third-best free agent today), marked an estimate. No floor either: as rule 3's last line. Never invented.
 10. Same in the week in play (a pickup still playing counts his projection) and in every week held. Lineup decisions (Reasonable, Perfect) are untouched: they change no roster.
 
@@ -213,6 +213,17 @@ Held before: rosters, moves and the lines of men named in a move. Those are only
 - **"A pickup taken back when somebody really adds him understates the team."** Yes: he would have kept a breakout. The other way round the mirror must undo real pickups, and each undone pickup undoes more. Measured below (rule 6's cost), and it only ever affects an otherwise empty slot.
 - **"The best-projected free agent flatters" (the Rejected Trade line).** There it would raise every freed bench spot; here it only fills a slot that would otherwise be 0. Men who were free all week and nobody took are by definition the ones no rival claimed. Third-best is kept for where the wire is not known.
 - **"ESPN's stored projection is the last one, minutes before kickoff, not Tuesday's."** True of every projection on this page, and the lineup decisions use it already. It never contains the score.
+
+### BUILT 2026-12-01 (measured on 1241838, 12 weeks, and the demo; old engine against new)
+- **No hole, no change:** 105 of 105 moves undone, 2,284 of 2,284 live what-ifs, 218 + 3,491 in the demo: byte-identical. Lineup decisions 22 + 22 identical. `automatic: false` identical everywhere. Untouched team-weeks exact and every total adds up.
+- **Holes:** 63 of 168 undone moves changed (112 team-weeks, +1,231.16 points in all, flips 106 → 94), 111 pickups, 0 estimates, no slot left empty. What-ifs: 6,681 of 9,000 changed, none left empty. Demo: 3 and 3,799. One undone move and 140 what-if team-weeks still start a 0-projected received man: each in a slot the team REALLY left empty (as before).
+- **Received men:** the engine already did rule 4, so "related mistakes" change 0 mirrors beyond the holes.
+- **Rule 6's cost:** of the 34 pickups followed by another at the position, 5 ended because a real manager added the man, 29 because a better one was free. Two teams never needed the same position in one week; the pickup was always the top free man (rank 1 of the 12 held).
+- **Drops:** 52 of 111 need one; 18 of those men start later in the mirror, which is why the drop is only named.
+- **Reads:** 12 more requests on a cold 1241838 load (48 against 36), 0 on the second; about 7 KB more stored per week; the phone asks ESPN nothing.
+- **Hand case 1 matches** (96.58). Tests: 19 new assertions in `test-decisions.mjs` fail on the old engine; the unrelated-mistake, no-hindsight, tie, waiver-order and late-drop ones were each also seen failing with their rule broken.
+- **On the page:** a small `picked up` (or `estimate`) after the man's name in the Diff's swap list.
+- **Not covered:** weeks stored before this build have no wire until a computer re-reads them; until then the slot is an estimate.
 
 ## Sources
 - Measured reads, 2026-10-05: `lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/2026/segments/0/leagues/1241838?view=mTransactions2&scoringPeriodId=1..4` and `?view=kona_playercard` with `X-Fantasy-Filter: {"players":{"filterIds":{"value":[…]}}}`.
