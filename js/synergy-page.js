@@ -33,7 +33,7 @@ let page = null;      // what the last render handed over
 let view = null;      // what is on screen, for the previews
 let pick = null;      // the player chosen by hand; null = the one it opens on
 let wired = false;
-let seen = false;     // the box has been on screen
+let seen = false;     // the box is on screen now (a page still loading is short, so it passes through)
 let asked = null;     // the connection the missing lines were asked for
 
 /** Everybody at the six positions: each squad as it stands in the first week held, then the wire. */
@@ -219,10 +219,8 @@ function wire() {
   enableSort($('synTable'), { defaultIndex: 1 });
   if (typeof IntersectionObserver === 'function') {
     const eye = new IntersectionObserver((es) => {
-      if (!es.some((e) => e.isIntersecting)) return;
-      seen = true;
-      eye.disconnect();
-      paint();
+      seen = es[es.length - 1].isIntersecting;
+      if (seen) paint();
     });
     eye.observe($('synPanel'));
   }
