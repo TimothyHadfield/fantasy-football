@@ -1978,8 +1978,9 @@ function checkAvg(page, name, figure, said, rounds) {
       eq([figs(pg).real, figs(pg).perfect], [r1(real).toFixed(1), r1(perfect).toFixed(1)], `goal, ${said}: Drafted and Perfect are the two rosters’ figure`);
       eq(figs(pg).diff, sv(r1(num(figs(pg).perfect) - num(figs(pg).real))), `goal, ${said}: the difference is its two printed ends subtracted`);
       ok(perfect > real, `goal, ${said}: the perfect draft beats the real one`, [real, perfect]);
-      const best = R.perfectSearch({ picks: draft.picks, teamId: 3, goal: key, manOf, weeks: WEEKS, slots: SLOTS, worthOf: (id) => nowOf.get(id) });
+      const best = R.perfectSearch({ picks: draft.picks, teamId: 3, goal: key, manOf, weeks: WEEKS, slots: SLOTS, worthOf: (id) => nowOf.get(id), waiverOf: (pos) => (VAL.BASE.lines[pos] ? VAL.BASE.lines[pos].waiver : null) });
       eq([r1(best[key]), [...best.ids].sort((a, b) => a - b)], [r1(perfect), [...ids].sort((a, b) => a - b)], `goal, ${said}: the page’s roster is the search’s own`);
+      ok(/the spots left go to the best cover for a starter\./.test(pg.note), `goal, ${said}: says what the spots left go to`, pg.note);
       ok(new RegExp(said).test(pg.note) && /best a search found, not proven best/.test(pg.note) && !/It is exact/.test(pg.note) && new RegExp(`best lineup by projection plays, for all ${WEEKS.length} weeks\.`).test(pg.note),
         `goal, ${said}: said to be the best found, not proven`, pg.note);
       const tot = R.teamValues(R.perfectRows(rv, board || []), 'valueDiff');
