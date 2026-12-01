@@ -1535,6 +1535,11 @@ export function scatterChart(container, opts) {
     }
     SX = niceScale(xl, xh, 5);
     SY = niceScale(yl, yh, 5);
+    // Room for the nudged dots of a whole-number axis, so 0 does not spill over the labels.
+    const room = (A, v, d) => (pts.some((p) => p[d])
+      ? { ...A, lo: Math.min(A.lo, v[0] - 0.4), hi: Math.max(A.hi, v[1] + 0.4) } : A);
+    SX = room(SX, [xl, xh], 'dx');
+    SY = room(SY, [yl, yh], 'dy');
   }
   const spanX = SX.hi - SX.lo || 1;
   const spanY = SY.hi - SY.lo || 1;
