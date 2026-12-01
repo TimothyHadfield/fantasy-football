@@ -624,14 +624,16 @@ function decisionAt(s, key) {
  *
  * @returns {{moves:Array, players:Object, draft:Object|null, at:number}|null}
  *   `players` is `{ [playerId]: { name, position, proTeamId, projected, actual } }`;
- *   `draft` is `espn.parseDraftRosters`' answer, on the week that carried it
+ *   `draft` is `espn.parseDraftRosters`' answer, on the week that carried it;
+ *   `wire` the week's best free agents (js/season.js), absent on a week kept
+ *   before 2026-12-01
  */
 export function readDecisionWeek(leagueId, season, week) {
   const s = store();
   if (!s) return null;
   const e = decisionAt(s, decisionKeyOf(leagueId, season, week));
   if (!e) return null;
-  return { moves: e.moves, players: e.players, draft: e.draft || null, at: e.at };
+  return { moves: e.moves, players: e.players, draft: e.draft || null, at: e.at, ...(Array.isArray(e.wire) ? { wire: e.wire } : {}) };
 }
 
 /**
@@ -643,14 +645,14 @@ export function readDecisionWeek(leagueId, season, week) {
  *
  * @returns {boolean} whether it landed; nothing depends on it but the tests
  */
-export function writeDecisionWeek(leagueId, season, week, { moves, players, draft = null } = {}, { final = false } = {}) {
+export function writeDecisionWeek(leagueId, season, week, { moves, players, draft = null, wire = null } = {}, { final = false } = {}) {
   const s = store();
   if (!s || final !== true || !Array.isArray(moves) || !players || typeof players !== 'object') return false;
 
   const key = decisionKeyOf(leagueId, season, week);
   let json;
   try {
-    json = JSON.stringify({ v: DECISIONS_SCHEMA, at: Date.now(), moves, players, draft: draft || null });
+    json = JSON.stringify({ v: DECISIONS_SCHEMA, at: Date.now(), moves, players, draft: draft || null, ...(Array.isArray(wire) ? { wire } : {}) });
   } catch {
     return false;
   }
@@ -694,7 +696,7 @@ export function readOpenDecisionWeek(leagueId, season, week) {
   if (!s) return null;
   const e = decisionAt(s, openDecisionKeyOf(leagueId, season));
   if (!e || e.week !== Number(week) || !Number.isFinite(e.at)) return null;
-  return { moves: e.moves, players: e.players, draft: e.draft || null, at: e.at, ageMs: Math.max(0, Date.now() - e.at) };
+  return { moves: e.moves, players: e.players, draft: e.draft || null, at: e.at, ageMs: Math.max(0, Date.now() - e.at), ...(Array.isArray(e.wire) ? { wire: e.wire } : {}) };
 }
 
 /**
@@ -703,13 +705,13 @@ export function readOpenDecisionWeek(leagueId, season, week) {
  *
  * @returns {boolean} whether it landed
  */
-export function writeOpenDecisionWeek(leagueId, season, week, { moves, players, draft = null, at = null } = {}) {
+export function writeOpenDecisionWeek(leagueId, season, week, { moves, players, draft = null, at = null, wire = null } = {}) {
   const s = store();
   if (!s || !Array.isArray(moves) || !players || typeof players !== 'object') return false;
   try {
     s.setItem(openDecisionKeyOf(leagueId, season), JSON.stringify({
       v: DECISIONS_SCHEMA, week: Number(week), at: Number.isFinite(at) ? at : Date.now(),
-      moves, players, draft: draft || null,
+      moves, players, draft: draft || null, ...(Array.isArray(wire) ? { wire } : {}),
     }));
     return true;
   } catch {

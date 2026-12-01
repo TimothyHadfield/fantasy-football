@@ -877,7 +877,9 @@ function whyHtml(attrs, label, inner) {
 const manHtml = (p, pj = null, card = '') => (p
   ? `<span class="dz-man"${card}>${esc(shortName(p))} ` +
     (pj === null ? '' : `<span class="dz-pj" data-r="${Math.round(pj)}">${pts1(pj)}</span>&nbsp;`) +
-    `<span class="pv${p.known ? '' : ' dz-proj'}">${pts(p.points).replace('-', '−')}</span></span>`
+    `<span class="pv${p.known ? '' : ' dz-proj'}">${pts(p.points).replace('-', '−')}</span></span>` +
+    // Nobody else could fill the slot (js/decisions.js, "Automatic decisions").
+    (p.pickup ? ` <span class="dz-tag">${p.estimated ? 'estimate' : 'picked up'}</span>` : '')
   : '—');
 
 /**
@@ -1279,6 +1281,15 @@ function weeksHeld() {
   return out;
 }
 
+/** A man only the weeks' free agents know: a pickup of the mirror's. */
+function wireMan(id) {
+  for (const list of state.world.wire instanceof Map ? state.world.wire.values() : []) {
+    const p = list.find((x) => same(x.playerId, id));
+    if (p) return p;
+  }
+  return null;
+}
+
 /** A man as a roster has him — his latest entry — or what the world knows of one on none. */
 function manOf(id) {
   if (!manById) {
@@ -1288,8 +1299,8 @@ function manOf(id) {
       for (const t of held.get(w)) for (const p of t.players || []) manById.set(String(p.playerId), p);
     }
   }
-  const known = state.world.players && state.world.players.get(id);
-  return manById.get(String(id)) || { playerId: id, name: playerName(id), position: (known && known.position) || '' };
+  const known = (state.world.players && state.world.players.get(id)) || wireMan(id);
+  return manById.get(String(id)) || { playerId: id, name: (known && known.name) || playerName(id), position: (known && known.position) || '' };
 }
 
 /** The week the league is on: the one in play, else the first still to come. */
@@ -1312,6 +1323,7 @@ function nowWeek() {
  */
 function manAttr(id, week = null, { go = true, hoverOnly = false } = {}) {
   if (id === null || id === undefined || !state.world) return '';
+  if (String(id).startsWith('floor:')) return '';   // an estimate is nobody in particular
   if (typeof manCard.playerCardFromWeeks !== 'function' || typeof manCard.registerRun !== 'function') return '';
   const k = `${id}|${week ?? ''}`;
   if (!manKeys.has(k)) {

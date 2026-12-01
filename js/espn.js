@@ -337,6 +337,23 @@ export async function fetchWeekLeaders(week, limit = 200) {
 }
 
 /**
+ * THE WEEK'S BEST PROJECTIONS ACROSS THE NFL, rostered or not — raw `players[]`
+ * entries, best first. Decode with `parsePlayerWeek`. For the Decisions review's
+ * free agents: sorted on ESPN's own PRE-GAME line of that week (stat set
+ * `11<season><week>`), so nothing in the choice has seen a score. No status
+ * filter: that would be today's ownership, not that week's. Measured on 1241838,
+ * 2026-12-01, weeks past: strictly by projection, about 23 KB an entry before
+ * compression, so the caller keeps a compact few.
+ */
+export async function fetchWeekProjected(week, limit = 250) {
+  const filter = {
+    players: { limit, sortAppliedStatTotal: { sortAsc: false, sortPriority: 1, value: `11${config.season}${Number(week)}` } },
+  };
+  const data = await leagueRead(['kona_player_info'], { filter, scoringPeriodId: Number(week) });
+  return data?.players || [];
+}
+
+/**
  * ESPN'S OWN WORD ON AN INJURY, for the players asked — raw `players[]` entries.
  * Decode each with `parseInjuryDetails`.
  *

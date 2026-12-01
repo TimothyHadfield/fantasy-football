@@ -3418,8 +3418,8 @@ export async function buildCloudPayload({ onProgress } = {}) {
 //
 // WHAT IT COSTS. The schedule and the NFL schedule, one read each, every load.
 // Then, per decided week, ONCE: its rosters (js/store.js already keeps those),
-// its transactions, and the week of every named man who was not on a roster in
-// it — three requests. The last two are frozen in js/store.js beside the
+// its transactions, the week of every named man who was not on a roster in it,
+// and its best free agents (`decisionWire`, 2026-12-01) — four requests. The last two are frozen in js/store.js beside the
 // rosters, so the next load costs that week nothing. A man first named by a
 // LATER week's move is bought for the earlier weeks then — one more request for
 // each earlier week, once.
@@ -3561,13 +3561,36 @@ export function inferTrades({ weeks, rosters, moves, draft = null, firstKickoff 
   return out;
 }
 
+/**
+ * A WEEK'S FREE AGENTS, compact: the best `WIRE_KEEP` a position by that week's
+ * projection, of the men on no roster in it. One ESPN read (`fetchWeekProjected`),
+ * made once for a decided week and frozen with it. Tim, 2026-12-01: "if I don't
+ * have a QB after the trade, it assumes I just don't pick one up at all".
+ */
+const WIRE_KEEP = 12;
+function decisionWire(entries, week, owned) {
+  const count = {};
+  const out = [];
+  for (const e of entries) {
+    const p = espn.parsePlayerWeek(e, week);
+    if (p.playerId === null || owned.has(p.playerId) || !(p.projected > 0) || p.position === 'UNK') continue;
+    if ((count[p.position] = (count[p.position] || 0) + 1) > WIRE_KEEP) continue;
+    const cents = (v) => (v === null ? null : Math.round(v * 100) / 100);
+    out.push({ playerId: p.playerId, name: p.name, position: p.position, proTeamId: p.proTeamId, projected: cents(p.projected), actual: cents(p.actual) });
+  }
+  return out;
+}
+
 /** What `fetchDecisionWorld` hands back, both for a league and for the sample. */
-function assembleWorld({ isDemo, name, slots, teams, weeks, games, rosters, moves, players, roster, requests, partialWeek = null }) {
+function assembleWorld({ isDemo, name, slots, teams, weeks, games, rosters, moves, players, roster, requests, partialWeek = null, wire = new Map(), floors = null }) {
   return {
     slots, teams, weeks, games, rosters, moves, players,
     limits: { roster },
     // The week in play when it is the last of `weeks`, else null.
     partialWeek,
+    // Each week's free agents, for a slot a decision leaves empty (js/decisions.js,
+    // "Automatic decisions"), and the floors for a week whose wire is not held.
+    wire, floors,
     // Beyond the contract, for the page's badge and its cost line.
     isDemo, name, requests,
   };
@@ -3778,7 +3801,7 @@ async function gatherDecisions({ onProgress, demo = false } = {}) {
     for (const week of weeks) {
       const doc = got.get(week);
       records.set(week, {
-        moves: doc.moves, players: doc.players, draft: doc.draft || null,
+        moves: doc.moves, players: doc.players, draft: doc.draft || null, wire: doc.wire,
         closed: week !== partial, dirty: false, at: cloudAt(down),
       });
       for (const [proTeamId, at] of Object.entries(doc.kick || {})) {
@@ -3796,7 +3819,7 @@ async function gatherDecisions({ onProgress, demo = false } = {}) {
   if (!down && partial !== null) {
     const held = store.readOpenDecisionWeek(cfg.leagueId, cfg.season, partial);
     if (held && held.ageMs <= LIVE_FRESH_MS) {
-      records.set(partial, { moves: held.moves, players: held.players, draft: held.draft, closed: false, dirty: false, at: held.at });
+      records.set(partial, { moves: held.moves, players: held.players, draft: held.draft, wire: held.wire, closed: false, dirty: false, at: held.at });
     } else {
       try {
         const raw = await espn.fetchTransactions(partial);
@@ -3806,7 +3829,7 @@ async function gatherDecisions({ onProgress, demo = false } = {}) {
           closed: false, dirty: true, at: Date.now(),
         });
       } catch {
-        if (held) records.set(partial, { moves: held.moves, players: held.players, draft: held.draft, closed: false, dirty: false, at: held.at });
+        if (held) records.set(partial, { moves: held.moves, players: held.players, draft: held.draft, wire: held.wire, closed: false, dirty: false, at: held.at });
         else dropPartial();
       }
     }
@@ -3875,6 +3898,15 @@ async function gatherDecisions({ onProgress, demo = false } = {}) {
 
   await inBatches(weeks, 3, async (week) => {
     const rec = records.get(week);
+    // The week's free agents: one read, once. A refusal is not an error here:
+    // the slots they would fill fall back to the floor, and the next visit asks.
+    if (!down && !Array.isArray(rec.wire)) {
+      try {
+        const got = await espn.fetchWeekProjected(week);
+        requests++;
+        if (got.length) { rec.wire = decisionWire(got, week, onRoster.get(week)); rec.dirty = true; }
+      } catch { /* no wire for this week */ }
+    }
     const need = [...ids].filter((id) => !onRoster.get(week).has(id) && !rec.players[id]);
     // A copy half-written by a sync that died names a man an older week's
     // document has no line for; scoring him 0 there would be an invention.
@@ -3912,11 +3944,11 @@ async function gatherDecisions({ onProgress, demo = false } = {}) {
     if (week === partial) {
       if (rec.dirty) {
         store.writeOpenDecisionWeek(cfg.leagueId, cfg.season, week,
-          { moves: rec.moves, players: rec.players, draft: rec.draft, at: rec.at });
+          { moves: rec.moves, players: rec.players, draft: rec.draft, at: rec.at, wire: rec.wire });
       }
     } else if (rec.dirty && rec.closed && weekIsFinal(week)) {
       store.writeDecisionWeek(cfg.leagueId, cfg.season, week,
-        { moves: rec.moves, players: rec.players, draft: rec.draft }, { final: true });
+        { moves: rec.moves, players: rec.players, draft: rec.draft, wire: rec.wire }, { final: true });
     }
     report(++done, total, `Week ${week} players`);
   });
@@ -3963,6 +3995,26 @@ async function gatherDecisions({ onProgress, demo = false } = {}) {
     players.set(id, { name: named ? named.name : '', position: named ? named.position : 'UNK', byWeek });
   }
 
+  // ---- the men on nobody's roster, week by week ----
+  const wire = new Map();
+  for (const week of weeks) {
+    const rec = records.get(week);
+    if (!Array.isArray(rec.wire)) continue;
+    wire.set(week, rec.wire.map(({ proTeamId, ...p }) => ({
+      ...p,
+      projected: num(espn.byeAdjustedProjection(p.projected, proTeamId, week, byes)),
+      actual: num(p.actual),
+      done: week === partial ? looseDone({ name: p.name, proTeamId }, week, rec.at) : true,
+    })));
+  }
+  // Only a week without its wire needs the floor, and the page has usually read
+  // it already (the same week's wire, cached).
+  let floors = null;
+  if (weeks.some((w) => !wire.has(w))) {
+    const at = capture.floorWeek(schedule);
+    floors = at ? await fetchFloors(at) : null;
+  }
+
   // ---- the results, in `computeLeagueStats`' shape ----
   const teamIds = new Set(teams.map((t) => t.id));
   const wanted = new Set(weeks);
@@ -4003,6 +4055,7 @@ async function gatherDecisions({ onProgress, demo = false } = {}) {
     roster: settings && settings.rosterSize ? settings.rosterSize : biggest,
     requests,
     partialWeek: partial,
+    wire, floors,
   });
   if (down) return { world, copy: null };
 
@@ -4021,6 +4074,7 @@ async function gatherDecisions({ onProgress, demo = false } = {}) {
     }
     copy.set(week, {
       week, moves: rec.moves, players: rec.players, draft: rec.draft || null, kick, league,
+      ...(Array.isArray(rec.wire) ? { wire: rec.wire } : {}),
       ...(week === partial ? { open: true } : {}),
     });
   }
@@ -4196,6 +4250,11 @@ async function demoDecisionWorld() {
     players.set(id, { name: me.name, position: me.position, byWeek });
   }
 
+  // The sample league's wire: its own men, the weeks nobody had them.
+  const wire = new Map(weeks.map((w) => [w, [...players]
+    .filter(([id, p]) => !onRoster.get(w).has(id) && p.byWeek[w].projected > 0)
+    .map(([id, p]) => ({ playerId: id, name: p.name, position: p.position, projected: p.byWeek[w].projected, actual: p.byWeek[w].actual }))]));
+
   const games = league.games.map((g) => {
     const h = shift.get(`${g.week}|${g.homeId}`) || { actual: 0, projected: 0 };
     const a = shift.get(`${g.week}|${g.awayId}`) || { actual: 0, projected: 0 };
@@ -4215,6 +4274,7 @@ async function demoDecisionWorld() {
     weeks, games, rosters, moves: byTime(moves), players,
     roster: Math.max(0, ...everyTeam.map((t) => t.players.length)),
     requests: 0,
+    wire,
   });
 }
 

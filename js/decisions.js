@@ -58,12 +58,23 @@
 // `teamId` is ALL_TEAMS sets EVERY team's lineup by the one rule, each from the
 // roster it really had — the same per-team rules, the week in play included.
 //
+// AUTOMATIC DECISIONS. Tim, 2026-12-01: "if I don't have a QB after the trade,
+// it assumes I just don't pick one up at all", and "keep any mistakes that that
+// player made that don't relate to the specific "what if" change. If they do
+// relate, assume the most reasonable, simple action." Only a slot whose real
+// starter is gone, and the men received, are decided again, on that week's
+// pre-game projections; a slot the team cannot fill is filled with a pickup off
+// `world.wire` (the week's free agents) or, where that week's wire is not held,
+// at `world.floors`, marked `estimated`. The rules: docs/decisions-review-plan.md,
+// "Automatic decisions". `mirror(…, { automatic: false })` leaves them all out.
+//
 // Slot eligibility comes from js/espn.js rather than being restated here, for
 // the reason js/forecast.js gives: a second copy of the table is how the flex
 // quietly starts accepting a quarterback.
 
 import { optimalLineup } from './forecast.js';
 import { SLOT_ELIGIBILITY, SLOT_LABELS } from './espn.js';
+import { slotFloor } from './floor.js';
 
 /**
  * The noise constants, in one table so Tim can tune them by eye. They are
@@ -366,8 +377,12 @@ function minimalLineup(real, kept, arrivals, slots) {
     lineup = [...lineup, ...filled];
   }
 
-  // Arrivals not yet starting, best first.
-  for (const a of pool.filter((p) => arrivals.includes(p))) {
+  return seatArrivals(lineup, pool.filter((p) => arrivals.includes(p)), slots);
+}
+
+/** Arrivals not yet starting, best first: an empty league slot, else the weakest starter they out-project. */
+function seatArrivals(lineup, waiting, slots) {
+  for (const a of waiting) {
     // A league slot the team has nobody in at all is his for the taking.
     const open = slots.slice();
     for (const s of lineup) { const i = open.indexOf(s.slotId); if (i !== -1) open.splice(i, 1); }
@@ -384,6 +399,108 @@ function minimalLineup(real, kept, arrivals, slots) {
     }
   }
   return lineup;
+}
+
+// -------------------------------------------------------- automatic decisions
+
+const canPlay = (p) => num(p.projected) > 0;
+
+/**
+ * The fewest starters that must shift for a man of `pool` to come in when
+ * `slotId` is empty: breadth first, so the first answer moves the fewest; among
+ * the answers that few, the best-projected man. Null when no shift does it.
+ */
+function shiftIn(lineup, slotId, pool) {
+  let edge = [{ slotId, moves: [] }];
+  const seen = new Set();
+  while (edge.length) {
+    const next = [];
+    for (const at of edge) {
+      for (const s of lineup) {
+        if (seen.has(s) || !eligible(at.slotId, s.p.position) || s.slotId === at.slotId) continue;
+        seen.add(s);
+        next.push({ slotId: s.slotId, moves: [...at.moves, { s, to: at.slotId }] });
+      }
+    }
+    let best = null;
+    for (const at of next) {
+      const p = pool.find((x) => eligible(at.slotId, x.position));
+      if (p && (!best || num(p.projected) > num(best.p.projected))) best = { p, at };
+    }
+    if (best) {
+      const to = new Map(best.at.moves.map((m) => [m.s, m.to]));
+      return { p: best.p, lineup: [...lineup.map((s) => (to.has(s) ? asStarter(s.p, to.get(s)) : s)), asStarter(best.p, best.at.slotId)] };
+    }
+    edge = next;
+  }
+  return null;
+}
+
+/**
+ * Rules 1-4 of "Automatic decisions": `minimalLineup`, where a man who cannot
+ * play that week (0 projected) fills nothing, the fewest starters shift, and
+ * `pickUp(slotId)` is asked for whoever is still missing.
+ */
+function automaticLineup(real, kept, arrivals, slots, pickUp) {
+  const keptSet = new Set(kept);
+  const realStarters = real.filter((p) => p.started);
+  let lineup = realStarters.filter((p) => keptSet.has(p)).map((p) => asStarter(p, p.lineupSlotId));
+  const vacated = realStarters.filter((p) => !keptSet.has(p)).map((p) => p.lineupSlotId)
+    .sort((a, b) => breadth(a) - breadth(b));
+  const byProjection = (a, b) => num(b.projected) - num(a.projected) || (a.playerId > b.playerId ? 1 : -1);
+  const bench = [...kept.filter((p) => !p.started && p.lineupSlotId !== IR_SLOT), ...arrivals].sort(byProjection);
+  let pool = bench.filter(canPlay);
+  const take = (p) => { pool = pool.filter((x) => x !== p); };
+
+  const empty = [];
+  for (const slotId of vacated) {
+    const p = pool.find((x) => eligible(slotId, x.position));
+    if (p) { take(p); lineup.push(asStarter(p, slotId)); } else empty.push(slotId);
+  }
+  const wanting = [];
+  for (const slotId of empty) {
+    const got = shiftIn(lineup, slotId, pool);
+    if (got) { take(got.p); lineup = got.lineup; } else wanting.push(slotId);
+  }
+  for (const slotId of wanting) {
+    const p = pickUp(slotId);
+    if (p) { lineup.push(asStarter(p, slotId)); continue; }
+    const idle = bench.find((x) => eligible(slotId, x.position) && !lineup.some((s) => s.p === x));
+    if (idle) lineup.push(asStarter(idle, slotId));
+  }
+  return seatArrivals(lineup, bench.filter((p) => arrivals.includes(p) && !lineup.some((s) => s.p === p)), slots);
+}
+
+/** The order teams claim in: worst real record before `week`, fewer points, lower id. */
+function waiverOrder(world, week) {
+  const before = (world.games || []).filter((g) => g.week < week && Number.isFinite(g.homeActual) && Number.isFinite(g.awayActual));
+  const of = new Map((world.teams || []).map((t) => {
+    const r = recordOf(before, t.id);
+    const games = r.w + r.l + r.t;
+    const pts = before.reduce((a, g) => a + (g.homeId === t.id ? g.homeActual : g.awayId === t.id ? g.awayActual : 0), 0);
+    return [t.id, { pct: games ? (r.w + r.t / 2) / games : 0, pts }];
+  }));
+  return (world.teams || []).map((t) => t.id).sort((a, b) =>
+    of.get(a).pct - of.get(b).pct || of.get(a).pts - of.get(b).pts || (a > b ? 1 : -1));
+}
+
+/**
+ * One week's men nobody has, in either world, best-projected first; null when
+ * that week's wire is not held. A man a real manager dropped only after his game
+ * kicked off was still that manager's.
+ */
+function freeAgents(world, week, div) {
+  const wire = world.wire instanceof Map ? world.wire.get(week) : null;
+  if (!wire) return null;
+  const taken = new Set();
+  for (const t of (world.rosters && world.rosters.get(week)) || []) for (const p of t.players || []) taken.add(p.playerId);
+  for (const [pid, owner] of div) if (owner !== null) taken.add(pid);
+  for (const m of world.moves || []) {
+    if (m.week !== week) continue;
+    for (const pid of m.drops || []) if (effectiveWeek(world, pid, m) > week) taken.add(pid);
+  }
+  return wire.filter((p) => canPlay(p) && !taken.has(p.playerId))
+    .sort((a, b) => b.projected - a.projected || (a.playerId > b.playerId ? 1 : -1));
 }
 
 /**
@@ -451,6 +568,10 @@ function shapeStarters(lineup, slots, realIds, inPlay = false) {
       slot: SLOT_LABELS[slotId] ?? String(slotId), slotId,
       actual: inPlay && !isDone(p) ? null : num(p.actual), projected: num(p.projected),
       isNew: !realIds.has(p.playerId),
+      // Off the wire to fill a slot the decision emptied; `estimated` is the
+      // positional floor, where that week's wire is not held.
+      ...(p.pickup ? { pickup: true } : {}),
+      ...(p.estimated ? { estimated: true, noProj: true } : {}),
       // The feed sent no projection: he ranks as 0, and a page prints none.
       ...(Number.isFinite(p.projected) ? {} : { noProj: true }),
       ...(inPlay ? { done: isDone(p), known: isDone(p), value: valueNow(p) } : {}),
@@ -485,13 +606,13 @@ function resolve(world, decision) {
  * @param {object} decision an entry from `listDecisions` or `lineupDecision`, or
  *        `{ kind:'whatif-trade', week, teamId, withTeamId, gives, gets }`
  * @returns {{teams:Map, games:Array, flips:Array, records:Map, skipped:Array,
- *            noise:Map, over:Array, pending:Array}} `over` (not in the plan's
+ *            noise:Map, over:Array, pending:Array, pickups:Array}} `over` (not in the plan's
  *            contract) lists the team-weeks left above `world.limits.roster`,
  *            for the note. `pending` is `[{ week, homeId, awayId }]`: the games
  *            of the week in play that are not final in both worlds yet (see
  *            "THE WEEK IN PLAY" at the top); [] in a world with no such week.
  */
-export function mirror(world, decision) {
+export function mirror(world, decision, { automatic = true } = {}) {
   const plan = resolve(world, decision);
   const slots = world.slots || [];
   const weeks = world.weeks || [];
@@ -510,10 +631,90 @@ export function mirror(world, decision) {
   const waiting = new Set();      // ...and teams with ANY man still to finish, bench included
   const divergence = new Map();
   const limit = world.limits && world.limits.roster;
+  const pickups = [];
+  let held = new Map();           // teamId -> the men it picked up last week
 
   for (const week of weeks) {
     const div = divergenceAt(timeline, week);
     divergence.set(week, div);
+
+    // Who is on each mirror roster the decision reached.
+    const reached = new Map();    // teamId -> { real, kept, arrivals }
+    if (plan.mode !== 'lineup' && div.size) {
+      for (const teamId of teamIds) {
+        const real = realRoster(world, teamId, week);
+        const kept = real.filter((p) => !div.has(p.playerId) || div.get(p.playerId) === teamId);
+        const arrivals = arrivalsOf(world, teamId, week, real, div, week === partial);
+        reached.set(teamId, { real, kept, arrivals });
+      }
+    }
+    const automated = new Map();  // teamId -> the lineup with its pickups
+    const holds = new Map();
+    if (automatic && reached.size) {
+      const needy = waiverOrder(world, week).filter((id) => {
+        const r = reached.get(id);
+        if (r.kept.length === r.real.length && !r.arrivals.length) return false;
+        automated.set(id, automaticLineup(r.real, r.kept, r.arrivals, slots, () => null));
+        const plain = minimalLineup(r.real, r.kept, r.arrivals, slots);
+        const gone = r.real.filter((p) => p.started && !r.kept.includes(p)).map((p) => p.lineupSlotId);
+        // A hole: a touched slot with nobody in it, or filled by a man off the
+        // bench or received who cannot play that week.
+        return gone.length > 0 && (plain.length < r.real.filter((p) => p.started).length ||
+          plain.some((s) => !canPlay(s.p) && !(s.p.started && r.kept.includes(s.p))));
+      });
+      const free = needy.length ? freeAgents(world, week, div) : null;
+      const gone = new Set();     // men already picked up this week
+      const asked = new Set();
+      for (const teamId of [...needy.filter((id) => held.has(id)), ...needy.filter((id) => !held.has(id))]) {
+        asked.add(teamId);
+        const r = reached.get(teamId);
+        const mine = held.get(teamId) || new Set();
+        // A man another team still needing one holds is not to be had.
+        const spoken = new Set(needy.filter((id) => !asked.has(id) && held.has(id)).flatMap((id) => [...held.get(id)]));
+        const got = [];
+        const pickUp = (slotId) => {
+          let p = null;
+          if (free) {
+            for (const x of free) {
+              if (gone.has(x.playerId) || spoken.has(x.playerId) || !eligible(slotId, x.position)) continue;
+              if (!p) p = x;
+              else if (x.projected < p.projected) break;
+              else if (mine.has(x.playerId) && !mine.has(p.playerId)) p = x;
+            }
+          } else {
+            const f = slotFloor(slotId, world.floors);
+            if (f && f.value > 0) p = { playerId: `floor:${slotId}:${got.length}`, name: 'Pickup', position: f.position, projected: f.value, actual: f.value, estimated: true };
+          }
+          if (!p) return null;
+          const man = {
+            ...p, slot: SLOT_LABELS[BENCH_SLOT], lineupSlotId: BENCH_SLOT, started: false, pickup: true,
+            ...(week === partial ? { done: p.done === true } : {}),
+          };
+          gone.add(man.playerId);
+          got.push({ man, slotId });
+          return man;
+        };
+        automated.set(teamId, automaticLineup(r.real, r.kept, r.arrivals, slots, pickUp));
+        if (!got.length) continue;
+        holds.set(teamId, new Set(got.filter((g) => !g.man.estimated).map((g) => g.man.playerId)));
+        // Rule 8: named, never replayed — he was not starting.
+        const starting = new Set(automated.get(teamId).map((s) => s.p));
+        const usual = (p) => {
+          const by = (world.players && world.players.get(p.playerId) || {}).byWeek || {};
+          const got = weeks.filter((w) => w <= week && by[w] && by[w].projected > 0).map((w) => by[w].projected);
+          return got.length ? got.reduce((a, v) => a + v, 0) / got.length : 0;
+        };
+        const spare = [...r.kept, ...r.arrivals].filter((p) => p.lineupSlotId !== IR_SLOT && !starting.has(p))
+          .sort((a, b) => usual(a) - usual(b) || (a.playerId > b.playerId ? 1 : -1));
+        const size = [...r.kept, ...r.arrivals].filter((p) => p.lineupSlotId !== IR_SLOT).length;
+        got.forEach(({ man, slotId }, i) => pickups.push({
+          teamId, week, slotId, playerId: man.playerId, name: man.name, position: man.position,
+          projected: man.projected, estimated: man.estimated === true,
+          drop: Number.isFinite(limit) && size + i + 1 > limit && spare[i] ? spare[i].playerId : null,
+        }));
+      }
+    }
+    held = holds;
 
     for (const teamId of teamIds) {
       const real = realRoster(world, teamId, week);
@@ -529,24 +730,11 @@ export function mirror(world, decision) {
           lineup = lineupFor(real, slots, plan.kind, week === partial);
         }
       } else if (div.size) {
-        const kept = real.filter((p) => !div.has(p.playerId) || div.get(p.playerId) === teamId);
-        const arrivals = [];
-        for (const [pid, owner] of div) {
-          if (owner !== teamId || real.some((p) => p.playerId === pid)) continue;
-          const info = (world.players && world.players.get(pid)) || {};
-          // A player the feed has no line for that week counts as 0 and 0.
-          const wk = (info.byWeek && info.byWeek[week]) || {};
-          arrivals.push({
-            playerId: pid, name: info.name || `Player ${pid}`, position: info.position,
-            slot: SLOT_LABELS[BENCH_SLOT], lineupSlotId: BENCH_SLOT, started: false,
-            projected: num(wk.projected), actual: num(wk.actual),
-            ...(week === partial ? { done: wk.done === true } : {}),
-          });
-        }
+        const { kept, arrivals } = reached.get(teamId);
         if (week === partial && arrivals.some((p) => !isDone(p))) waiting.add(teamId);
         // Rule 3: a roster the decision did not reach keeps its real lineup.
         if (kept.length !== real.length || arrivals.length) {
-          lineup = minimalLineup(real, kept, arrivals, slots);
+          lineup = automated.get(teamId) || minimalLineup(real, kept, arrivals, slots);
           const size = kept.length + arrivals.length;
           if (Number.isFinite(limit) && size > limit && size > real.length) over.push({ teamId, week, size, limit, extra: size - real.length });
         }
@@ -654,7 +842,25 @@ export function mirror(world, decision) {
     }
   }
 
-  return { teams, games, flips, records, skipped, noise, over, pending };
+  return { teams, games, flips, records, skipped, noise, over, pending, pickups };
+}
+
+/** The men on a team's mirror roster that week who were not on its real one. */
+function arrivalsOf(world, teamId, week, real, div, inPlay) {
+  const arrivals = [];
+  for (const [pid, owner] of div) {
+    if (owner !== teamId || real.some((p) => p.playerId === pid)) continue;
+    const info = (world.players && world.players.get(pid)) || {};
+    // A player the feed has no line for that week counts as 0 and 0.
+    const wk = (info.byWeek && info.byWeek[week]) || {};
+    arrivals.push({
+      playerId: pid, name: info.name || `Player ${pid}`, position: info.position,
+      slot: SLOT_LABELS[BENCH_SLOT], lineupSlotId: BENCH_SLOT, started: false,
+      projected: num(wk.projected), actual: num(wk.actual),
+      ...(inPlay ? { done: wk.done === true } : {}),
+    });
+  }
+  return arrivals;
 }
 
 /**
@@ -770,6 +976,8 @@ export function weekSwaps(cell) {
   const man = (p) => (p ? {
     playerId: p.playerId, name: p.name, position: p.position,
     points: num(p.value !== undefined ? p.value : p.actual), known: p.known !== false,
+    ...(p.pickup ? { pickup: true } : {}),
+    ...(p.estimated ? { estimated: true } : {}),
   } : null);
 
   const partner = new Map();
