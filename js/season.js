@@ -4290,6 +4290,137 @@ function looseSave() {
   } catch { /* storage full or blocked: the memory copy still answers */ }
 }
 
+// ---------------------------------------------- the Backup line's missing weeks
+//
+// The Synergy box (js/synergy-page.js) needs a line that says whether a man
+// played, for which NFL team, and ESPN's projection. A finished week stored
+// before `gameTeam` was kept has no team, and a man on neither the rosters nor
+// the wire read that week has no line. Those, and only those, are read here:
+// one request a week (a hundred men a request), finished weeks only, kept for
+// the season under a versioned key of their own, so it is asked once. Each week
+// is saved as it lands: a read that stops halfway goes on from there next time,
+// and a refused week is left for the next visit. Never on a synced copy.
+
+const BACK_PREFIX = 'ff.backlines.1.';
+const back = { key: null, weeks: new Map(), asked: new Set(), running: null };
+
+const backStoreKey = (week) => `${BACK_PREFIX}${back.key}.${Number(week)}`;
+
+function backMemo(week) {
+  const key = looseKey();
+  if (back.key !== key) Object.assign(back, { key, weeks: new Map(), asked: new Set(), running: null });
+  if (!back.weeks.has(Number(week))) {
+    let byId = null;
+    try { byId = JSON.parse(globalThis.localStorage.getItem(backStoreKey(week)) || 'null'); } catch { byId = null; }
+    back.weeks.set(Number(week), byId && typeof byId === 'object' ? byId : {});
+  }
+  return back.weeks.get(Number(week));
+}
+
+/** A line read for the Backup line; null = ESPN has none; undefined = not read. Asks for nothing. */
+export function backLine(playerId, week) {
+  const l = backMemo(week)[playerId];
+  if (l === undefined) return undefined;
+  return Array.isArray(l) ? { played: l[0], actual: l[1], pre: l[2], gameTeam: l[3] } : null;
+}
+
+/**
+ * Read the lines in `need` (week -> player ids) that are not held.
+ * @returns {Promise<boolean>} whether anything new is held
+ */
+export function fetchBackLines(need) {
+  if (back.running && back.key === looseKey()) return back.running;
+  const run = readBackLines(need).catch(() => false).finally(() => { if (back.running === run) back.running = null; });
+  back.running = run;
+  return run;
+}
+
+async function readBackLines(need) {
+  const { leagueId } = espn.getConfig();
+  if (!realLeague(leagueId)) return false;
+  backMemo(0);
+  const key = back.key;
+  if (await cloudDown()) return false;
+  if (looseKey() !== key) return false;
+  const jobs = [];
+  for (const [week, ids] of need) {
+    if (!weekIsFinal(week)) continue;
+    const held = backMemo(week);
+    const want = [...new Set(ids.map(String))].filter((id) => held[id] === undefined && !back.asked.has(`${week}:${id}`));
+    if (want.length) jobs.push({ week, want });
+  }
+  if (!jobs.length) return false;
+  // Nowhere to keep them would mean asking again on every visit.
+  try {
+    globalThis.localStorage.setItem(`${BACK_PREFIX}room`, 'x'.repeat(80 * jobs.reduce((n, j) => n + j.want.length, 0)));
+    globalThis.localStorage.removeItem(`${BACK_PREFIX}room`);
+  } catch { return false; }
+  let got = false;
+  const read = async ({ week, want }) => {
+    for (const id of want) back.asked.add(`${week}:${id}`);
+    let list = null;
+    try { list = await espn.fetchPlayersWeek(want.map(Number), week); } catch { list = null; }
+    if (!list || !list.length || back.key !== key || looseKey() !== key) return;
+    const held = backMemo(week);
+    for (const id of want) held[id] = 0;
+    for (const entry of list) {
+      const p = espn.parsePlayerWeek(entry, week);
+      if (typeof p.played === 'boolean' && p.gameTeam > 0) held[String(p.playerId)] = [p.played, p.actual, p.projected, p.gameTeam];
+    }
+    got = true;
+    try { globalThis.localStorage.setItem(backStoreKey(week), JSON.stringify(held)); } catch { /* this page still has it */ }
+  };
+  for (let i = 0; i < jobs.length; i += 2) {
+    if (looseKey() !== key) return false;
+    await Promise.all(jobs.slice(i, i + 2).map(read));
+  }
+  return got;
+}
+
+/**
+ * THE ONE-TIME RE-READ of the finished weeks this browser stored before lines
+ * kept `gameTeam`. The same read puts right the zeros the bye rule wrote while
+ * it used today's team (Cousins week 6, Harrison week 8). Marked week by week as
+ * each lands (`ff.weekrev.1`), so it happens once, and a refusal leaves the old
+ * copy and the week for the next visit. Never on a synced copy; never while the
+ * byes are unknown, when the new copy could be worse than the old.
+ *
+ * @returns {Promise<Map<number, Array>>} the weeks re-read -> their teams
+ */
+export async function refreshStoredWeeks(weeks) {
+  const out = new Map();
+  const cfg = storable();
+  if (!cfg) return out;
+  const key = `ff.weekrev.1.${looseKey()}`;
+  let done = [];
+  try { done = JSON.parse(globalThis.localStorage.getItem(key) || '[]'); } catch { done = []; }
+  if (!Array.isArray(done)) done = [];
+  const old = weeks.filter((w) => {
+    if (done.includes(w) || !weekIsFinal(w)) return false;
+    const held = store.peekWeek(cfg.leagueId, cfg.season, w);
+    return !!held && held.final === true &&
+      !held.teams.some((t) => ((t && t.players) || []).some((p) => p && p.gameTeam > 0));
+  });
+  if (!old.length || await cloudDown()) return out;
+  const byes = await fetchByeWeeks();
+  if (!byesAreKnown(byes)) return out;
+  // No room for the mark would mean asking again on every visit.
+  try { globalThis.localStorage.setItem(key, JSON.stringify(done)); } catch { return out; }
+  for (let i = 0; i < old.length; i += 2) {
+    await Promise.all(old.slice(i, i + 2).map(async (w) => {
+      if (`ff.weekrev.1.${looseKey()}` !== key) return;
+      try {
+        const { teams } = await fetchWeekRosters(w, { byes, fresh: true });
+        if (!teams || !teams.length || `ff.weekrev.1.${looseKey()}` !== key) return;
+        done.push(w);
+        globalThis.localStorage.setItem(key, JSON.stringify(done));
+        out.set(w, teams);
+      } catch { /* the stored copy stays, and the week is asked for next time */ }
+    }));
+  }
+  return out;
+}
+
 /** A line the Decisions page already stored for him that week, or undefined. */
 function looseFromDecisions(week, id) {
   try {

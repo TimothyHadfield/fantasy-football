@@ -480,6 +480,24 @@ SCENARIOS.substitute = async () => {
   ok('a played week is marked played', sched.byWeek.get(1)[0].played === true);
   ok('and an unplayed one is not', sched.byWeek.get(3)[0].played === false);
 
+  // The Backup line's two reads (js/season.js): weeks 1 and 2 are played, week 1 stored without `gameTeam`.
+  {
+    const had = globalThis.localStorage;
+    const cfg = espn.getConfig();
+    const mem = new Map([[`ff.weeks.1.${cfg.leagueId}.${cfg.season}.1`, JSON.stringify({
+      v: 1, at: Date.now(), final: true, finalAt: Date.now(), byesKnown: true, sig: '', teams: [{ id: 1, players: [{ playerId: 101, actual: 5 }] }] })]]);
+    globalThis.localStorage = {
+      getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k),
+      key: (n) => [...mem.keys()][n] ?? null, get length() { return mem.size; },
+    };
+    const held = mem.get([...mem.keys()][0]);
+    await season.fetchBackLines(new Map([[1, [101]], [2, [101]]]));
+    eq(espnCalls.length, 0, 'the Backup line reads nothing on a synced copy');
+    await season.refreshStoredWeeks([1, 2]);
+    eq([espnCalls.length, mem.get([...mem.keys()][0]) === held, mem.size].join(), '0,true,1', 'and re-reads no stored week, and marks none');
+    globalThis.localStorage = had;
+  }
+
   // Two callers, two objects: the cache is shared and must not be shareable.
   const again = await season.fetchSchedule();
   ok('each caller gets its own games, so one cannot poison the next',

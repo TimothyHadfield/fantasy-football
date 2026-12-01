@@ -118,13 +118,12 @@ export function backup({ weeks, a, b, bye = null }) {
   const avg = (rs, key, f) => mean(rs.map((r) => r[key][f]));
   const starter = avg(both, 'a', 'proj') >= avg(both, 'b', 'proj') ? 'a' : 'b';
   const other = starter === 'a' ? 'b' : 'a';
-  // To the tenth, as every figure a reader could check: a projection's fourth decimal decides nothing.
-  const role = round1(avg(both, starter, 'proj'));
-  if (!(role > 0) || role + 1e-9 < BACKUP_ROLE * round1(avg(both, other, 'proj'))) return null;
+  const role = avg(both, starter, 'proj'); // the exact ratio, never rounded
+  if (!(role > 0) || role < BACKUP_ROLE * avg(both, other, 'proj')) return null;
   const out = rows.filter((r) => r[starter].played === false && on(r[other]));
   if (out.length < BACKUP_MIN) return null;
   const without = round1(avg(out, other, 'actual'));
   const withBoth = round1(avg(both, other, 'actual'));
-  if (!(without > withBoth) || !(round1(avg(out, other, 'proj')) > round1(avg(both, other, 'proj')))) return null;
+  if (!(without > withBoth) || !(avg(out, other, 'proj') > avg(both, other, 'proj'))) return null;
   return { starter, without, n: out.length, withBoth, nBoth: both.length };
 }

@@ -145,7 +145,7 @@ is(bk(S.map((l) => ({ ...l, proj: null })), B), null, 'no projection held: the r
 // Both play: a pair of quarterbacks, or of co-starters, projected alike.
 is(bk(S, B.map((l, i) => (l.played && ![2, 3].includes(i) ? { ...l, proj: 9 } : l))), null, 'both playing: 12 against 9 is not a starter and a backup');
 is(bk(S, B.map((l, i) => (l.played && ![2, 3].includes(i) ? { ...l, proj: 8 } : l))).n, 2, '(12 against 8 is: exactly one and a half times)');
-is(bk(S.map((l) => (l.played ? { ...l, proj: 11.1 } : l)), B.map((l, i) => (l.played && ![2, 3].includes(i) ? { ...l, proj: 7.4001 } : l)))?.n, 2, '(11.1 against 7.4001: the tenth decides)');
+is(bk(S.map((l) => (l.played ? { ...l, proj: 11.1 } : l)), B.map((l, i) => (l.played && ![2, 3].includes(i) ? { ...l, proj: 7.4001 } : l))), null, 'the exact ratio: 11.1 against 7.4001 falls');
 is(bk(S, B.map((l, i) => (l.played && ![2, 3].includes(i) ? { ...l, proj: 0 } : l))).starter, 'a', 'a backup ESPN projects at 0');
 is(bk(S.map((l) => ({ ...l, proj: 0 })), B.map((l) => ({ ...l, proj: 0 }))), null, 'both at 0: nobody is the starter');
 // The starter is the larger role even when the backup has scored more a game.

@@ -2,9 +2,11 @@
 // The maths is js/synergy.js; this is the box: who, the partner list, the
 // week-by-week preview and the Backup line.
 //
-// IT ASKS ESPN FOR NOTHING (rule 20 and the brief): `draw(page)` is called at
-// the end of the page's own render with what the page holds. A week the page
-// has not read is left out and said, never a 0.
+// `draw(page)` is called at the end of the page's own render with what the page
+// holds. A week the page has not read is left out and said, never a 0. ONE thing
+// is asked of ESPN, once and kept (js/season.js `refreshStoredWeeks`, then
+// `fetchBackLines`; never on a synced copy): finished weeks the Backup line lacks, when the box is on screen
+// and the page's own reads are in.
 
 import * as syn from './synergy.js';
 import * as value from './value.js';
@@ -31,6 +33,8 @@ let page = null;      // what the last render handed over
 let view = null;      // what is on screen, for the previews
 let pick = null;      // the player chosen by hand; null = the one it opens on
 let wired = false;
+let seen = false;     // the box has been on screen
+let asked = null;     // the connection the missing lines were asked for
 
 /** Everybody at the six positions: each squad as it stands in the first week held, then the wire. */
 function everyone() {
@@ -105,15 +109,63 @@ function selectHtml(men, me) {
     group('Other teams', men.filter((m) => !m.wire && !isMine(m)));
 }
 
+/** Says whether they played and for whom: anything less is as good as no line. */
+const whole = (l) => Boolean(l) && typeof l === 'object' && typeof l.played === 'boolean' && l.gameTeam > 0;
+
+/** One finished week as the Backup rule reads it: the page's own line, else the one read for it. */
+function lineOf(m, w) {
+  const own = page.past(m.p, w, m.wire);
+  const got = whole(own) ? own : page.back ? page.back(m.p, w) : null;
+  return whole(got) ? { played: got.played, actual: got.actual, proj: got.pre ?? null, team: got.gameTeam } : null;
+}
+
+/**
+ * The finished weeks' lines the box lacks, week -> ids: everyone with a teammate
+ * at their position, so one request a week serves every pick. Null while the
+ * page's own reads are still coming.
+ */
+function missing(all) {
+  const teams = new Map();
+  const key = (m) => `${m.p.position}:${Number(m.p.proTeamId)}`;
+  for (const m of all) {
+    if (!(Number(m.p.proTeamId) > 0) || !syn.BACKUP_POS.includes(m.p.position)) continue;
+    teams.set(key(m), [...(teams.get(key(m)) || []), m]);
+  }
+  const men = [...teams.values()].filter((g) => g.length > 1).flat();
+  const need = new Map();
+  for (const w of page.state.playedWeeks) {
+    const ids = [];
+    for (const m of men) {
+      const own = page.past(m.p, w, m.wire);
+      if (own === 'wait') return null;
+      if (whole(own) || byeWeekOf(m.p, page.state.byes) === w || page.back(m.p, w) !== undefined) continue;
+      ids.push(m.p.playerId);
+    }
+    if (ids.length) need.set(w, ids);
+  }
+  return need;
+}
+
+/** Ask for them, once a page load, when the box is on screen. */
+function askBack(all, me) {
+  if (!seen || asked === page.token || !page.ask || !me || !syn.BACKUP_POS.includes(me.p.position)) return;
+  if (!page.state.playedWeeks.length || !value.isBase(page.state.value.base)) return;
+  if (!missing(all)) return;
+  const token = asked = page.token;
+  // Stored weeks first: what they bring back need not be asked for by name.
+  (async () => {
+    await page.refresh();
+    if (page.token !== token) return;
+    const need = missing(everyone());
+    if (need && need.size && await page.ask(need) && page.token === token) paint();
+  })().catch(() => {});
+}
+
 /** The Backup lines, off the finished weeks the page holds (`played` is Start avg's; a line without one is unknown). Today's teammates only; js/synergy.js says which of them are a pair. */
 function backupHtml(all, me) {
   const id = Number(me.p.proTeamId);
   if (!(id > 0) || !syn.BACKUP_POS.includes(me.p.position)) return '';
-  const at = (m) => (w) => {
-    const got = page.past(m.p, w, m.wire);
-    return got && typeof got === 'object'
-      ? { played: got.played ?? null, actual: got.actual, proj: got.pre ?? null, team: got.gameTeam ?? null } : null;
-  };
+  const at = (m) => (w) => lineOf(m, w);
   const lines = [];
   for (const m of all) {
     if (m === me || m.p.position !== me.p.position || Number(m.p.proTeamId) !== id) continue;
@@ -165,6 +217,15 @@ function wire() {
   });
   wireSwitches(['synPlayoffs'], () => { hidePop(); paint(); });
   enableSort($('synTable'), { defaultIndex: 1 });
+  if (typeof IntersectionObserver === 'function') {
+    const eye = new IntersectionObserver((es) => {
+      if (!es.some((e) => e.isIntersecting)) return;
+      seen = true;
+      eye.disconnect();
+      paint();
+    });
+    eye.observe($('synPanel'));
+  }
   wirePops($('synTable'), { selector: 'td[data-syn]', card: cardFor });
 }
 
@@ -205,6 +266,8 @@ function paint() {
   $('synBack').innerHTML = back;
   $('synBack').hidden = !back;
 
+  askBack(all, me);
+
   const words = [];
   if (!enough) {
     words.push(playoffs && !playoffsOn() && have.length + unread.length < syn.MIN_WEEKS ? 'Turn on Playoffs: one week left.'
@@ -224,7 +287,8 @@ function paint() {
 
 /**
  * Draw the box off what the page holds. Called at the end of every render.
- * `p`: { state, weeks, isPlayoff, team, proj(p, wire, week), past(p, week, wire), underWay(week) }.
+ * `p`: { state, weeks, isPlayoff, team, proj(p, wire, week), past(p, week, wire), underWay(week),
+ * back(p, week), refresh(), ask(Map week -> ids) }.
  */
 export function draw(p) {
   if (!$('synPanel')) return;

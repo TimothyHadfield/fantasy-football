@@ -397,6 +397,7 @@ export function parsePlayerWeek(entry, week) {
     projected: num(proj?.appliedTotal),
     actual: num(act?.appliedTotal),
     ...playedField(act),
+    ...gameTeamField(act),
   };
 }
 

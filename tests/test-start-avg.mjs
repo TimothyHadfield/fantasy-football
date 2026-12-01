@@ -141,6 +141,74 @@ const lineOf = (w, id, src) => FX.weeks[w].find((e) => e.id === id).player.stats
   eq([season.looseLine(4032473, 8).played, season.looseLine(4635008, 12).played], [false, true], 'and so does the read of men on no roster');
   const kept = JSON.parse(mem.get([...mem.keys()].find((k) => k.startsWith('ff.loose.'))));
   eq(kept['8']['4032473'].played, false, 'kept in this browser with the line');
+  // The Backup line's reads (js/season.js): one a week, finished weeks, kept, never on a synced copy.
+  {
+    const kona = () => reads.filter((r) => r[0] === 'kona').length;
+    const rost = () => reads.filter((r) => r[0] === 'mRoster').length;
+    const reads = [];
+    const plain = network;
+    let refuse = null;
+    network = async (url, opts) => {
+      const u = new URL(String(url));
+      const views = u.searchParams.getAll('view');
+      const w = Number(u.searchParams.get('scoringPeriodId'));
+      const kind = views.includes('kona_player_info') ? 'kona' : views.includes('mRoster') ? 'mRoster' : null;
+      if (kind) reads.push([kind, w]);
+      if (kind && refuse === w) return { ok: false, status: 500, async json() { return {}; }, async text() { return ''; } };
+      if (/proTeamSchedules/.test(String(url))) return answer({ settings: { proTeams: Array.from({ length: 32 }, (_, i) => ({ id: i + 1, byeWeek: 5, proGamesByScoringPeriod: {} })) } });
+      return plain(url, opts);
+    };
+    espn.clearReadCache(); // the page's short sharing of a read
+    const A = 4032473, B = 4635008;
+    eq(season.backLine(A, 8), undefined, 'a line not read: undefined, and nothing asked');
+    refuse = 12;
+    eq(await season.fetchBackLines(new Map([[8, [A, B]], [12, [A, B]], [14, [A]]])), true, 'two finished weeks asked, one refused');
+    eq(reads.filter((r) => r[0] === 'kona').map((r) => r[1]).sort((a, b) => a - b), [8, 12], 'one request a week; week 14 is not finished');
+    const l = season.backLine(A, 8);
+    const raw = FX.weeks[8].find((e) => e.player.id === A).player.stats.find((s) => s.statSourceId === 0 && s.scoringPeriodId === 8);
+    eq([l.played, l.gameTeam, l.actual], [false, raw.proTeamId, raw.appliedTotal], 'the line as ESPN has it');
+    eq(season.backLine(A, 12), undefined, 'a refused week is not "no line"');
+    ok([...mem.keys()].some((k) => k === 'ff.backlines.1.1241838-2026.8') && !mem.has('ff.backlines.1.1241838-2026.12'), 'each week kept as it lands');
+    await season.fetchBackLines(new Map([[8, [A]], [12, [A]]]));
+    eq(kona(), 2, 'asked once on a page, refused or not');
+    // Another league, and back: the next page load. The kept week costs nothing.
+    refuse = null;
+    espn.clearReadCache();
+    espn.configure({ leagueId: '999', season: 2026 }); season.backLine(A, 8);
+    espn.configure({ leagueId: '1241838', season: 2026 });
+    await season.fetchBackLines(new Map([[8, [A, B]], [12, [A, B, 77]]]));
+    eq([kona(), reads.at(-1)[1]], [3, 12], 'the next visit reads the refused week alone');
+    eq(season.backLine(77, 12), null, 'a player ESPN has no line for: null, never asked again');
+    // A browser with no room.
+    const set = storage.setItem;
+    storage.setItem = () => { throw new Error('full'); };
+    await season.fetchBackLines(new Map([[8, [123]]]));
+    storage.setItem = set;
+    eq(kona(), 3, 'nowhere to keep it: not asked for');
+
+    // The one-time re-read.
+    const wk = [...mem.keys()].find((k) => /^ff\.weeks\.1\.1241838\.2026\.12$/.test(k));
+    const strip = () => {
+      const e = JSON.parse(mem.get(wk));
+      for (const t of e.teams) for (const list of [t.players, t.starters, t.bench]) for (const p of list) { delete p.gameTeam; p.projected = 0; }
+      mem.set(wk, JSON.stringify(e));
+    };
+    strip();
+    const before = mem.get(wk);
+    refuse = 12;
+    eq([(await season.refreshStoredWeeks([8, 12, 14])).size, mem.get(wk) === before, mem.get('ff.weekrev.1.1241838-2026')], [0, true, '[]'],
+      'refused halfway: the stored week stays, unmarked');
+    refuse = null;
+    espn.clearReadCache();
+    const r0 = rost();
+    const got = await season.refreshStoredWeeks([8, 12, 14]);
+    eq([[...got.keys()], rost() - r0, mem.get('ff.weekrev.1.1241838-2026')], [[12], 1, '[12]'], 'the old stored week is read once; weeks not stored are left');
+    const fixed = JSON.parse(mem.get(wk)).teams[0].players;
+    ok(fixed.some((p) => p.gameTeam > 0) && fixed.some((p) => p.projected > 0), 'and the stored copy has the team, and its zeros put right');
+    eq((await season.refreshStoredWeeks([12])).size, 0, 'a week with the team is not read again');
+    strip();
+    eq([(await season.refreshStoredWeeks([12])).size, rost() - r0], [0, 1], 'nor a marked one, whatever it holds');
+  }
   ok(asked.every((h) => h === 'lm-api-reads.fantasy.espn.com'), 'reads only', [...new Set(asked)].join());
   network = null;
 

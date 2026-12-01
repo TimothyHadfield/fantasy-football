@@ -1675,6 +1675,16 @@ function absorbPastRosters(teams, week) {
   startRev++;
 }
 
+/** The finished weeks stored before lines said which NFL team: read again, once (the Synergy box asks). */
+async function refreshPast() {
+  if (state.isDemo || typeof season.refreshStoredWeeks !== 'function') return;
+  const token = state.token;
+  const got = await season.refreshStoredWeeks(state.playedWeeks.slice());
+  if (token !== state.token || !got.size) return;
+  for (const [w, teams] of got) absorbPastRosters(teams, w);
+  render();
+}
+
 /** Both kinds of played week, once each — the columns need them on every visit. */
 function ensurePastWeeks() {
   ensurePast(true);
@@ -3537,7 +3547,10 @@ function render() {
   // An open row shows the man's own Value: ask for them once (no-op otherwise).
   ensurePlayerValues();
   renderAnalysis();
-  synergy.draw({ state, weeks: allWeeks(), isPlayoff, team: myTeamId(), proj: paProj, past: pastOf, underWay: weekUnderWay });
+  synergy.draw({ state, weeks: allWeeks(), isPlayoff, team: myTeamId(), proj: paProj, past: pastOf, underWay: weekUnderWay,
+    back: (p, w) => (typeof season.backLine === 'function' ? season.backLine(p.playerId, w) : undefined),
+    refresh: refreshPast,
+    ask: (need) => (state.isDemo || typeof season.fetchBackLines !== 'function' ? null : season.fetchBackLines(need)) });
 }
 
 // ------------------------------------------------------- player analysis
