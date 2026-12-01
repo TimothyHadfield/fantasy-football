@@ -196,6 +196,8 @@ function installFetch({ decidedThrough = 2, period = decidedThrough + 1, tradeLi
     let body;
     if (views.includes('proTeamSchedules_wl')) body = proPayload(inPlay);
     else if (views.includes('mTransactions2')) body = transactionsPayload(week, { period, tradeListed });
+    else if (wireRead({ filter })) body = { players: [802, 11, 801].map((id) => playerEntry(id, week)) };
+    else if (views.includes('kona_player_info') && !filter.players.filterIds) body = { players: [] };
     else if (views.includes('kona_player_info')) body = { players: filter.players.filterIds.value.map((id) => playerEntry(id, week)) };
     else if (views.includes('mRoster')) body = rosterPayload(week);
     else body = schedulePayload(decidedThrough, inPlay);
@@ -203,7 +205,10 @@ function installFetch({ decidedThrough = 2, period = decidedThrough + 1, tradeLi
   };
   return calls;
 }
-const of = (calls, view) => calls.filter((c) => c.views.includes(view));
+// The week's free agents (`espn.fetchWeekProjected`): 2026-12-01, one a week, its own count.
+function wireRead(c) { return Boolean(c.filter && c.filter.players && c.filter.players.sortAppliedStatTotal); }
+const of = (calls, view) => calls.filter((c) => c.views.includes(view) && !wireRead(c));
+const wires = (calls) => calls.filter(wireRead).map((c) => c.week).sort((a, b) => a - b);
 
 /** A new page: new shared-read cache, the same browser storage. */
 async function loadSeam(opts) {
@@ -505,13 +510,21 @@ const SCENARIOS = {
     eq(w.weeks, [1, 2], 'the weeks are the ones ESPN has decided every game of');
     eq([of(cold.calls, 'mRoster').length, of(cold.calls, 'mTransactions2').length, of(cold.calls, 'kona_player_info').length],
       [2, 2, 2], 'COLD: per decided week, one roster read, one transaction read, one player read');
-    eq(w.requests, 6, 'and the world says so');
+    eq(wires(cold.calls), [1, 2], 'and one read of the week’s best projections');
+    eq(cold.calls.find(wireRead).filter.players, { limit: 250, sortAppliedStatTotal: { sortAsc: false, sortPriority: 1, value: `11${SEASON}1` } },
+      'sorted on that week’s PROJECTED line, with no status filter (which would be today’s)');
+    eq(w.requests, 8, 'and the world says so');
+    eq(w.wire.get(2), [
+      { playerId: 802, name: 'Man 802', position: 'RB', projected: projOf(802, 2), actual: actOf(802, 2), done: true },
+      { playerId: 801, name: 'Man 801', position: 'QB', projected: projOf(801, 2), actual: actOf(801, 2), done: true },
+    ], 'the wire: the men on no roster that week, 11 left out');
+    ok('none of them is bought in other weeks', ![...w.players.keys()].some((id) => id > 800));
     ok('THE OPEN WEEK IS NEVER READ for moves or player-weeks',
       cold.calls.every((c) => !(c.week > 2 && (c.views.includes('mTransactions2') || c.views.includes('kona_player_info')))),
       JSON.stringify(cold.calls.filter((c) => c.week > 2)));
 
     // The contract, field by field.
-    eq(Object.keys(w).sort(), ['games', 'isDemo', 'limits', 'moves', 'name', 'partialWeek', 'players', 'requests', 'rosters', 'slots', 'teams', 'weeks'],
+    eq(Object.keys(w).sort(), ['floors', 'games', 'isDemo', 'limits', 'moves', 'name', 'partialWeek', 'players', 'requests', 'rosters', 'slots', 'teams', 'weeks', 'wire'],
       'the world has the contract’s fields (plus isDemo, name, requests, partialWeek)');
     eq(w.partialWeek, null, 'no week is in play: nobody has a point in week 3');
     eq(w.slots, [0, 2], 'slots come from the league’s own settings');
@@ -565,9 +578,20 @@ const SCENARIOS = {
     eq([of(warm.calls, 'mRoster').length, of(warm.calls, 'mTransactions2').length, of(warm.calls, 'kona_player_info').length],
       [0, 0, 0], 'WARM: a decided week costs NOTHING the second time');
     eq(warm.world.requests, 0, 'and the world says so');
-    const flat = (x) => JSON.stringify({ ...x, requests: 0, rosters: [...x.rosters], players: [...x.players] });
+    eq(wires(warm.calls), [], 'the wire neither');
+    const flat = (x) => JSON.stringify({ ...x, requests: 0, rosters: [...x.rosters], players: [...x.players], wire: [...x.wire] });
     ok('the warm world is the cold world', flat(warm.world) === flat(w));
     eq(weekKeys.map((k) => storage._map.get(k)), snapshot, 'and the stored roster weeks are byte for byte what they were');
+
+    // A WEEK KEPT BEFORE THE WIRE EXISTED is asked for its wire, once, and for nothing else.
+    const key1 = `ff.decisions.1.${LEAGUE_ID}.${SEASON}.1`;
+    const old = JSON.parse(storage._map.get(key1));
+    delete old.wire;
+    storage._map.set(key1, JSON.stringify(old));
+    const upd = await loadSeam();
+    eq([wires(upd.calls), upd.world.requests], [[1], 1], 'an old stored week costs its wire, once');
+    ok('and is then the same record', flat(upd.world) === flat(w) && Array.isArray(JSON.parse(storage._map.get(key1)).wire));
+    eq(wires((await loadSeam()).calls), [], 'and nothing after that');
 
     // WEEK 3 IS DECIDED: one new week is bought, and the man it names (92) is
     // bought for the two weeks already frozen — once.
@@ -633,7 +657,10 @@ const SCENARIOS = {
     // What it cost, and what was kept.
     const cost = (c) => [of(c, 'mRoster').length, of(c, 'mTransactions2').length, of(c, 'kona_player_info').length];
     eq(cost(cold.calls), [3, 3, 3], 'COLD: the week in play costs what a decided week costs');
-    eq(w.requests, 9, 'and the world says so');
+    eq(wires(cold.calls), [1, 2, 3], 'and each week’s wire');
+    eq(w.requests, 12, 'and the world says so');
+    eq(w.wire.get(3).map((p) => [p.playerId, p.projected, p.done]), [[802, projOf(802, 3), true], [801, projOf(801, 3), true]],
+      'the week in play’s wire: the PRE-GAME projection, and who has finished');
     eq(frozen().filter((k) => !k.includes('-open')), [`ff.decisions.1.${LEAGUE_ID}.${SEASON}.1`, `ff.decisions.1.${LEAGUE_ID}.${SEASON}.2`],
       'THE WEEK IN PLAY IS NOT FROZEN: only the decided weeks have a record');
     const store = await import(moduleUrl('js/store.js'));
@@ -655,7 +682,7 @@ const SCENARIOS = {
     const aged = await loadSeam({ inPlay: 3 });
     eq([of(aged.calls, 'mRoster').map((c) => c.week), of(aged.calls, 'mTransactions2').map((c) => c.week), of(aged.calls, 'kona_player_info').map((c) => c.week)],
       [[3], [3], [3]], 'AGED: three requests, all for the week in play');
-    eq(aged.world.requests, 3, 'and the world says so');
+    eq([wires(aged.calls), aged.world.requests], [[3], 4], 'and its wire, the fourth; the world says so');
 
     // ESPN CLOSES THE WEEK: it is read as history, and frozen like any other.
     LATE.clear();

@@ -465,8 +465,11 @@ function automaticLineup(real, kept, arrivals, slots, pickUp) {
   for (const slotId of wanting) {
     const p = pickUp(slotId);
     if (p) { lineup.push(asStarter(p, slotId)); continue; }
-    const idle = bench.find((x) => eligible(slotId, x.position) && !lineup.some((s) => s.p === x));
-    if (idle) lineup.push(asStarter(idle, slotId));
+    // Nobody to be had: a man projected 0 stands in, sliding a starter if need be.
+    const idle = bench.filter((x) => !lineup.some((s) => s.p === x));
+    const own = idle.find((x) => eligible(slotId, x.position));
+    if (own) lineup.push(asStarter(own, slotId));
+    else lineup = (shiftIn(lineup, slotId, idle) || { lineup }).lineup;
   }
   return seatArrivals(lineup, bench.filter((p) => arrivals.includes(p) && !lineup.some((s) => s.p === p)), slots);
 }

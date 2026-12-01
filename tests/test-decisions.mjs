@@ -782,5 +782,185 @@ ok(weeksRead > 500 && wrong.length === 0, `the swaps add up to the difference in
   eq(TEAMS.flatMap((t) => WEEKS.flatMap((w) => flagged(cell(all, t, w)))), [], 'where every man has a projection, nobody carries the mark');
 }
 
+// ---- automatic decisions (2026-12-01) ----------------------------------------
+//
+// Tim: "if I don't have a QB after the trade, it assumes I just don't pick one
+// up at all", and "keep any mistakes that that player made that don't relate to
+// the specific "what if" change. If they do relate, assume the most reasonable,
+// simple action." Rules: docs/decisions-review-plan.md, "Automatic decisions".
+{
+  const K = 17;
+  const TWO = [TIM, MITCH, CAL, DEE];
+  const man = (playerId, position, lineupSlotId, projected, actual) => ({
+    playerId, name: `M${playerId}`, position, slot: SLOT_NAME[lineupSlotId] || 'K', lineupSlotId,
+    started: lineupSlotId !== BE, projected, actual,
+  });
+  /** Four squads, two weeks, QB RB WR FLEX K. Only Tim's and Mitch's matter; `edit(week, team, men)` changes a squad. */
+  const league = (edit = () => {}) => {
+    const rosters = new Map([1, 2].map((w) => [w, TWO.map((t) => {
+      const b = t * 100;
+      const players = [
+        man(b + 1, 'QB', QB, 16, 20), man(b + 2, 'RB', RB, 12, 10), man(b + 3, 'WR', WR, 13, 11),
+        man(b + 4, 'WR', FLEX, 9, 5), man(b + 5, 'K', K, 8, 7),
+        man(b + 6, 'WR', BE, 14, 40), man(b + 7, 'RB', BE, 7, 30), man(b + 8, 'RB', BE, 8, 2),
+      ];
+      const extra = edit(w, t, players);
+      return { id: t, players: extra || players };
+    })]));
+    const players = new Map();
+    for (const [w, list] of rosters) for (const t of list) for (const p of t.players) {
+      if (!players.has(p.playerId)) players.set(p.playerId, { name: p.name, position: p.position, byWeek: {} });
+    }
+    for (const p of players.values()) for (const w of [1, 2]) p.byWeek[w] = { projected: 0, actual: 0, kickoff: SUN(w) };
+    for (const [w, list] of rosters) for (const t of list) for (const p of t.players) {
+      for (const x of [w, 3 - w]) if (x === w || !rosters.get(x).some((q) => q.players.some((y) => y.playerId === p.playerId))) {
+        players.get(p.playerId).byWeek[x] = { projected: p.projected, actual: p.actual, kickoff: SUN(x) };
+      }
+    }
+    const score = (t, w) => rosters.get(w).find((x) => x.id === t).players.filter((p) => p.started).reduce((a, p) => a + p.actual, 0);
+    const game = (week, h, a) => ({ week, homeId: h, awayId: a, homeActual: score(h, week), awayActual: score(a, week), homeProjected: 58, awayProjected: 58 });
+    const wire = new Map([
+      [1, [{ playerId: 901, name: 'Ace', position: 'QB', projected: 18, actual: 3 }, { playerId: 902, name: 'Bo', position: 'QB', projected: 15, actual: 33 }, { playerId: 903, name: 'Kit', position: 'K', projected: 8.5, actual: 12 }]],
+      [2, [{ playerId: 901, name: 'Ace', position: 'QB', projected: 14, actual: 6 }, { playerId: 902, name: 'Bo', position: 'QB', projected: 20, actual: 9 }, { playerId: 903, name: 'Kit', position: 'K', projected: 8.5, actual: 2 }]],
+    ]);
+    return {
+      slots: [QB, RB, WR, FLEX, K], teams: TWO.map((id) => ({ id, name: `T${id}` })), weeks: [1, 2], rosters, players,
+      games: [game(1, TIM, CAL), game(1, MITCH, DEE), game(2, TIM, MITCH), game(2, CAL, DEE)],
+      moves: [], limits: { roster: 8 }, wire, floors: null,
+    };
+  };
+  const swap = (gives, gets, week = 1) => ({ kind: 'whatif-trade', week, teamId: TIM, withTeamId: MITCH, gives, gets });
+  const run = (w, d, o) => D.mirror(w, d, o);
+  const tot = (m, t, w) => m.teams.get(t).byWeek[w].total;
+  const at = (m, t, w, slot) => (m.teams.get(t).byWeek[w].starters.find((s) => s.slotId === slot) || {}).playerId;
+  // Every squad really scores 20 + 10 + 11 + 5 + 7 = 53.
+
+  // TIM'S EXAMPLE: his QB for a kicker. Ace (18) over Bo (15), by projection: Ace scored 3, Bo 33.
+  const noQb = league();
+  let m = run(noQb, swap([101], [208]));
+  eq([at(m, TIM, 1, QB), tot(m, TIM, 1)], [901, 53 - 20 + 3], 'NO QB: the best-projected free agent, scoring what he really scored');
+  eq(m.teams.get(TIM).byWeek[1].starters.find((s) => s.slotId === QB).pickup, true, 'and he says he was picked up');
+  eq(D.weekSwaps(m.teams.get(TIM).byWeek[1]).rows.map((r) => [r.out.playerId, r.in.playerId, r.in.pickup, r.diff]), [[101, 901, true, -17]], 'the swap list names him');
+  eq(m.pickups.map((p) => [p.teamId, p.week, p.playerId]), [[TIM, 1, 901], [TIM, 2, 902]], 'next week Bo (20) is the better one, so it is Bo');
+  eq([tot(m, TIM, 2)], [53 - 20 + 9], 'and scores 9');
+  eq([at(m, MITCH, 1, QB), m.teams.get(MITCH).byWeek[1].changed], [201, false], 'the other side has no hole: the better QB keeps the slot (16 is not over 16)');
+  eq(m.pickups.map((p) => p.drop), [107, 107], 'ROSTER FULL (8): the weakest bench man makes room, RB 107 at 7, and is back the next week');
+  eq(run(noQb, swap([101], [208]), { automatic: false }).teams.get(TIM).byWeek[1].total, 33, 'automatic: false is the old engine: nobody');
+  eq(tot(m, CAL, 1), 53, 'a team the decision never reaches is the real one');
+
+  // THE OTHER SIDE OF THE TRADE is treated alike: his kicker left for a back.
+  m = run(league(), swap([108], [205]));
+  eq([at(m, MITCH, 1, K), tot(m, MITCH, 1), at(m, MITCH, 2, K), tot(m, MITCH, 2)], [903, 53 - 7 + 12, 903, 53 - 7 + 2], 'THE OTHER TEAM picks up its kicker, and keeps him while needed');
+
+  // NO HINDSIGHT: the unchosen man's score can be anything.
+  const wild = league();
+  wild.wire.get(1)[1].actual = 99; wild.wire.get(1)[2].actual = -9;
+  eq(JSON.stringify([...run(wild, swap([101], [208])).teams]), JSON.stringify([...run(noQb, swap([101], [208])).teams]), 'NO HINDSIGHT: an unchosen man’s score changes nothing');
+  const tie = league();
+  tie.wire.get(1)[0].projected = 15; tie.wire.get(1).reverse();
+  eq(at(run(tie, swap([101], [208])), TIM, 1, QB), 901, 'TIE: the lower id, whatever the order listed');
+  const keep = league();
+  keep.wire.get(2)[0].projected = 20; keep.wire.get(2)[0].playerId = 905; keep.wire.get(1)[1].projected = 19;
+  eq(run(keep, swap([101], [208])).pickups.map((p) => p.playerId), [902, 902], 'TIE next week: the man already held stays');
+  const keep2 = league();
+  keep2.wire.get(2)[0] = { playerId: 900, name: 'Low', position: 'QB', projected: 20, actual: 1 };
+  keep2.wire.get(1)[1].projected = 19;
+  eq(run(keep2, swap([101], [208])).pickups.map((p) => p.playerId), [902, 902], 'even over a lower id');
+
+  // OWNED IN REAL LIFE that week: not to be had.
+  const taken = league((w, t, men) => (w === 1 && t === DEE ? [...men, man(901, 'QB', BE, 18, 3)] : null));
+  eq(run(taken, swap([101], [208])).pickups.map((p) => p.playerId), [902, 902], 'a man a real manager holds is not free');
+  const late = league();
+  late.moves = [{ id: 'l', kind: 'drop', week: 1, at: SUN(1) + H, teamId: DEE, adds: [], drops: [901], trade: null }];
+  late.players.set(901, { name: 'Ace', position: 'QB', byWeek: { 1: { kickoff: SUN(1), projected: 18, actual: 3 }, 2: { kickoff: SUN(2), projected: 14, actual: 6 } } });
+  eq(run(late, swap([101], [208])).pickups[0].playerId, 902, 'nor one dropped only after his game kicked off');
+
+  // TWO TEAMS, ONE MAN: each team's one QB for the other's, both on a bye.
+  const both = league((w, t, men) => (t === MITCH ? men.map((p) => (p.playerId === 201 ? { ...p, projected: 0, actual: 0, started: false, lineupSlotId: BE, slot: 'BE' } : p)).concat([man(299, 'QB', QB, 16, 20)]) : null));
+  for (const id of [101, 299]) both.players.get(id).byWeek[1] = { projected: 0, actual: 0, kickoff: null };
+  for (const id of [101, 299]) both.players.get(id).byWeek[2] = { projected: 0, actual: 0, kickoff: null };
+  m = run(both, swap([101], [299]));
+  eq(m.pickups.map((p) => [p.week, p.teamId, p.playerId]), [[1, TIM, 901], [1, MITCH, 902], [2, TIM, 901], [2, MITCH, 902]],
+    'TWO TEAMS: level, so the lower id first; next week Tim, first again, may not take Bo (20): Mitch holds him');
+  const both2 = { ...both, games: both.games.map((g) => ({ ...g })) };
+  both2.games.unshift({ week: 0, homeId: TIM, awayId: MITCH, homeActual: 100, awayActual: 50, homeProjected: 0, awayProjected: 0 });
+  eq(run(both2, swap([101], [299])).pickups.slice(0, 2).map((p) => [p.teamId, p.playerId]), [[MITCH, 901], [TIM, 902]], 'the worse real record goes first');
+
+  // A BYE is not a QB; and his own bench comes before the wire.
+  const bye = league((w, t, men) => (t === TIM ? [...men, man(109, 'QB', BE, 0, 0)] : null));
+  eq(at(run(bye, swap([101], [208])), TIM, 1, QB), 901, 'a bench QB projected 0 (bye, out) is no QB');
+  const own = league((w, t, men) => (t === TIM ? [...men, man(109, 'QB', BE, 5, 1)] : null));
+  m = run(own, swap([101], [208]));
+  eq([at(m, TIM, 1, QB), m.pickups.length], [109, 0], 'OWN BENCH FIRST: the 5-point QB he has, not the 18 on the wire');
+
+  // ONLY HOLES THE DECISION MADE.
+  const hole = league((w, t, men) => (t === TIM ? men.filter((p) => p.lineupSlotId !== K) : null));
+  m = run(hole, swap([102], [202]));
+  eq([m.pickups.length, at(m, TIM, 1, K)], [0, undefined], 'a hole that was really there stays');
+  const zero = league((w, t, men) => (t === TIM ? men.map((p) => (p.playerId === 105 ? { ...p, projected: 0, actual: 0 } : p)) : null));
+  m = run(zero, swap([101], [208]));
+  eq(at(m, TIM, 1, K), 105, 'a man really started on his bye stays as played');
+
+  // AN UNRELATED MISTAKE SURVIVES: WR 106 (14, scored 40) really sat behind WR
+  // 104 (9) in the FLEX. The RB is traded for a worse one: only the RB slot is
+  // decided again, RB 208 (8) over RB 107 (7, scored 30) by projection.
+  m = run(league(), swap([102], [208]));
+  eq([at(m, TIM, 1, FLEX), at(m, TIM, 1, WR)], [104, 103], 'UNRELATED: the real lineup mistake stays');
+  eq([at(m, TIM, 1, RB), tot(m, TIM, 1)], [108, 53 - 10 + 2], 'RELATED: the RB slot takes the best projection (8, his own 108), never the 30');
+  // The mistake is related once its own slot is touched: 104 leaves, 106 (14) takes the FLEX.
+  m = run(league(), swap([104], [208]));
+  eq([at(m, TIM, 1, FLEX), tot(m, TIM, 1)], [106, 53 - 5 + 40], 'RELATED: the FLEX’s own man left, so the best-projected eligible man takes it');
+
+  // A RECEIVED MAN left over: he takes the one worst starter he out-projects, nobody else moves.
+  m = run(league((w, t, men) => (t === MITCH ? men.map((p) => (p.playerId === 206 ? { ...p, projected: 10, actual: 1 } : p)) : null)), swap([107], [206]));
+  eq([at(m, TIM, 1, FLEX), at(m, TIM, 1, WR), at(m, TIM, 1, RB)], [206, 103, 102], 'RECEIVED (10): the worst eligible starter (9) sits, nobody else moves');
+  m = run(league((w, t, men) => (t === MITCH ? men.map((p) => (p.playerId === 206 ? { ...p, projected: 8.9, actual: 90 } : p)) : null)), swap([107], [206]));
+  eq(m.teams.get(TIM).byWeek[1].changed, false, 'RECEIVED (8.9): out-projects nobody, sits');
+
+  // FEWEST MOVES. The WR slot's man leaves and the only usable bench man is a
+  // back: the FLEX WR slides to WR and the back takes the FLEX, no pickup.
+  const thin = league((w, t, men) => (t === TIM ? men.filter((p) => p.playerId !== 106) : null));
+  thin.wire.get(1).push({ playerId: 904, name: 'Wes', position: 'WR', projected: 17, actual: 17 });
+  m = run(thin, swap([103], [208]));
+  eq([at(m, TIM, 1, WR), at(m, TIM, 1, FLEX), at(m, TIM, 1, RB), m.pickups.length], [104, 108, 102, 0], 'FEWEST MOVES: one starter slides and his own bench fills the rest');
+  // With another slot that does need a pickup, the slide still comes first: one pickup, not two.
+  m = run(thin, swap([103, 101], [208, 207]));
+  eq([at(m, TIM, 1, QB), at(m, TIM, 1, WR), at(m, TIM, 1, FLEX), m.pickups.filter((p) => p.teamId === TIM && p.week === 1).length],
+    [901, 104, 108, 1], 'FEWEST MOVES: only the QB is picked up');
+  // ...and a back on his bye is not a man to slide for: then the wire.
+  const thin2 = league((w, t, men) => (t === TIM ? men.filter((p) => p.playerId !== 106).map((p) => (p.started ? p : { ...p, projected: 0, actual: 0 }))
+    : t === MITCH ? men.map((p) => (p.playerId === 208 ? { ...p, projected: 0, actual: 0 } : p)) : null));
+  thin2.wire.get(1).push({ playerId: 904, name: 'Wes', position: 'WR', projected: 17, actual: 17 });
+  m = run(thin2, swap([103], [208]));
+  eq([at(m, TIM, 1, WR), at(m, TIM, 1, FLEX)], [904, 104], 'nobody usable on the bench: the wire');
+  eq(at(m, TIM, 2, FLEX) !== undefined && m.teams.get(TIM).byWeek[2].starters.length, 5, 'a wire with no such man: the 0-projected man still stands in, as before');
+
+  // THE FLOOR, only where the week's wire is not held, and marked.
+  const blind = league();
+  blind.wire.delete(1);
+  blind.floors = new Map([['QB', { value: 13.5, position: 'QB', name: 'Third' }]]);
+  m = run(blind, swap([101], [208]));
+  const est = m.teams.get(TIM).byWeek[1].starters.find((s) => s.slotId === QB);
+  eq([est.name, est.estimated, est.pickup, est.noProj, tot(m, TIM, 1), at(m, TIM, 2, QB)], ['Pickup', true, true, true, 46.5, 902], 'NO WIRE HELD: the positional floor, marked; the week that has one uses it');
+  blind.floors = null;
+  eq([run(blind, swap([101], [208])).teams.get(TIM).byWeek[1].starters.length], [4], 'nor a floor: nothing is invented');
+
+  // THE WEEK IN PLAY: a pickup still to play counts his projection and holds the result.
+  const live = league();
+  live.partialWeek = 2;
+  for (const t of live.rosters.get(2)) for (const p of t.players) p.done = true;
+  for (const p of live.players.values()) p.byWeek[2].done = true;
+  for (const p of live.wire.get(2)) p.done = false;
+  m = run(live, swap([101], [208]));
+  const c2 = m.teams.get(TIM).byWeek[2];
+  eq([c2.total, c2.live, c2.pending, at(m, TIM, 2, QB)], [53 - 20 + 20, true, true, 902], 'THE WEEK IN PLAY: pre-game pick, his projection for now, and the result waits');
+
+  // LINEUP DECISIONS and an untouched world know nothing of any of this.
+  for (const kind of ['lineup-reasonable', 'lineup-perfect']) {
+    const d = { kind, teamId: D.ALL_TEAMS, week: null };
+    eq(JSON.stringify([...run(zero, d).teams]), JSON.stringify([...run(zero, d, { automatic: false }).teams]), `${kind}: unchanged`);
+  }
+}
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -4012,7 +4012,15 @@ async function gatherDecisions({ onProgress, demo = false } = {}) {
   let floors = null;
   if (weeks.some((w) => !wire.has(w))) {
     const at = capture.floorWeek(schedule);
-    floors = at ? await fetchFloors(at) : null;
+    if (at && !down) floors = await fetchFloors(at);
+    // The synced copy: its own wire or nothing, never ESPN (rule 20).
+    else if (at) {
+      try {
+        const res = await cloud.readDown(cfg.leagueId, cfg.season, { shapes: ['wire'], weeks: [at], metaMaxAgeMs: 60000 });
+        const men = res && res.ok && res.wire instanceof Map ? res.wire.get(at) : null;
+        if (men && men.length) floors = floor.positionFloors(men, { week: at, fromWeek: at, byes });
+      } catch { floors = null; }
+    }
   }
 
   // ---- the results, in `computeLeagueStats`' shape ----
