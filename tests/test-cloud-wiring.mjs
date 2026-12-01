@@ -397,11 +397,12 @@ function attachBridge(window, scale, name) {
  * that `readDown` can read what this file writes, which is not a fact about
  * the site.
  */
-async function seedCloud(cloud, espn, season, fake) {
+async function seedCloud(cloud, espn, season, fake, byes = null) {
   const calls = installFetch(CLOUD.scale, CLOUD.name);
   espn.configure({ leagueId: LEAGUE_ID, season: SEASON });
   cloud.configure({ transport: fake });
   const payload = await season.buildCloudPayload();
+  if (byes) payload.byes = byes;
   const res = await cloud.syncUp(LEAGUE_ID, SEASON, payload, {});
   return { res, calls, payload };
 }
@@ -424,7 +425,7 @@ SCENARIOS.substitute = async () => {
   const season = await import(moduleUrl('js/season.js'));
 
   const fake = makeFake();
-  const seeded = await seedCloud(cloud, espn, season, fake);
+  const seeded = await seedCloud(cloud, espn, season, fake, { 1: 5 });
   ok('the desktop published a season', seeded.res.ok, seeded.res.reason);
   eq(seeded.payload.rosters.size, SYNCED_WEEKS.length, 'every week of squads went up, playoff weeks included');
   eq(seeded.payload.wire.size, SYNCED_WEEKS.length, 'and every week of the wire with it');
