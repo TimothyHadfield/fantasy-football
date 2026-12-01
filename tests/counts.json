@@ -193,8 +193,8 @@
       "assertions": 4546
     },
     "fc-test.mjs": {
-      "assertions": 1329,
-      "scenarios": 18
+      "assertions": 1379,
+      "scenarios": 19
     },
     "wv-test.mjs": {
       "assertions": 1290,
@@ -346,6 +346,9 @@
     },
     "test-must-win.mjs": {
       "assertions": 67
+    },
+    "test-playoff-race.mjs": {
+      "assertions": 693
     },
     "test-bracket.mjs": {
       "assertions": 918

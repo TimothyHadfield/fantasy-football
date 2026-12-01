@@ -27,6 +27,8 @@ import * as capture from './capture.js';
 // What one game is worth to the title and to last place: "My season"'s last
 // two columns. See js/must-win.js.
 import * as mustWin from './must-win.js';
+// The games left as picks, and what this week is worth: the "Rest of season" box.
+import * as race from './playoff-race.js';
 import { histogram } from './charts.js';
 // The positional floor's one sentence, so this page states it in the words
 // Analysis and Trade use (rule 7). See js/floor.js.
@@ -160,6 +162,9 @@ const state = {
   // See swingKey() for what throws it away.
   swing: null,
   swingToken: 0,            // stops a superseded fill; see runSwings()
+  // "Rest of season": the picks (never saved), the week its games are shown
+  // for, and the two runs it reads. See renderRace().
+  race: { league: null, picks: {}, week: null, base: null, picked: null, token: 0 },
 
   // The time machine. `replay` is null when the page is showing now, and the
   // snapshot being replayed otherwise. It is deliberately the whole snapshot
@@ -1489,7 +1494,7 @@ function tablePlaces(asOf) {
 
 const POP = {
   summary: 'sch-sum', matchups: 'sch-mu',
-  forecast: 'sch-fc', simulation: 'sch-sim',
+  forecast: 'sch-fc', simulation: 'sch-sim', race: 'sch-race',
 };
 
 /** A whole-per-cent chance as a card value. `pctText` is already markup ("&lt;1%"). */
@@ -3156,6 +3161,194 @@ function runSwings(inputs) {
   setTimeout(step, 0);
 }
 
+// --------------------------------------------------------------- rest of season
+//
+// The games left as two-way picks, every team's chances with them, and what
+// this week is worth to the forecast team (docs/december-wave-plan.md, B). The
+// figures are js/playoff-race.js's; this is the scheduling and the drawing.
+//
+// TWO RUNS AT MOST, one a task: the season with no picks, kept until something
+// that changes it does, and the season with the picks. Always 10,000 seasons,
+// whatever Simulate season is set to, so the two are the same luck.
+
+/** A whole per cent as plain text, for a card's own escaping. */
+const pctPlain = (p) => pctText(p).replace('&lt;', '<').replace('&gt;', '>');
+
+function renderRace() {
+  const d = state.data;
+  if (!d) return;
+  const r = state.race;
+  const inputs = simInputs();
+  // Nothing left to pick: the box is not there at all.
+  const over = !inputs || !inputs.games.length || !inputs.playoff ||
+    (state.sim?.key === inputs.key && !state.sim.result);
+  $('racePanel').hidden = over;
+  if (over) { r.token++; r.base = r.picked = null; return; }
+
+  // Another league's picks are about other people.
+  const league = JSON.stringify([d.isDemo, d.leagueName]);
+  if (r.league !== league) { r.league = league; r.picks = {}; r.week = null; }
+
+  const key = JSON.stringify([inputs.asOf, ...inputs.keyParts]);
+  // In a week under way whose score so far could not be read, only the
+  // schedule knows which games have started.
+  const live = d.isDemo ? new Set()
+    : new Set(d.games.filter((g) => gameState(g) === 'live').map(race.gameKey));
+  const games = race.raceGames(inputs, r.picks, live);
+  const picks = race.livePicks(games);
+
+  const wait = (msg) => {
+    $('raceMsg').textContent = msg;
+    $('raceMsg').hidden = false;
+    $('raceBody').hidden = true;
+    $('raceClear').disabled = true;
+  };
+  if (!inputs.playable) {
+    r.token++;
+    r.base = null;
+    return wait(!d.isDemo && !state.strengthNote ? 'Reading projections…' : 'No projections to play the season from.');
+  }
+  if (!r.base || r.base.key !== key) {
+    wait('Simulating…');
+    // After the simulation panel's own answer is on screen, never before it.
+    if (state.sim?.key === inputs.key) {
+      const token = ++r.token;
+      setTimeout(() => {
+        if (token !== r.token) return;
+        r.base = { key, sim: race.raceRun(inputs, [], { seed: SIM_SEED }) };
+        r.picked = null;
+        renderRace();
+      }, 0);
+    }
+    return undefined;
+  }
+  if (!r.base.sim || !r.base.sim.record || !r.base.sim.record.rounds) {
+    $('racePanel').hidden = true;      // no bracket: there is no race to show
+    return undefined;
+  }
+
+  // The run with the picks. Until it is in, the last figures stay up.
+  const pickKey = JSON.stringify([key, picks]);
+  if (!Object.keys(picks).length) { r.token++; r.picked = null; }
+  else if (!r.picked || r.picked.key !== pickKey) {
+    const token = ++r.token;
+    setTimeout(() => {
+      if (token !== r.token) return;
+      r.picked = { key: pickKey, sim: race.raceRun(inputs, games, { seed: SIM_SEED }) };
+      renderRace();
+    }, 0);
+  }
+  paintRace(games, picks);
+  return undefined;
+}
+
+function paintRace(games, picks) {
+  const d = state.data;
+  const r = state.race;
+  const base = r.base.sim;
+  const team = forecastTeam();
+  clearPops(POP.race);
+  const pop = { prefix: POP.race };
+  const nameOf = (id) => d.teams.find((t) => t.id === id)?.name || `Team ${id}`;
+  const signedPts = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)}%`;
+  const toneOf = (n) => (n > 0 ? 'pos' : n < 0 ? 'neg' : 'muted');
+
+  $('raceMsg').hidden = true;
+  $('raceBody').hidden = false;
+  const n = Object.keys(picks).length;
+  $('raceClear').disabled = !n;
+
+  // ---- this week ---------------------------------------------------------
+  const now = games[0].week;
+  const w = race.weekOf(base, team.id, now);
+  const label = w.metric === 'title' ? 'Title' : 'Playoffs';
+  const tile = (k, v, who, spec) =>
+    `<div class="stat"${spec ? statCard(spec, pop) : ''}><div class="k">${k}</div>` +
+    `<div class="v">${v}</div><div class="who">${who}</div></div>`;
+  const ends = (up, down, upName, downName) => [[up, upName], [down, downName]]
+    .filter(([side]) => side)
+    .map(([side, name]) => ({ label: `If ${name} wins`, note: `${commas(side.seasons)} seasons`, value: pctPlain(side[w.metric]) }));
+  const ownSpec = w.oppId === null ? null : {
+    title: `${label} chance`,
+    sub: `Week ${now} · ${team.name} v ${nameOf(w.oppId)}`,
+    rows: ends(w.win, w.lose, team.name, nameOf(w.oppId)),
+    totals: [{ label: 'As it stands', value: pctPlain(w.overall) }],
+    foot: w.win && w.lose ? '' : 'The other result came up in too few seasons to count.',
+  };
+  $('raceWeek').innerHTML = (w.oppId === null
+    ? tile(`Week ${now}`, pctText(w.overall), label)
+    : tile(`Win wk ${now}`, w.win ? pctText(w.win[w.metric]) : '—', label, ownSpec) +
+      tile('Lose', w.lose ? pctText(w.lose[w.metric]) : '—', label, ownSpec)) +
+    (w.root
+      ? tile('Root for', esc(nameOf(w.root.forId)),
+        `over ${esc(nameOf(w.root.overId))} <span class="pos">${signedPts(w.root.points)}</span>`, {
+          title: `${label} chance`,
+          sub: `Week ${now} · ${nameOf(w.root.forId)} v ${nameOf(w.root.overId)}`,
+          rows: ends(w.root.up, w.root.down, nameOf(w.root.forId), nameOf(w.root.overId)),
+          total: { label: 'Difference', value: signedPts(w.root.points) },
+        })
+      : tile('Root for', '—', 'no other game matters'));
+
+  // ---- the games, a week at a time ---------------------------------------
+  const weeks = [...new Set(games.map((g) => g.week))];
+  if (!weeks.includes(r.week)) r.week = weeks[0];
+  const has = new Set(games.filter((g) => g.pick).map((g) => g.week));
+  $('raceWeeks').innerHTML = weeks.map((x) =>
+    `<button type="button" data-week="${x}"${x === r.week ? ' class="on"' : ''} aria-pressed="${x === r.week}">` +
+    `Wk ${x}${has.has(x) ? '<span class="rc-dot" title="Has picks">•</span>' : ''}</button>`).join('');
+  const side = (g, s) => {
+    const won = g.pick === s;
+    const lost = g.pick !== null && !won;
+    const p = g.pHome === null ? null : s === 'home' ? g.pHome : 1 - g.pHome;
+    return `<button type="button" class="rc-side${won ? ' in' : lost ? ' out' : ''}" data-key="${g.key}" data-side="${s}" ` +
+      `aria-pressed="${won}"${g.locked ? ' disabled' : ''}><span class="rc-name">${esc(nameOf(g[`${s}Id`]))}</span>` +
+      `<span class="rc-num">${won ? '✓' : lost ? '✕' : p === null ? '—' : pctText(p)}</span></button>`;
+  };
+  // Redrawn in place: the side just pressed keeps the keyboard.
+  const held = document.activeElement?.dataset?.side ? { ...document.activeElement.dataset } : null;
+  $('raceGames').innerHTML = games.filter((g) => g.week === r.week).map((g) =>
+    `<div class="rc-game${g.locked ? ' locked' : ''}"${g.locked ? ` title="${g.underWay ? 'Under way' : 'No projection'}"` : ''}>` +
+    `${side(g, 'home')}${side(g, 'away')}</div>`).join('');
+  if (held) {
+    [...$('raceGames').querySelectorAll('button')]
+      .find((b) => b.dataset.key === held.key && b.dataset.side === held.side)?.focus?.({ preventScroll: true });
+  }
+
+  // ---- every team's chances ----------------------------------------------
+  const picked = n && r.picked ? r.picked.sim : base;
+  const cell = (t, f, what) => {
+    const spec = {
+      title: nameOf(t.teamId),
+      sub: what,
+      rows: f.was === f.now
+        ? [{ label: 'Seasons', value: seasonsOf(f.now, base.runs) }]
+        : [{ label: 'No picks', value: pctPlain(f.was) }, { label: 'With picks', value: pctPlain(f.now) }],
+      ...(f.was === f.now ? {} : { total: { label: 'Change', value: signedPts(f.points) } }),
+    };
+    return `<td data-v="${f.now}"${statCard(spec, pop)}>${pctText(f.now)}` +
+      `<span class="rc-ch ${toneOf(f.points)}">${f.points ? signedPts(f.points) : '&nbsp;'}</span></td>`;
+  };
+  $('raceTable').querySelector('tbody').innerHTML = race.raceOdds(base, picked).map((t) => {
+    const up = t.seed.was - t.seed.now;
+    return `<tr${t.teamId === state.myTeamId ? ' class="me"' : ''} data-team="${t.teamId}">` +
+      `<td class="name">${esc(nameOf(t.teamId))}</td>` +
+      `<td data-v="${t.seed.now}">${t.seed.now}<span class="rc-ch ${toneOf(up)}">${up ? `was ${t.seed.was}` : '&nbsp;'}</span></td>` +
+      `${cell(t, t.playoffs, 'Playoffs %')}${cell(t, t.bye, 'Bye %')}${cell(t, t.title, 'Title %')}</tr>`;
+  }).join('');
+
+  $('raceNote').innerHTML = [
+    `Every figure is counted from ${commas(base.runs)} simulated seasons, the Simulate season panel’s own model and seed. ` +
+      'A picked game goes that way in every one of them; its scores stay random, so a tie on wins is still split by points. ' +
+      'The change is the figure with your picks minus the figure without. Picks are not saved.',
+    `<strong>Win and Lose</strong> are ${esc(team.name)}’s chance in the seasons where that week’s game went each way, with no picks. ` +
+      'They show the title chance instead when the playoff one is at least 98% or at most 2% either way.',
+    '<strong>Root for</strong> is the other game that week that moves that chance most: one result minus the other, ' +
+      'only when the gap is bigger than the simulation’s noise.',
+    '<strong>Seed</strong> is the order the Playoffs bracket draws: the likeliest playoff teams by average final table place. ' +
+      'Divisions are not modelled. A game under way cannot be picked.',
+  ].map((s) => `<p>${s}</p>`).join('');
+}
+
 // The figure opens where it comes from: the team's two chances with the game
 // won, the same two with it lost, and how many seasons each was counted over.
 //
@@ -3304,6 +3497,11 @@ function runSimulation(inputs) {
 }
 
 function renderSimulation() {
+  paintSimPanel();
+  renderRace();
+}
+
+function paintSimPanel() {
   const d = state.data;
   if (!d) return;
 
@@ -4075,6 +4273,27 @@ $('simView').addEventListener('click', (e) => {
   renderSimulation();
 });
 
+// Rest of season. A pick redraws this box alone; nothing else on the page
+// reads it.
+$('raceGames').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-side]');
+  if (!btn || btn.hasAttribute('disabled')) return;
+  const inputs = simInputs();
+  if (!inputs) return;
+  state.race.picks = race.togglePick(race.raceGames(inputs, state.race.picks), btn.dataset.key, btn.dataset.side);
+  renderRace();
+});
+$('raceWeeks').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-week]');
+  if (!btn) return;
+  state.race.week = Number(btn.dataset.week);
+  renderRace();
+});
+$('raceClear').addEventListener('click', () => {
+  state.race.picks = {};
+  renderRace();
+});
+
 // Walking the season one week at a time used to mean thirteen trips through a
 // dropdown.
 function stepWeek(delta) {
@@ -4106,7 +4325,7 @@ enableSort($('forecastTable'), { defaultIndex: 0, defaultAsc: true });
 // THE PREVIEWS. One set of listeners per panel, each outliving every repaint of
 // what is inside it. Title ± / Last ± are served by selector, because their
 // cells fill in after the table is drawn (see swingSpec).
-for (const id of ['summary', 'matchups', 'forecastStats', 'forecastTable', 'simStats', 'simTable']) {
+for (const id of ['summary', 'matchups', 'forecastStats', 'forecastTable', 'simStats', 'simTable', 'raceWeek', 'raceTable']) {
   wirePops($(id));
 }
 wirePops($('h2hGrid'), { selector: 'td[data-pair]', card: h2hPairSpec });

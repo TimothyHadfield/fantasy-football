@@ -489,6 +489,49 @@ const SCENARIOS = {
       };
     },
   },
+  // REST OF SEASON (js/playoff-race.js): the box against the simulation panel.
+  race: {
+    label: '(k) rest of season: no picks = the simulation; a pick, its change, clearing it',
+    stub: false,
+    prefs: { 'schedule.source': 'demo', 'schedule.week': 12 },
+    after: async ({ document, window, waitFor }) => {
+      const $ = (id) => document.getElementById(id);
+      const until = async (fn) => {
+        for (let i = 0; i < 400 && !fn(); i++) await new Promise((r) => setTimeout(r, 25));
+      };
+      const click = (el) => el.dispatchEvent(new window.Event('click', { bubbles: true }));
+      const body = () => [...$('raceTable').querySelectorAll('tbody tr')].map((tr) =>
+        [...tr.children].map((td) => td.textContent.replace(/\u00a0/g, '').trim()));
+      const sides = () => [...$('raceGames').querySelectorAll('button')];
+      const snap = () => ({
+        hidden: $('racePanel').hasAttribute('hidden'), clear: $('raceClear').hasAttribute('disabled'),
+        rows: body(), sim: [...$('simTable').querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent.replace(/[▲▼]/g, '').trim())),
+        pressed: sides().filter((b) => b.getAttribute('aria-pressed') === 'true').length,
+        games: sides().length / 2, body: !$('raceBody').hasAttribute('hidden'),
+        weeks: [...$('raceWeeks').querySelectorAll('button')].map((b) => b.textContent.trim()),
+        week: $('raceWeek').textContent,
+        prefs: globalThis.localStorage.getItem('ff.prefs'),
+      });
+      await until(() => body().length);
+      const out = { start: snap() };
+      click(sides()[0]);
+      out.tapped = snap();
+      await until(() => /[+−]/.test($('raceTable').textContent));
+      out.picked = snap();
+      click(sides()[1]);
+      await until(() => body().some((r, i) => r.join() !== out.picked.rows[i].join()));
+      out.swapped = snap();
+      // Another team's season: the week line follows, the picks stay.
+      const sel = $('forecastTeam');
+      sel.value = [...sel.querySelectorAll('option')].find((o) => o.getAttribute('value') !== sel.value).getAttribute('value');
+      sel.dispatchEvent(new window.Event('change'));
+      out.other = snap();
+      click($('raceClear'));
+      out.cleared = snap();
+      globalThis.__race2 = out;
+      await waitFor();
+    },
+  },
   // THE TWO CHARTS' VIEW SWITCHES (docs/charts-plan.md B3, B4).
   //
   // The page is opened with BOTH switches saved on their second view, so the
@@ -1426,7 +1469,7 @@ async function check(scenario, boot) {
   const panelIds = [...d.querySelectorAll('section.panel')].map((s) => s.getAttribute('id'));
   c.ok('the panels are in Tim’s order, top to bottom',
     JSON.stringify(panelIds) === JSON.stringify([
-      'forecastPanel', 'simPanel', 'matchupsPanel',
+      'forecastPanel', 'racePanel', 'simPanel', 'matchupsPanel',
       'sourcePanel', 'timePanel', 'h2hPanel',
     ]),
     JSON.stringify(panelIds));
@@ -2476,6 +2519,37 @@ async function check(scenario, boot) {
       a.back && a.back.options.join(','));
   }
 
+  if (scenario === 'race') {
+    const s = globalThis.__race2;
+    c.ok('the race box is on the page, with nothing to clear', !s.start.hidden && s.start.clear);
+    c.ok('a button a week left, and the first week’s five games', JSON.stringify(s.start.weeks) === '["Wk 12","Wk 13"]' && s.start.games === 5, JSON.stringify(s.start.weeks));
+    c.ok('ten teams, seeded 1 to 10', s.start.rows.map((r) => r[1]).join() === '1,2,3,4,5,6,7,8,9,10', s.start.rows.map((r) => r[1]).join());
+    for (const r of s.start.rows) {
+      const t = s.start.sim.find((x) => x[0] === r[0]);
+      c.ok(`no picks: ${r[0]}’s Playoffs, Bye and Title are Simulate season’s`,
+        Boolean(t) && r.slice(2).join() === [t[5], t[6], t[8]].join(), `${r} vs ${t}`);
+    }
+    c.ok('the week line has Win, Lose and Root for', /^Win wk 12\d+%PlayoffsLose\d+%Playoffs/.test(s.start.week) && /Root for/.test(s.start.week), s.start.week);
+    c.ok('a tap marks one side at once and opens Clear picks', s.tapped.pressed === 1 && !s.tapped.clear);
+    c.ok('while the run is out the figures stay put', s.tapped.body && s.tapped.rows.length === 10 && s.tapped.rows.every((r, i) => r.join() === s.start.rows[i].join()));
+    c.ok('then changes show, in rows that have not moved', s.picked.rows.some((r) => /[+−]\d+%/.test(r.join())) &&
+      s.picked.rows.every((r, i) => r[0] === s.start.rows[i][0]));
+    let checked = 0;
+    s.picked.rows.forEach((r, i) => r.slice(2).forEach((x, k) => {
+      const m = /^(\d+)%([+−])(\d+)%$/.exec(x);
+      const was = /^(\d+)%$/.exec(s.start.rows[i][k + 2]);
+      if (!m || !was) return;
+      checked++;
+      c.ok('the printed change is the two printed ends subtracted', Number(m[1]) - Number(was[1]) === Number(m[3]) * (m[2] === '+' ? 1 : -1), `${was} -> ${x}`);
+    }));
+    c.ok('some changes were checked', checked >= 3, String(checked));
+    c.ok('the week line is the no-pick one', s.picked.week === s.start.week);
+    c.ok('the other side swaps the pick', s.swapped.pressed === 1 && s.swapped.rows.join('|') !== s.picked.rows.join('|'));
+    c.ok('another team: the week line follows and the pick stays', s.other.week !== s.start.week && s.other.pressed === 1);
+    c.ok('Clear picks puts the first figures back', s.cleared.pressed === 0 && s.cleared.clear && s.cleared.rows.join('|') === s.start.rows.join('|'));
+    c.ok('the simulation panel never moved', s.picked.sim.join('|') === s.start.sim.join('|'));
+    c.ok('no pick is saved', !/race|pick/i.test(s.swapped.prefs || ''), s.swapped.prefs);
+  }
   if (scenario === 'sim-interact') {
     const s = globalThis.__sim || {};
     const { before, duringTeam, afterTeam, duringRuns, afterRuns } = s;
