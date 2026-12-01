@@ -2089,7 +2089,7 @@ function checkAvg(page, name, figure, said, rounds) {
     if (r.finish.played) {
       eq(r.finish.played.rows[0].cells.slice(2), r.finish.tiles.slice(1).map((t) => t[1]), 'weeks: its team row is the tiles’ weeks');
       const men = r.finish.played.rows.filter((x) => x.pid);
-      eq(men.filter((x) => FX.finished.some((w, i) => { const l = lineOf(Number(x.pid), w) || lineOf(x.pid, w); return l && x.cells[i + 2] !== l.act.toFixed(1) && x.cells[i + 2] !== 'BYE'; })).length, 0, 'weeks: each man’s real score each week');
+      eq(men.filter((x) => FX.finished.some((w, i) => { const l = lineOf(pool.has(x.pid) ? x.pid : Number(x.pid), w); return l && x.cells[i + 2] !== l.act.toFixed(1) && x.cells[i + 2] !== 'BYE'; })).length, 0, 'weeks: each man’s real score each week');
       ok(men.length >= 14, 'weeks: every man of mine is listed', men.length);
     }
 
