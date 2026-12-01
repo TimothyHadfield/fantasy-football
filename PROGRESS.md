@@ -34,7 +34,7 @@ Since 2026-09-29 he sends one concrete feature ask at a time.
 ## Status (all on `main`, live)
 One line each. Full paragraphs (Tim's words, method, suites, measurements): `docs/archive/progress-2026-10-28.md` Status.
 - **Perfect draft search rebuilt (2026-12-01, ff-pdraft 8562dc1):** avg 250 shakes, low 1200 + restarts, then every swap and pair swap; matches a longer search for 10/10 teams on 1241838 (low +1 to +5 points on 9). Ties broken by cover. ~1–2 s avg, 3–5 s low. Suite test-perfect-draft 179. `docs/perfect-draft-plan.md` section 7.
-- **Players: Synergy box (2026-12-01, d24c97e):** Together, Synergy, weeks preview, Backup line; no ESPN reads but the Backup line's two; "Loading…" until the waiver line is read (15 s+ on a first connect). `js/synergy.js`, `js/synergy-page.js`, suite 112. `docs/synergy-plan.md` BUILT.
+- **Players + Draft room: Synergy (2026-12-01):** weeks Regular | Playoffs | All season (a finished week = ESPN's pre-game projection, never the score); draft room: your picks against who is left. `js/synergy.js`, `synergy-page.js`, `synergy-draft.js`, suite 156. `docs/synergy-plan.md`.
 - **Home: Since you last looked (2026-12-01, 5c3d2a3):** odds, three projection moves, every roster move since a baseline 6 h+ old (localStorage, per device). `js/since.js`, suite 86.
 - **Autopilot practice + History (2026-12-01, 65bd435; extension 0.7.0):** a site switch on with its popup switch off = practice: same chooser and guards, the move is logged, nothing sent (`extension/practice.js`: reads only). History under the switches. Suite test-autopilot-practice 119. Reads ESPN every 30 min while practising.
 - **Schedule: Rest of season (2026-12-01, 812c9a9):** pick remaining winners, odds redraw; win/lose line, who to root for. Pure `js/playoff-race.js`. Suite playoff-race 693.
@@ -79,7 +79,7 @@ One line each. Full paragraphs (Tim's words, method, suites, measurements): `doc
 ## Open for Tim (his to decide)
 Choices Claude made and Tim hasn't confirmed, in full: `docs/archive/progress-2026-10-28.md` "Open for Tim" (10-16 → 10-22 wording, labels, placements) and `docs/archive/progress-2026-10-15.md`.
 - 2026-11-30 · Autopilot labels, alarms and thresholds; Dot graphs wording: `progress-2026-12-01b.md`.
-- 2026-12-01 · Since you last looked: top of Home, kept per device, every move listed. Synergy: sorted by Together, shared Playoffs switch; a Gain column (pair over the better one alone) proposed, not built.
+- 2026-12-01 · Since you last looked: top of Home, kept per device, every move listed. Synergy: sorted by Together (draft: by Synergy); a Gain column (pair over the better one alone) proposed, not built.
 - 2026-11-30 · Summary Over time: wording, placement, Place by wins then points. In full: 11-30 archive.
 - 2026-11-30 · Bracket Proj: head word "Proj" before "Gets here"; coloured like the Teams table; bye row left empty; rounds two to a row at 761–1319 px; word ceiling 162 → 165. In full: 11-30 archive.
 - 2026-11-30 · Draft room weeks: title, tiles AVG / WK n, note; under Your roster; followed: your team from the connection, else your slot; Setup slot dimmed shut when ESPN's. 11-30 archive.
@@ -223,7 +223,7 @@ Full per-feature lists for 10-16 → 10-22: `docs/archive/progress-2026-10-28.md
 - ~~Three-team trades~~ · ESPN blocks them.
 - ~~Projection-drift chart~~ · until December.
 - ~~Pure client-side private-league read~~ · impossible (third-party cookies).
-- Draft page · parked except the What if Tim asked for; don't touch unless asked.
+- Draft page · parked except the What if and Synergy Tim asked for; don't touch unless asked.
 - ~~V20 disable the week picker~~ · 2026-09-27 · measured live, not inert.
 - ~~"Also send" suggestions~~ · 2026-09-29 · Tim: "I haven't found them usefull at all yet".
 - ~~Trade custom lists' SD hover~~ · 2026-10-06 · Tim: "Remove the SD one."

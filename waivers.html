@@ -682,20 +682,17 @@ details.explain > .panel-note .lead { color: var(--text); font-weight: 600; }
   <section class="panel" id="synPanel">
     <div class="panel-head">
       <h2>Synergy</h2>
+      <div class="segmented seg-sm" id="synWeeks" role="group" aria-label="Weeks counted">
+        <button type="button" data-weeks="regular">Regular</button>
+        <button type="button" data-weeks="playoffs">Playoffs</button>
+        <button type="button" data-weeks="all">All season</button>
+      </div>
     </div>
     <p class="lede">Whose good weeks fill their bad weeks.</p>
     <div class="toolbar">
       <div class="ctl select-md">
         <label class="ctl-label" for="synPick">Player</label>
         <select id="synPick"></select>
-      </div>
-      <div class="ctl">
-        <span class="ctl-label" id="synWeeksLabel">Weeks</span>
-        <div class="segmented seg-sm" id="synWeeks" role="group" aria-labelledby="synWeeksLabel">
-          <button type="button" data-weeks="regular">Regular</button>
-          <button type="button" data-weeks="playoffs">Playoffs</button>
-          <button type="button" data-weeks="all">All season</button>
-        </div>
       </div>
       <div class="ctl">
         <span class="ctl-label" id="synWhoLabel">Partners</span>

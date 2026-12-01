@@ -2572,6 +2572,7 @@ details.nt-hist { flex: none; margin: 0 0 8px; padding-top: 0; border-top: none;
  * ten the sort puts first: the box never scrolls. */
 #synPanel [hidden] { display: none; }
 #synPanel .ctl select { width: 100%; }
+#synPanel .panel-head { row-gap: 8px; }
 .syn-table { width: auto; min-width: min(100%, 460px); }
 .syn-table tbody tr:nth-child(n + 11) { display: none; }
 table.syn-table .syn-own { text-align: left; }
