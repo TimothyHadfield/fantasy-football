@@ -699,7 +699,7 @@
   .cu-man .nm {
     flex: 0 1 auto;
     min-width: 0;
-    max-width: 150px;
+    max-width: 200px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -821,6 +821,8 @@
   }
   .cu-half > .cu-side { flex: 0 1 300px; min-width: 0; }
   .cu-half > .cu-inline { flex: 1 1 260px; min-width: 0; }
+  /* Alone in its half it takes the whole width: 300px cut long names mid-word. */
+  @media (max-width: 899px) { .cu-half > .cu-side { flex-basis: 100%; } }
   @media (min-width: 900px) {
     .cu-half { flex-basis: 440px; }
   }

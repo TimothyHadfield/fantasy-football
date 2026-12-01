@@ -33,6 +33,8 @@
 }
 .dz-main > * { min-width: 0; }
 .dz-main > .panel { margin-bottom: 0; }
+/* On a phone the cap hid these tables' last rows: the Total, the kicker. */
+.dz-main .table-scroll, .sbw .table-scroll { max-height: none; }
 
 /* The decision list scrolls INSIDE its panel, so the result beside (or under)
  * it never moves when a row is picked. */

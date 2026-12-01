@@ -2826,6 +2826,11 @@ async function checkValue(c, scenario) {
       Boolean(was && him) && num(him[iProj]) === valueOf(VALUE_BASE, 'RB', Number(num(was[iProj]))).toFixed(1) &&
         num(him[iProj]) !== num(was[iProj]),
       JSON.stringify(was && him && [was[iProj], him[iProj]]));
+    // Sweep 2026-12-01: ESPN's season line is the REST of the season, so Avg/wk
+    // is it over the games left to week 18 (Mahomes read 6.5 in week 13, 110 / 17).
+    c.ok('ROSTER DETAIL: Avg/wk is the rest-of-season line over the games left, not over 17',
+      Boolean(was) && num(was[iAvg]) === (19 * 17 / (18 - AHEAD[0] + 1)).toFixed(1),
+      JSON.stringify(was && [was[iAvg], was[iSeason], AHEAD[0]]));
     // 2026-10-22 (brief: "Analysis season/17 Avg/wk on Value must use the
     // rest-of-season Value"): on Value it is HIS Value, the one on his card
     // (VALUE_STUB 401 = 7.3), not valueOf of the Avg/wk it showed.

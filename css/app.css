@@ -2000,6 +2000,8 @@ tfoot tr.league-row td { border-top: 2px solid var(--dim); }
 .dr-tile .dr-who { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* A team's picks are read whole, not through a window. */
 #panelTeam .table-scroll { max-height: none; }
+/* Season by week: on a phone the cap hid the Starting lineup row. */
+#seasonWrap { max-height: none; }
 .dr-picks td.name { font-weight: 400; }
 .dr-picks td.dr-diff { font-weight: 600; }
 

@@ -53,6 +53,7 @@ import './loose-weeks.js';
 import { valueOf, runValue } from './value.js';
 import { scope } from './prefs.js';
 import { optimalLineup, slotsFromCounts } from './forecast.js';
+import { typicalWeek, setSeasonClock } from './trade.js';
 import { slotCountsFromLineups } from './projection.js';
 // The ONE standard deviation on this site, and the ONE rule about when there is
 // not enough data to have one: `stdev` returns null below two values, and the
@@ -692,17 +693,16 @@ const COUNT_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven'
 const countWord = (n) => COUNT_WORDS[n] || String(n);
 
 /**
- * A player's typical week: ESPN's season projection spread over the season.
+ * A player's typical week: ESPN's season projection over the games it covers.
+ * Trade's own `typicalWeek`: the line is the REST of the season, so it is over
+ * the games left (÷ 17 read Mahomes as 6.5 in week 13 of 1241838).
  *
  * Falls back to this week's projection for anyone ESPN has no season line for
  * — a just-signed body, a deep bench flier — because a number on a slightly
  * different footing beats a hole in the grid.
  */
 function avgWeek(p) {
-  if (typeof p.seasonProjected === 'number' && p.seasonProjected > 0) {
-    return round1(p.seasonProjected / SEASON_GAMES);
-  }
-  return typeof p.projected === 'number' ? round1(p.projected) : null;
+  return typicalWeek(p);
 }
 
 /** This week's own projection, which is what the second grid is made of. */
@@ -1239,6 +1239,7 @@ async function useDemo() {
   state.isDemo = true;
   // Never asked for on demo: a sample zero is a man ruled out, never a bye.
   state.byes = {};
+  setSeasonClock(null);         // a sample season line covers all 17 games
   // And no floors either. The demo wire lives on the Players page, not in a
   // shared module, so there is nothing here to read a floor from — and an
   // invented floor is the one thing js/floor.js refuses to do. Demo therefore
@@ -1314,6 +1315,9 @@ async function useLive() {
     state.poGames = null;
   }
   state.byes = await byesRead;
+  // A season already over keeps ÷ 17: there is no rest of it.
+  setSeasonClock(Number(saved.season) < currentSeason() ? null
+    : { week: Math.max(0, ...state.playedWeeks) + 1, byes: state.byes });
   if (state.source !== 'live') return;   // the reader went back to demo meanwhile
   state.weeks = scheduleWeeks.length
     ? scheduleWeeks
@@ -2802,7 +2806,8 @@ function renderRosterNote(view, team) {
   );
 
   parts.push(
-    `<strong>Season total</strong> is the whole ${SEASON_GAMES}-game projection and ` +
+    `<strong>Season total</strong> is ESPN&rsquo;s projection for ${state.isDemo
+      ? `the whole ${SEASON_GAMES}-game season` : 'the rest of the season'} and ` +
     `<strong>Avg/wk</strong> is that same number per game — one man's own average, which is a ` +
     `different question from the <strong>Proj avg</strong> above: that is what this squad's ` +
     `lineup is worth in an average week still to come, slot by slot, whoever fills each slot that week. ` +

@@ -169,6 +169,8 @@ a.pref:focus-visible {
 }
 #recapBody > * { min-width: 0; }
 #recapBody .table-scroll { margin: 0; padding: 0; max-height: none; }
+/* One row a team: on a phone the cap hid three of the ten teams. */
+#bench .table-scroll, #injuries .table-scroll { max-height: none; }
 .recap-block h3 {
   font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em;
   color: var(--dim); font-weight: 600; margin: 0 0 4px;

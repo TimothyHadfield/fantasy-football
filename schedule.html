@@ -272,6 +272,14 @@ button.rc-side:hover:not(:disabled) { background: none; }
   width: 30%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .rc-ch { display: block; font-size: 11px; line-height: 1.1; min-height: 12px; }
+/* Every cell keeps a line for its change except the name, so all start at the top. */
+#raceTable tbody td { vertical-align: top; }
+@media (min-width: 761px) {
+  .rc-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); }
+  #raceTable th.name, #raceTable td.name { width: 42%; }
+  #raceTable th:nth-child(2) { width: 12%; }
+  #raceTable th:nth-child(3) { width: 18%; }
+}
 @media (max-width: 760px) {
   .rc-cols { grid-template-columns: minmax(0, 1fr); }
   #raceGames { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }

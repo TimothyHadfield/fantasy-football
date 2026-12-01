@@ -78,5 +78,24 @@ My season on Schedule has title/last swings per game (`js/must-win.js`, `forced`
 - 10, trim pass: removing things is his call; a list goes to him after the wave.
 - Injury-chance pricing, more trade-finder options, Claude's choice to skip (Tim was told, 2026-11-30), not his rejections. Variance helper: on the Rejected list since 2026-09-20 (+0.4 pts of win chance).
 
+## Sweep of every page (2026-12-01, WebKit 393 and 1440, demo and 1241838, 13 pages each)
+No sideways page scroll, NaN or undefined anywhere; console clean but for the expected 404 of a public league's `data/snapshots` file. WebKit's "Firestore Listen … access control" lines come only from leaving a page (none on a page left open 25 s): its own report of a closed listener.
+- **Fixed:** Analysis Roster detail Avg/wk was ESPN's rest-of-season line ÷ 17 (Mahomes 6.5 in week 13): now over the games left, Trade's own rule, and the note says rest of season. Schedule Rest of season: names cut at 1440 and a line lower than their numbers. Phone height caps hid rows: Home Left on the bench (3-4 of 10 teams), Decisions week and season tables (Total, K), Analysis Season by week (Starting lineup). Trade custom box names cut mid-word on a phone.
+- **Found, not fixed (other builder's files, or Tim's call):** Home Injury report gives a questionable player "—" where Week recap says "Wk 13" (the date is not in the roster read; season.js). Players: "Taken players" scrolls sideways at 1440 (full manager names). "Man/men" still on screen: Analysis key and notes, Playoffs and Players colour lines, Players FLEX notes, Trade custom note. "Season total" and "season proj" headings hold the rest of the season. Full manager names cut by "…" on a phone: Stats (Week by week, Where wins come from), Schedule, Playoffs Teams, Summary, Decisions, Draft heads. The wrapped second switch is indented (Trade Flip, Decisions Display noise); Draft board's three buttons run 10px past their padding. Trade custom box at 1440 still cuts "Kenneth Walker III".
+
+### Trim candidates for Tim (nothing removed)
+1. **Stats, 10,700px on a phone (about 13 screens), 17 boxes.** Schedule luck, Roster strength and Future proj diff are three bar lists of one idea (Analysis Weekly totals has the numbers). "Where wins come from" beside Standings' luck and skill columns.
+2. **Stats Projection accuracy** (how often the higher projection won) beside ESPN's projections and the two Projected vs actual graphs: four boxes about projections.
+3. **Stats Score distribution** beside Score spread by team: the same scores twice.
+4. **Analysis Team value by week / Proj changes** are empty until weeks are saved (both at once on 1241838): hide while empty.
+5. **Data source box on all ten pages** beside the connection bar; on a laptop Schedule's is mostly empty.
+6. **Playoffs % and Title %** appear on Schedule (Rest of season, Simulate), Playoffs Teams, Summary The chart and Decisions The chart; two runs differ by a point (bye 51 against 52).
+7. **Home Week recap (2,372px of 5,331 on a phone):** Standings, Results and Positions repeat Stats and Schedule.
+8. **Schedule Week matchups' three sentences** repeat the tiles above them; **Simulate season's six tiles** repeat its table.
+9. **Trade All teams · proj avg** is Analysis's grid again; its Win it all switch is on the page three times on a phone.
+10. **Players key lines:** 10 to 12 marks above each table.
+11. **Decisions** prints every table twice (Current and Hypothetical) though a Difference view exists: 5,400px on a phone.
+12. **Season by week's "Proj | Value" switch** is on Analysis four times for one setting.
+
 ## Rules for all phases
 PROGRESS.md "rules not to be re-litigated", Standing instructions and design-taste. House panel shape; word ceilings (`text-audit`). 393 px and laptop screenshots, demo + public league 1241838; NEVER 476225250. New pure file per phase with its own suite, seen to fail on a mutation. Site works on a phone without the extension. No Firestore schema change. Push first, full tests behind.
