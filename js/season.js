@@ -1519,6 +1519,8 @@ async function readWeekRostersNow(week, { byes, fresh = false } = {}) {
         ...tdFields(weekActual),
         // Whether he played it (js/espn.js `playedOf`); absent when not known.
         ...playedField(weekActual),
+        // The NFL team it was for, which `proTeamId` (today's) is not once he has moved.
+        ...(typeof espn.gameTeamField === 'function' ? espn.gameTeamField(weekActual) : {}),
       };
     });
 
