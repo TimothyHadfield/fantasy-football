@@ -6579,10 +6579,10 @@ if (!wk.boot) {
     };
     for (const [where, k] of [['a finder name', wk.card], ['a man in the deal pop-up', wk.dealCard]]) {
       ok(`GLANCE: ${where} shows Value · Avg · Proj · rank right under the name`,
-        !!k && k.glanceUnderName && /^Value \d+\.\d · Avg \d+\.\d · Proj (\d+\.\d|—) · (QB|RB|WR|TE|D\/ST|K) #\d+$/.test(k.glance),
+        !!k && k.glanceUnderName && /^Value \d+\.\d · Avg \d+\.\d · Proj (\d+\.\d|—) (?:· Start -?\d+\.\d \(\d+\) )?· (QB|RB|WR|TE|D\/ST|K) #\d+$/.test(k.glance),
         JSON.stringify(k && { g: k.glance, under: k.glanceUnderName, id: k.ident }));
       ok(`GLANCE: ${where} carries HIS numbers, Proj over the weeks left`,
-        !!k && k.pid !== null && want(k.pid) !== null && k.glance.replace(/^Value \d+\.\d · /, '') === want(k.pid),
+        !!k && k.pid !== null && want(k.pid) !== null && k.glance.replace(/^Value \d+\.\d · /, '').replace(/ · Start -?\d+\.\d \(\d+\)/, '') === want(k.pid),
         `${k && k.glance} vs ${k && want(k.pid)}`);
     }
   }

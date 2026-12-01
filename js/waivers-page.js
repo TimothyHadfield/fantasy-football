@@ -138,6 +138,7 @@ import { searchPlayers } from './value-measure.js';
 // The Synergy box (Tim, 2026-12-01), drawn off what this page holds.
 import * as synergy from './synergy-page.js';
 import { weekRun, runHtml } from './player-card.js';
+import { startAvg, pregameOf, START_MIN } from './start-avg.js';
 
 const $ = (id) => document.getElementById(id);
 const prefs = scope('waivers');
@@ -1304,15 +1305,54 @@ function takenValue(p) {
 function glanceLine(p, wire) {
   const glance = glanceFor(p, wire);
   if (!state.value.base) return glanceHtml(glance);
+  const start = startOf(p, wire);
   const v = wire ? wireValue(p) : takenValue(p);
-  if (v === undefined) return glanceHtml(glance);
-  if (typeof v === 'number') return glanceHtml(glance, v);
+  if (v === undefined) return glanceHtml(glance, null, start);
+  if (typeof v === 'number') return glanceHtml(glance, v, start);
   // Cannot be said: the word stays where it always is, with a dash.
   const lead = '<span class="tc-value">Value <b>—</b></span>';
-  const rest = glanceHtml(glance);
+  const rest = glanceHtml(glance, null, start);
   return rest
     ? rest.replace('<div class="tc-glance">', `<div class="tc-glance">${lead} · `)
     : `<div class="tc-glance">${lead}</div>`;
+}
+
+/**
+ * His Start avg (js/start-avg.js) off the weeks this page already holds: every
+ * played week, and the week in play once his game is over. Null when one is
+ * missing, or there are no lines.
+ */
+function startOf(p, wire) {
+  const bye = byeWeekOf(p, state.byes);
+  const rows = state.playedWeeks.map((week) => {
+    const got = pastOf(p, week, wire);
+    let hit = got && typeof got === 'object' ? got : {};
+    // Neither read had him that week: the line another preview already read, if any. Asks for nothing.
+    if (!('pre' in hit) && !state.isDemo && typeof season.looseLine === 'function') {
+      const line = season.looseLine(p.playerId, week);
+      if (line) hit = { pre: line.projected, actual: line.actual, played: line.played };
+    }
+    return { week, proj: hit.pre, act: hit.actual, played: hit.played, bye: bye === week };
+  });
+  for (const week of allWeeks()) {
+    const done = state.playedWeeks.includes(week) ? null : doneFor(p.playerId, week, !wire);
+    if (done) rows.push({ week, proj: done.pregame, act: done.actual, played: done.played, bye: bye === week });
+  }
+  return startAvg({ rows, line: value.fillOf(state.value.base, p.position) });
+}
+
+/** Player analysis: the weeks at or above the line, and the weeks below it. */
+function startRowsHtml(p, wire) {
+  if (value.fillOf(state.value.base, p.position) === null || !state.playedWeeks.length) return '';
+  const s = startOf(p, wire);
+  const row = (label, n, proj, act) => {
+    const said = (v) => (n >= START_MIN ? v.toFixed(1) : dash);
+    return `<tr><td class="name">${label}</td><td>${s ? n : dash}</td><td>${said(proj)}</td><td>${said(act)}</td></tr>`;
+  };
+  return '<table class="pa-start"><thead><tr><th class="name">Start avg</th><th>Weeks</th><th>Proj</th><th>Scored</th></tr></thead><tbody>' +
+    row('At or above the line', s ? s.n : 0, s && s.proj, s && s.start) +
+    row('Below the line', s ? s.nUnder : 0, s && s.projUnder, s && s.under) +
+    '</tbody></table>';
 }
 
 /**
@@ -1478,7 +1518,7 @@ function absorbWeek(players, week) {
 function doneEntry(p) {
   if (p.done !== true) return null;
   const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-  return { actual: num(p.actual), pregame: num(p.pregame) };
+  return { actual: num(p.actual), pregame: num(p.pregame), ...(typeof p.played === 'boolean' ? { played: p.played } : {}) };
 }
 
 /** His finished game in that week — `{ actual, pregame }` — or null. */
@@ -1604,6 +1644,8 @@ function absorbPastWire(players, week) {
       projected: p.projected ?? null,
       // A wire synced before the parse kept actuals has none: unknown, not 0.
       actual: typeof p.actual === 'number' ? p.actual : null,
+      played: typeof p.played === 'boolean' ? p.played : null,
+      pre: pregameOf(p),
       injuryStatus: p.injuryStatus || null,
     });
   }
@@ -1619,6 +1661,8 @@ function absorbPastRosters(teams, week) {
       byPlayer.set(p.playerId, {
         projected: p.projected ?? null,
         actual: typeof p.actual === 'number' ? p.actual : null,
+        played: typeof p.played === 'boolean' ? p.played : null,
+        pre: pregameOf(p),
         injuryStatus: p.injuryStatus || null,
       });
     }
@@ -1705,6 +1749,8 @@ function pastOf(p, week, wire) {
     return {
       projected: hit.projected ?? null,
       actual: typeof hit.actual === 'number' ? hit.actual : null,
+      played: hit.played ?? null,
+      pre: hit.pre ?? null,
       status: hit.injuryStatus || p.injuryStatus || null,
     };
   }
@@ -3628,7 +3674,7 @@ function renderAnalysis() {
   const card = $('paCard');
   const team = p.proTeam ? ` · ${p.proTeam}` : '';
   card.innerHTML = `<div class="tc-ident">${esc(p.name)} · ${esc(p.position === 'DST' ? 'D/ST' : p.position)}${esc(team)}</div>` +
-    `${glanceLine(p, wire)}${runHtml(paRun(p, wire), paWidth(card))}`;
+    `${glanceLine(p, wire)}${runHtml(paRun(p, wire), paWidth(card))}${startRowsHtml(p, wire)}`;
 
   const note = $('paNote');
   const graphs = $('paGraphs');

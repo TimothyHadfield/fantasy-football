@@ -344,7 +344,7 @@
       "assertions": 88
     },
     "pa-check.mjs": {
-      "assertions": 44,
+      "assertions": 49,
       "scenarios": 3
     },
     "proj-changes-check.mjs": {
@@ -382,7 +382,7 @@
       "assertions": 242
     },
     "draft-review-check.mjs": {
-      "assertions": 651
+      "assertions": 654
     },
     "test-perfect-draft.mjs": {
       "assertions": 179
@@ -394,7 +394,10 @@
       "assertions": 60
     },
     "pop-check.mjs": {
-      "assertions": 139
+      "assertions": 142
+    },
+    "test-start-avg.mjs": {
+      "assertions": 46
     },
     "test-loose-weeks.mjs": {
       "assertions": 52

@@ -49,6 +49,7 @@ const SUITES = [
   ['test-floor.mjs', 'the positional floor: no slot assessed below the waiver wire'],
   ['test-floor-ros.mjs', 'the floor ranked by rest-of-season average per game (Tim 2026-10-15): byes ahead, the this-week fallback, the words'],
   ['test-value.mjs', 'a player\'s Value: the average over the weeks left against two frozen lines at his position'],
+  ['test-start-avg.mjs', 'Start avg (Tim, 2026-11-30): the average score in finished weeks projected at or above the Value 0 line, who did not play off ESPN’s own lines, and the card that prints it'],
   ['test-value-change.mjs', 'Change in value (Tim, 2026-11-10): Value now minus Value off the copy saved before his last game, byes skipped, a dash with no copy'],
   ['test-team-value-history.mjs', 'Team value by week (Tim, 2026-11-30): each roster\'s Value added up off the copy saved that week, gaps with no copy, today\'s point, and where a trade\'s dotted line goes'],
   ['test-heat.mjs', 'the shared red/green scale: one number against the rest of its own kind'],

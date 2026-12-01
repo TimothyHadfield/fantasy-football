@@ -396,7 +396,25 @@ export function parsePlayerWeek(entry, week) {
     proTeamId: act && act.proTeamId > 0 ? act.proTeamId : (p.proTeamId ?? null),
     projected: num(proj?.appliedTotal),
     actual: num(act?.appliedTotal),
+    ...playedField(act),
   };
+}
+
+/**
+ * Whether he PLAYED that week, off his own actual stat line: ESPN sends an empty
+ * stats map for a man who did not (measured on 1241838, 2026-11-30: every line
+ * is either `{}` and 0, or has games played, stat 210, on it — kickers and
+ * D/ST too). Null with no line or no map: "not known", never "no".
+ */
+export function playedOf(line) {
+  if (!line || line.statSourceId !== 0 || !line.stats || typeof line.stats !== 'object') return null;
+  return Object.keys(line.stats).length > 0;
+}
+
+/** `played`, only when the line says; a week kept before it was read lacks it. */
+function playedField(line) {
+  const played = playedOf(line);
+  return played === null ? {} : { played };
 }
 
 /**
@@ -803,6 +821,7 @@ export function parseFreeAgent(entry, week, byes = null) {
     // A fact, so never bye-adjusted (see byeAdjustedProjection). Null before
     // kickoff and for a man with no line that week.
     actual: typeof weeklyActual?.appliedTotal === 'number' ? weeklyActual.appliedTotal : null,
+    ...playedField(weeklyActual),
     // ESPN's season average and position rank, for the player card's glance
     // line. Null when ESPN sent none (and on any wire synced before these).
     seasonAvg: seasonAverageOf(p.stats, config.season),

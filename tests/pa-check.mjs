@@ -181,6 +181,8 @@ async function check(scenario, { document: d, window: w, errors, rejections }) {
     ok('the search suggests sample men', items.length > 0 && !/No player/.test(items[0]), JSON.stringify(items.slice(0, 3)));
     ok('his card: the week strip', !hidden(d.getElementById('paBody')) && d.querySelector('#paCard table.tc-run'), text(d.getElementById('paCard')).slice(0, 200));
     ok('the note says the sample has none', text(d.getElementById('paNote')) === 'Sample data has no saved projections.', text(d.getElementById('paNote')));
+    const st = d.querySelectorAll('#paCard .pa-start tbody tr').length;
+    ok('the Start avg rows are on the sample too', st === 2, st);
     ok('and no graphs', hidden(d.getElementById('paGraphs')), 'graphs shown');
   } else {
     const items = await search(d, w, 'T4 Player 03');
@@ -198,6 +200,13 @@ async function check(scenario, { document: d, window: w, errors, rejections }) {
     ok('his card: the name, and the strip with every week of the season', /T4 Player 03/.test(text(card.querySelector('.tc-ident'))) &&
       [...card.querySelectorAll('table.tc-run thead th[scope="col"]')].length >= 13, text(card).slice(0, 300));
     ok('his card: the strip has the played weeks behind the line', card.querySelector('table.tc-run .split-start'), 'no split line');
+
+    // START AVG: 12.9 a week scored; weeks 1-4 and 7 projected 17 + 0.3 a week
+    // (over the line, 6), week 5 the bye, week 6 projected 0 (below it).
+    ok('his Start avg on the glance line, with its weeks', /Proj [\d.]+ · Start 12\.9 \(5\) · /.test(text(card.querySelector('.tc-glance'))), text(card.querySelector('.tc-glance')));
+    const rowsOf = [...card.querySelectorAll('.pa-start tr')].map((tr) => [...tr.children].map(text));
+    ok('the weeks at or above the line and the weeks below it', JSON.stringify(rowsOf) === JSON.stringify([
+      ['Start avg', 'Weeks', 'Proj', 'Scored'], ['At or above the line', '5', '18.0', '12.9'], ['Below the line', '1', '—', '—']]), JSON.stringify(rowsOf));
 
     const pts = pointsOf(d);
     const live = mean([8, 9, 10, 11, 12, 13].map((wk) => stubProj(3, wk)));

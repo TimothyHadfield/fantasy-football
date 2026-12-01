@@ -783,6 +783,7 @@ function indexTeams(teams) {
         actual: typeof p.actual === 'number' ? p.actual : null,
         done: typeof p.done === 'boolean' ? p.done : undefined,
         pregame: typeof p.pregame === 'number' ? p.pregame : null,
+        played: typeof p.played === 'boolean' ? p.played : null,
         proTeamId: p.proTeamId ?? null,
         injuryStatus: p.injuryStatus || null,
         // ESPN's season average and position rank, for the card's glance line.

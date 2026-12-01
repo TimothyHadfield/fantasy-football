@@ -870,6 +870,17 @@ const sv = (d) => `${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d).toFixed(1)}`
 const R = await import(moduleUrl('js/draft-review.js'));
 const RAW = JSON.parse(readFileSync(path.join(HERE, 'fixtures/draft-1241838-2026.json'), 'utf8'));
 const FX = JSON.parse(readFileSync(path.join(HERE, 'fixtures/draft-players-1241838-2026.json'), 'utf8'));
+// START AVG as the page should say it, off the fixture: finished weeks projected
+// at or above the line (the stub's lines never say who played, and it has no
+// byes, so a finished week with no score leaves no figure).
+const FXU = (await import('./draft-stub-undrafted.mjs')).UNDRAFTED;
+function startSaid(VAL, id) {
+  const p = FX.players[id] || FXU[id];
+  const done = FX.finished.map((w) => p.weeks[w] || [null, null]);
+  if (done.some(([a, b]) => typeof a !== 'number' || typeof b !== 'number')) return '—';
+  const in_ = done.filter(([a]) => a >= VAL.BASE.lines[p.position].waiver);
+  return in_.length < 3 ? '—' : `${(in_.reduce((x, [, b]) => x + b, 0) / in_.length).toFixed(1)} (${in_.length})`;
+}
 function expected(raw) {
   const draft = R.parseDraft(raw);
   const finished = new Set(FX.finished);
@@ -980,7 +991,7 @@ function checkAvg(page, name, figure, said, rounds) {
     checkAvg(f, 'demo, Avg', printed, 'tenthSigned', 16);
     ok(/Avg is each round’s average across teams\./.test(f.note), 'demo: how it works says what Avg is', f.note);
     eq([r.picked.avg, r.byBoard.avg], [f.avg, f.avg], 'demo: picking a team leaves the Avg column as it was');
-    eq(f.tableHeads, ['Player', 'Pick', 'Season', '+/−'], 'demo: a snake has no Paid column');
+    eq(f.tableHeads, ['Player', 'Pick', 'Season', '+/−', 'Start'], 'demo: a snake has no Paid column');
     eq([f.table.length, f.sorted], [16, ['+/−']], 'demo: the team’s sixteen picks, sorted by the difference');
     const knownRows = f.table.filter((t) => t.cells[3] !== '—');
     const diffs = knownRows.map((t) => Number(t.cells[3].replace('−', '-')));
@@ -1314,7 +1325,12 @@ function checkAvg(page, name, figure, said, rounds) {
 
     // THE TEAM.
     const t8 = R.teamReview(rv.rows, 8, 'valueDiff');
-    eq(f.tableHeads, ['Player', 'Paid', 'Rank', 'Season', '+/−'], 'value: the same columns');
+    eq(f.tableHeads, ['Player', 'Paid', 'Rank', 'Season', '+/−', 'Start'], 'value: the same columns, Start last');
+    // START AVG worked out here off the fixture's own finished weeks.
+    const startWrong = f.table.filter((t) => t.cells[5] !== startSaid(VAL, t.pid).replace(/ .*/, ''));
+    eq([startWrong.map((t) => [t.pid, t.cells[5]]), f.table.some((t) => t.cells[5] !== '—')], [[], true], 'value: every row’s Start avg, the figure alone');
+    ok(/Start is their average score in finished weeks projected at or above/.test(f.note) && /not a forecast/.test(f.note), 'value: how it works says what Start is', f.note);
+    ok(!/Start is/.test(run.plain.note || ''), 'value: and not without the lines');
     eq([f.goal && f.goal.hidden, f.perfectHidden], [true, true], 'value: an auction has no Perfect draft, so no goal switch either');
     const rowWrong = f.table.filter((t) => {
       const w = byId.get(t.pid);
@@ -1334,6 +1350,7 @@ function checkAvg(page, name, figure, said, rounds) {
     eq(r.pop && r.pop.rows, [
       ['Paid', `$${top.bid}`], ['Price rank', String(top.at)], ...(top.keeper ? [['Keeper', 'Yes']] : []),
       ['Expected value', top.expected.toFixed(1)], ['Season value', top.valueNow.toFixed(1)],
+      ['Start avg', startSaid(VAL, top.playerId)],
       [top.valueDiff > 0 ? 'Steal' : top.valueDiff < 0 ? 'Miss' : 'Even', sv(top.valueDiff)],
     ], 'value: a number opens paid, price rank, expected value, season value and the difference');
     ok(r.pop && /of 170 picks$/.test(r.pop.foot), 'value: and where it stands among the 170', r.pop && r.pop.foot);
@@ -1349,7 +1366,7 @@ function checkAvg(page, name, figure, said, rounds) {
 
     // THE OTHER VIEW is the one it was, with the totals still over it.
     eq(r.pre.cells.filter((c) => c.d !== signed(byId.get(c.pid).preDiff)).slice(0, 3), [], 'value: "vs preseason rank" is still drafted-at less the preseason place');
-    eq([r.pre.tableHeads, r.pre.tiles.map((t) => t.k)], [['Player', 'Paid', 'Rank', 'Pre', '+/−'], ['Biggest slide', 'Biggest reach']], 'value: with its own column and tiles');
+    eq([r.pre.tableHeads, r.pre.tiles.map((t) => t.k)], [['Player', 'Paid', 'Rank', 'Pre', '+/−', 'Start'], ['Biggest slide', 'Biggest reach']], 'value: with its own column and tiles');
     ok(/ESPN ranked/.test(r.pre.note) && !/smoothed/.test(r.pre.note), 'value: and its own words');
     // ITS ROW OF TOTALS adds up each man's OWN preseason Value (Tim, 2026-10-09:
     // "for the "vs preseason rank" setting, put the value at the top … as what
@@ -1381,6 +1398,7 @@ function checkAvg(page, name, figure, said, rounds) {
       ['Paid', `$${ptop.bid}`], ['Price rank', String(ptop.at)], ...(ptop.keeper ? [['Keeper', 'Yes']] : []),
       ['ESPN preseason rank', String(ptop.espnRank)], ['Among players drafted', String(ptop.pre)],
       ['Preseason value', ptop.valuePre.toFixed(1)],
+      ['Start avg', startSaid(VAL, ptop.playerId)],
       [ptop.preDiff > 0 ? 'Later than ranked' : ptop.preDiff < 0 ? 'Earlier than ranked' : 'As ranked', signed(ptop.preDiff)],
     ], 'value, pre: a number’s preview carries his own preseason Value');
     eq([r.back.cells, r.back.totalRow], [f.cells, tot], 'value: and the switch comes back to Value, its totals with it');
@@ -1422,8 +1440,8 @@ function checkAvg(page, name, figure, said, rounds) {
 
     // EACH NEW VIEW: one figure, on the board, in its totals, in the team's table and tiles.
     const VIEW = [
-      ['exp', r.exp, 'expected', 'valueNow', ['Player', 'Paid', 'Rank', 'Season', 'Expected'], r.expHead],
-      ['val', r.val, 'valueNow', 'expected', ['Player', 'Paid', 'Rank', 'Expected', 'Season'], r.valHead],
+      ['exp', r.exp, 'expected', 'valueNow', ['Player', 'Paid', 'Rank', 'Season', 'Expected', 'Start'], r.expHead],
+      ['val', r.val, 'valueNow', 'expected', ['Player', 'Paid', 'Rank', 'Expected', 'Season', 'Start'], r.valHead],
     ];
     for (const [k, v, key, other, heads, headCard] of VIEW) {
       const f = v.page;
@@ -1497,16 +1515,17 @@ function checkAvg(page, name, figure, said, rounds) {
     eq(r.expPop && r.expPop.rows, [
       ['Paid', `$${top.bid}`], ['Price rank', String(top.at)], ...(top.keeper ? [['Keeper', 'Yes']] : []),
       ['Expected value', top.expected.toFixed(1)], ['Season value', top.valueNow.toFixed(1)],
+      ['Start avg', startSaid(VAL, top.playerId)],
       [top.valueDiff > 0 ? 'Steal' : top.valueDiff < 0 ? 'Miss' : 'Even', sv(top.valueDiff)],
     ], 'exp: a number opens paid, price rank, expected value, season value and the difference');
 
     // THE TWO OLD VIEWS, under their new names.
     eq([r.pre.page.compare.on, r.pre.pref], [['pre'], 'pre'], 'views: Rank difference is stored as it always was');
     eq(r.pre.page.cells.filter((c) => c.d !== signed(byId.get(c.pid).preDiff)).slice(0, 3), [], 'views: and is still drafted-at less the preseason place');
-    eq([r.pre.page.tableHeads, r.pre.page.tiles.map((t) => t.k)], [['Player', 'Paid', 'Rank', 'Pre', '+/−'], ['Biggest slide', 'Biggest reach']], 'views: with its own column and tiles');
+    eq([r.pre.page.tableHeads, r.pre.page.tiles.map((t) => t.k)], [['Player', 'Paid', 'Rank', 'Pre', '+/−', 'Start'], ['Biggest slide', 'Biggest reach']], 'views: with its own column and tiles');
     eq([r.back.page.compare.on, r.back.pref], [['now'], undefined], 'views: Value difference is not stored, being the default');
     eq([r.back.page.cells, r.back.page.totalRow, r.back.page.table, r.back.page.tiles, r.back.page.tableHeads, r.back.page.note],
-      [r.opened.cells, r.opened.totalRow, r.opened.table, r.opened.tiles, ['Player', 'Paid', 'Rank', 'Season', '+/−'], r.opened.note], 'views: and comes back exactly as it opened');
+      [r.opened.cells, r.opened.totalRow, r.opened.table, r.opened.tiles, ['Player', 'Paid', 'Rank', 'Season', '+/−', 'Start'], r.opened.note], 'views: and comes back exactly as it opened');
   }
 
   // REMEMBERED: a page opened with a choice stored — a new one, and the old 'pre'.
@@ -1777,6 +1796,7 @@ function checkAvg(page, name, figure, said, rounds) {
     // THE CARDS.
     const u = und.find((x) => String(x.playerId) === r.undPid);
     eq(r.undPop && r.undPop.rows, u && [['Drafted', 'No'], ['Expected value', '0.0'], ['Season value', u.valueNow.toFixed(1)],
+      ['Start avg', startSaid(VAL, u.playerId)],
       ...(u.valueDiff ? [[u.valueDiff > 0 ? 'Steal' : 'Miss', sv(u.valueDiff)]] : [['Even', sv(0)]])], 'not drafted: his number opens not drafted, expected 0, Season value and the difference');
     eq(r.undCard, u && `Value ${u.valueNow.toFixed(1)}`, 'not drafted: his name opens his card, with his Value');
     eq(r.undPop && r.undPop.foot, '', 'not drafted: and no "of 170 picks" under it, not being one');
