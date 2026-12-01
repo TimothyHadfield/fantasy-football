@@ -61,6 +61,23 @@ Useful at D/ST and QB; at RB, WR and TE it is nearly all byes (80%+ of pairs pri
 
 **Proposed, not built:** a Gain column (Together over the better one alone), the last column above. Synergy averages about 0 by construction and is 0 whenever one player starts every week; Gain says what the pairing is worth in points. It already chooses the opening player.
 
+## Which weeks, and the draft (2026-12-01, branch synergy2)
+Tim: "for synergy, be able to select between remaining season (regular or playoffs) or all season, only taking in the proj of past. I want it to be a tool that is best early in the season, especially the draft."
+
+**Rules.** One selector: **Regular** = regular-season weeks not finished and not under way; **Playoffs** = the same of the league's own playoff weeks; **All season** = every week from 1 to the last playoff week. A finished week is the projection ESPN had before kickoff (`pre`), NEVER the score, and never the "projected" of a finished week (that can hold a score's stand-in). ESPN kept it in all 12 finished weeks for 284 of 287 players read. Out or 0 = the waiver line, as always; a bye follows that week's NFL team. A finished week with no projection kept is left out of every figure of that player's pairs (both players' weeks must match) and drawn as a dash with the number of weeks counted. A week TO COME with none still leaves the player out. Two weeks at least. Empty: "The regular season is over." / "The playoffs are over." / one week left = no figure. The Backup line's finished weeks follow the selector too (regular, playoff, or both); its rule is unchanged.
+
+**Ground truth, worked by hand before coding.** 1241838 (14 regular weeks, playoffs 15–17, week 13 about to start), ESPN's raw weekly lines read by a script using none of the site's code. QB waiver line 16.86. Daniels (bye 7, out weeks 3–4: ESPN says 0): 16.84 19.79 **line line** 20.50 19.94 **line** 22.80 19.81 17.67 19.56 21.94 | 22.76 17.98 | 21.06 16.04 15.11. Goff (bye 6): 15.78 17.01 16.62 17.31 19.41 **line** 18.48 16.09 19.41 17.29 14.77 17.02 | 18.67 21.39 | 15.61 16.97 16.93.
+
+| | weeks | Together | Random | Synergy |
+|---|---|---|---|---|
+| Regular | 13–14 | (22.76 + 21.39) / 2 = 22.1 | 21.4 | +0.7 |
+| Playoffs | 15–17 | (21.06 + 16.97 + 16.93) / 3 = 18.3 | 18.1 | +0.2 |
+| All season | 1–17 | 19.4 | 19.5 | −0.1 |
+
+Scores in those weeks (Daniels 32.26 in week 5, Goff 29.78 in week 2) enter nowhere: week 2 counts 17.01, not 29.78.
+
+**Draft room.** The same box and engine, hidden until you have a pick: your picks against the players still available, all season by default. No frozen waiver line exists before a season: the stand-in is the average of the three best left once a typical draft has taken QB 22, RB 51, WR 67, TE 20, K 10, D/ST 17 (counted on 1241838's squads, 10 teams), marked as estimated. Weekly projections are read once a position, when you own one there. No league = the season's projection spread evenly, so only byes separate players ("Byes only").
+
 ## The Backup rule (2026-12-01, branch ff-backup)
 **What was wrong, measured on 1241838 (weeks 1–12):** 80 pairs, 103 players showed a line. Today's NFL team was used for every week (Brissett/Jackson, Jones/Penix were not teammates in the weeks counted), and the starter was whoever scored more a game (Pierce, 3 games, over Barkley, 9). 30 of the 80 had a single week without the starter or no week with, 20 printed a figure that did not rise, 50 were WRs.
 
