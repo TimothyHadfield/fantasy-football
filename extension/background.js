@@ -73,7 +73,7 @@
 // The lineup rules live in their own file so they can be tested without a
 // browser. A classic worker loads a second script this way, and it must happen
 // here, synchronously, at the top.
-importScripts('lineup-guard.js', 'lineup-core.js', 'value-core.js', 'injury-core.js', 'pickup-guard.js', 'drop-guard.js', 'ir-guard.js', 'autopilot.js');
+importScripts('lineup-guard.js', 'lineup-core.js', 'value-core.js', 'injury-core.js', 'pickup-guard.js', 'drop-guard.js', 'ir-guard.js', 'autopilot.js', 'practice.js');
 
 const READ_HOST = 'https://lm-api-reads.fantasy.espn.com';
 const API_PREFIX = '/apis/v3/games/ffl/';
@@ -835,7 +835,9 @@ async function canSetLineup(sender) {
 //   - the SITE ASKS: Notifications > Autopilot, sent here as AUTOPILOT_SET by
 //     the live site's top-level tab alone (never localhost, never the popup);
 //   - the EXTENSION ALLOWS: the popup's own switch for that decision.
-// Either one off and nothing runs, and the alarms are taken down.
+// Asked for but not allowed is PRACTICE (0.7.0, practice.js): the move is
+// written down and nothing is sent. Not asked for: nothing runs, and with
+// nothing asked for the alarms are taken down.
 //
 // WHEN IT RUNS (autopilot.js): 10 and 2 minutes before every kickoff this week
 // at which one of his players plays; every 30 minutes; and when a page of the
@@ -878,6 +880,31 @@ async function apSwitches() {
 function apOn(state, allow) {
   const set = Boolean(state.cfg);
   return Object.fromEntries(Autopilot.DECISIONS.map((d) => [d, set && state.ask[d] === true && allow[d] === true]));
+}
+
+/** Which decisions are only practised: asked for by the site, NOT allowed in the popup. Never one of `apOn`'s. */
+function apPractice(state, allow) {
+  const set = Boolean(state.cfg);
+  return Object.fromEntries(Autopilot.DECISIONS.map((d) => [d, set && state.ask[d] === true && allow[d] !== true]));
+}
+
+/** Does anything run at all, for real or in practice? (Then the alarms are up.) */
+function apAny(state, allow) {
+  return [apOn(state, allow), apPractice(state, allow)].some((m) => Object.values(m).some(Boolean));
+}
+
+/**
+ * The readings of the mode a drop is NOT in are forgotten: practice's while
+ * drops are allowed, the real ones while they are not. So a real drop always
+ * has its two readings, a day apart, after the permission was turned on.
+ */
+function apDropReadings(state, allow) {
+  if (allow.drops === true) {
+    Practice.clearDrops(state.practice);
+  } else {
+    state.seen = {};
+    state.looked = {};
+  }
 }
 
 // One run at a time: a second waits for the first, so two never read and write
@@ -973,6 +1000,56 @@ async function apWireWeek(cfg, week, fresh) {
   return res.ok ? Autopilot.wireOf(res.data, week) : null;
 }
 
+/**
+ * The Value scan: reads only. What it keeps between runs (`future`) is the
+ * caller's own, so practice and the real run never share it.
+ * @returns {Promise<{found?:Object, future?:Object, reason?:string}>}
+ */
+async function apScan({ cfg, league, week, now, plan, future, skip: barred }) {
+  const skip = (reason) => ({ reason });
+  const base = await apBase(cfg);
+  if (!base) return skip('no-lines');
+  const weeks = Autopilot.weeksLeft(league);
+  if (!weeks.length || !plan) return skip('read-failed');
+
+  const roster = Autopilot.rosterOf(league, cfg.teamId, week);
+  const sig = roster.map((p) => p.playerId).sort((a, b) => a - b).join(',');
+  // Later weeks' projections move slowly: kept for six hours, for this squad.
+  const kept = future && future.sig === sig && future.week === week
+    && now - future.madeAt >= 0 && now - future.madeAt < Autopilot.PLAN_MAX_AGE_MS
+    && weeks.slice(1).every((w) => future.weeks && future.weeks[w]);
+  if (!kept) {
+    future = { sig, week, madeAt: now, weeks: {} };
+    for (const w of weeks.slice(1)) {
+      const [squad, wire] = await Promise.all([apRosterWeek(cfg, w), apWireWeek(cfg, w, false)]);
+      if (!squad || !wire) return skip('read-failed');
+      const proj = {};
+      for (const m of wire) proj[m.playerId] = m.projected;
+      future.weeks[w] = { squad, wire: proj };
+    }
+  }
+  // Who is a free agent is this week's question, asked now.
+  const wireNow = await apWireWeek(cfg, week, true);
+  if (!wireNow) return { reason: 'read-failed', future };
+
+  const rosterWeeks = {};
+  for (const p of roster) {
+    const byWeek = { [week]: p.projected };
+    for (const w of weeks.slice(1)) byWeek[w] = future.weeks[w].squad[p.playerId] ?? null;
+    rosterWeeks[p.playerId] = byWeek;
+  }
+  const wire = wireNow.map((m) => {
+    const byWeek = { [week]: m.projected };
+    for (const w of weeks.slice(1)) byWeek[w] = future.weeks[w].wire[m.playerId] ?? null;
+    return { ...m, byWeek };
+  });
+
+  const found = Autopilot.pickCandidate({
+    base, weeks, week, byes: plan.byes, slots: Autopilot.slotsOf(league), roster, rosterWeeks, wire, skip: barred,
+  });
+  return { found, future };
+}
+
 /** The pickup decision for one run. Never throws past its caller's catch. */
 async function apPickup(state, league, week, now, { force }) {
   const cfg = state.cfg;
@@ -990,49 +1067,11 @@ async function apPickup(state, league, week, now, { force }) {
   if (!force && now - state.scanAt >= 0 && now - state.scanAt < Autopilot.SCAN_EVERY_MS) return skip('recent');
   state.scanAt = now;
 
-  const base = await apBase(cfg);
-  if (!base) return skip('no-lines');
-  const weeks = Autopilot.weeksLeft(league);
-  if (!weeks.length || !state.plan) return skip('read-failed');
-
-  const roster = Autopilot.rosterOf(league, cfg.teamId, week);
-  const sig = roster.map((p) => p.playerId).sort((a, b) => a - b).join(',');
-  // Later weeks' projections move slowly: kept for six hours, for this squad.
-  let future = state.future;
-  const kept = future && future.sig === sig && future.week === week
-    && now - future.madeAt >= 0 && now - future.madeAt < Autopilot.PLAN_MAX_AGE_MS
-    && weeks.slice(1).every((w) => future.weeks && future.weeks[w]);
-  if (!kept) {
-    future = { sig, week, madeAt: now, weeks: {} };
-    for (const w of weeks.slice(1)) {
-      const [squad, wire] = await Promise.all([apRosterWeek(cfg, w), apWireWeek(cfg, w, false)]);
-      if (!squad || !wire) return skip('read-failed');
-      const proj = {};
-      for (const m of wire) proj[m.playerId] = m.projected;
-      future.weeks[w] = { squad, wire: proj };
-    }
-    state.future = future;
-  }
-  // Who is a free agent is this week's question, asked now.
-  const wireNow = await apWireWeek(cfg, week, true);
-  if (!wireNow) return skip('read-failed');
-
-  const rosterWeeks = {};
-  for (const p of roster) {
-    const byWeek = { [week]: p.projected };
-    for (const w of weeks.slice(1)) byWeek[w] = future.weeks[w].squad[p.playerId] ?? null;
-    rosterWeeks[p.playerId] = byWeek;
-  }
-  const wire = wireNow.map((m) => {
-    const byWeek = { [week]: m.projected };
-    for (const w of weeks.slice(1)) byWeek[w] = future.weeks[w].wire[m.playerId] ?? null;
-    return { ...m, byWeek };
-  });
-
   const refused = state.refused && state.refused.week === week && Array.isArray(state.refused.ids) ? state.refused.ids : [];
-  const found = Autopilot.pickCandidate({
-    base, weeks, week, byes: state.plan.byes, slots: Autopilot.slotsOf(league), roster, rosterWeeks, wire, skip: refused,
-  });
+  const scan = await apScan({ cfg, league, week, now, plan: state.plan, future: state.future, skip: refused });
+  if (scan.future) state.future = scan.future;
+  if (!scan.found) return skip(scan.reason);
+  const found = scan.found;
   state.waiting = found.waiting;
   const pick = found.pick;
   if (!pick) return { act: 'none' };
@@ -1182,13 +1221,64 @@ function apLineup(state, league, week, now) {
 }
 
 /**
+ * The decisions only practised, after the real ones. Hands practice.js the
+ * practice state, the log, and READS: nothing that writes, and no other part
+ * of what is kept (the refusals are copies).
+ */
+async function apPractise(state, league, week, now, { practice, due, force }) {
+  const cfg = state.cfg;
+  const plan = state.plan;
+  const ids = (kept) => (kept && kept.week === week && Array.isArray(kept.ids) ? [...kept.ids] : []);
+  try {
+    return await Practice.run({
+      p: state.practice, log: state.log, on: practice, due, force, cfg, league, week, now, plan,
+      reads: {
+        swid: readSwid,
+        scan: ({ future, skip }) => apScan({ cfg, league, week, now, plan, future, skip }),
+        proof: (playerId) => dropProof(cfg, league, playerId),
+        player: async (playerId) => {
+          const one = await espnFetch(
+            leagueUrl({ season: cfg.season, leagueId: cfg.leagueId, views: ['kona_player_info'], scoringPeriodId: week }),
+            { players: { filterIds: { value: [playerId] } } },
+            { fresh: true }
+          );
+          return ((one.ok && one.data && one.data.players) || []).find((x) => x && x.player && x.player.id === playerId) || null;
+        },
+      },
+      refused: { ir: ids(state.irRefused), pickups: ids(state.refused), drops: [...state.noDrop] },
+    });
+  } catch {
+    return { act: 'skip', reason: 'error' };
+  }
+}
+
+/** A finished week's lineup rows get their points: one read of that week's scores, once. */
+async function apScore(state, week) {
+  const cfg = state.cfg;
+  const w = Practice.weekToScore(state.log, cfg, week);
+  if (w === null) return;
+  const res = await espnFetch(leagueUrl({
+    season: cfg.season, leagueId: cfg.leagueId, views: ['mRoster'], scoringPeriodId: w, rosterForTeamId: cfg.teamId,
+  }), null, { fresh: true });
+  if (!res.ok) return;
+  Practice.score(state.log, {
+    cfg, week: w, actuals: Practice.actualsOf(res.data, cfg.teamId, w), byes: (state.plan && state.plan.byes) || null,
+  });
+}
+
+/**
  * ONE RUN. `force`: the site's switch was just turned on. `alarm`: a kickoff
  * alarm rang. Either skips the two-minute spacing between checks.
  */
 async function apRun({ force = false, alarm = false } = {}) {
   const state = await apLoad();
-  const on = apOn(state, await apSwitches());
-  if (!Object.values(on).some(Boolean)) {
+  // Fixed here for the whole run: what is practice stays practice (it holds
+  // nothing that could write), and every real write asks its switch again.
+  const allow = await apSwitches();
+  const on = apOn(state, allow);
+  const practice = apPractice(state, allow);
+  apDropReadings(state, allow);
+  if (!apAny(state, allow)) {
     await apAlarms(state, false);
     return { act: 'off' };
   }
@@ -1199,7 +1289,11 @@ async function apRun({ force = false, alarm = false } = {}) {
   const lineupDue = on.lineups && (urgent || !recent(state.memory && state.memory.checkedAt));
   // The roster decisions (IR moves, the drop, the pickup) share one spacing.
   const rosterDue = (on.ir || on.drops || on.pickups) && (urgent || !recent(state.pickAt));
-  if (!lineupDue && !rosterDue) {
+  const due = {
+    lineups: practice.lineups && (urgent || !recent(state.practice.lineupAt)),
+    roster: (practice.ir || practice.drops || practice.pickups) && (urgent || !recent(state.practice.at)),
+  };
+  if (!lineupDue && !rosterDue && !due.lineups && !due.roster) {
     await apAlarms(state, true);
     return { act: 'skip', reason: 'recent' };
   }
@@ -1248,8 +1342,20 @@ async function apRun({ force = false, alarm = false } = {}) {
   }
   if (on.lineups && league && (lineupDue || wrote)) {
     try { out.lineup = await apLineup(state, league, week, now); } catch { out.lineup = { act: 'skip', reason: 'error' }; }
+    try {
+      if (out.lineup.act === 'set' || out.lineup.act === 'failed') {
+        Practice.noteRealLineup(state.log, {
+          cfg, week, now, act: out.lineup.act, reason: out.lineup.reason, moves: out.lineup.moves,
+          players: Autopilot.rosterOf(league, cfg.teamId, week), byes: (state.plan && state.plan.byes) || null,
+        });
+      }
+    } catch { /* the log is never the run's problem */ }
   }
 
+  // What really happened is kept before anything below reads ESPN again.
+  await apSave(state);
+  if (league && (due.lineups || due.roster)) out.practice = await apPractise(state, league, week, now, { practice, due, force });
+  try { await apScore(state, week); } catch { /* asked again on the next run */ }
   await apSave(state);
   await apAlarms(state, true);
   return out;
@@ -1257,19 +1363,24 @@ async function apRun({ force = false, alarm = false } = {}) {
 
 /** What the live site is shown: the switches, and what the last runs did. No SWID, no cookie. */
 async function apView(state) {
+  const allow = await apSwitches();
+  // Who waits, is stuck or looks out is the real run's news: not while it is not allowed.
+  const news = (d, list) => (allow[d] ? list : []);
   const next = Autopilot.alarmPlan({ kickoffs: (state.plan && state.plan.kickoffs) || [], now: Date.now() })[0];
   return {
     // Which league and team this is about: the page sent it, and shows nothing kept for another.
     cfg: state.cfg ? { leagueId: String(state.cfg.leagueId), season: state.cfg.season, teamId: state.cfg.teamId } : null,
-    allow: await apSwitches(),
+    allow,
     ask: state.ask,
     memory: state.memory,
     pickups: state.pickups,
-    waiting: state.waiting,
+    waiting: news('pickups', state.waiting),
     drops: state.drops,
-    looksOut: state.looksOut,
+    looksOut: news('drops', state.looksOut),
     irMoves: state.irMoves,
-    stuck: state.stuck,
+    stuck: news('ir', state.stuck),
+    // Practice rows and the lineups really set, with their points (practice.js).
+    log: Practice.viewOf(state.log, state.cfg),
     week: state.plan ? state.plan.week : null,
     next: next ? next.when : null,
   };
@@ -1288,13 +1399,13 @@ async function autopilotSet(msg, sender) {
       const asks = Object.values(parsed.ask).some(Boolean);
       if (state.cfg && !asks) return { ok: true, data: await apView({ ...Autopilot.cleanState(null), cfg: parsed.cfg }) };
       // Another league, season or team: nothing kept for the old one carries over.
-      state = { ...Autopilot.cleanState(null), cfg: parsed.cfg };
+      // (The log is per league and team: it stays, and is shown only for its own.)
+      state = { ...Autopilot.cleanState(null), cfg: parsed.cfg, log: state.log };
     }
     state.ask = parsed.ask;
     state.memory = Autopilot.newerMemory(state.memory, parsed.memory);
     await apSave(state);
-    const on = apOn(state, await apSwitches());
-    await apAlarms(state, Object.values(on).some(Boolean));
+    await apAlarms(state, apAny(state, await apSwitches()));
     return { ok: true, data: await apView(state) };
   });
 }
@@ -1317,8 +1428,7 @@ async function autopilotState(sender) {
 function apWake() {
   return apQueue(async () => {
     const state = await apLoad();
-    const on = apOn(state, await apSwitches());
-    await apAlarms(state, Object.values(on).some(Boolean));
+    await apAlarms(state, apAny(state, await apSwitches()));
   }).catch(() => {});
 }
 
@@ -1335,7 +1445,18 @@ if (chrome.runtime.onStartup) chrome.runtime.onStartup.addListener(() => { apWak
 // A popup switch turned on or off: the alarms follow at once.
 if (chrome.storage.onChanged) {
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes && Object.values(AP_SWITCH).some((key) => key in changes)) apWake();
+    if (area !== 'local' || !changes || !Object.values(AP_SWITCH).some((key) => key in changes)) return;
+    // The drop permission moved, either way: every drop reading starts over.
+    if (ALLOW_DROP_KEY in changes) {
+      apQueue(async () => {
+        const state = await apLoad();
+        Practice.clearDrops(state.practice);
+        state.seen = {};
+        state.looked = {};
+        await apSave(state);
+      }).catch(() => {});
+    }
+    apWake();
   });
 }
 apWake();

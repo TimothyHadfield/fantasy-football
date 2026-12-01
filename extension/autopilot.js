@@ -52,6 +52,8 @@ globalThis.Autopilot = (() => {
   const MAX_ALARMS = 60;
   /** Pickups remembered. */
   const HISTORY_MAX = 20;
+  /** Rows of the log (practice.js) remembered. */
+  const LOG_MAX = 100;
   /** Free agents read per week, most owned first: the Players page's own number. */
   const WIRE_LIMIT = 150;
   const IR_SLOT = 21;
@@ -349,6 +351,17 @@ globalThis.Autopilot = (() => {
   const sameCfg = (a, b) => Boolean(a && b && String(a.leagueId) === String(b.leagueId)
     && Number(a.season) === Number(b.season) && Number(a.teamId) === Number(b.teamId));
 
+  /** Practice's own kept state (practice.js): nothing the real run reads or writes. */
+  function cleanPractice(s) {
+    const o = s && typeof s === 'object' ? s : {};
+    const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+    return {
+      seen: obj(o.seen), looked: obj(o.looked), dropped: Array.isArray(o.dropped) ? o.dropped : [], last: obj(o.last),
+      future: o.future && typeof o.future === 'object' ? o.future : null,
+      scanAt: Number(o.scanAt) || 0, at: Number(o.at) || 0, lineupAt: Number(o.lineupAt) || 0,
+    };
+  }
+
   /** What is kept in chrome.storage.local, made whole (a first run, or an older shape). */
   function cleanState(s) {
     const o = s && typeof s === 'object' && s.v === 1 ? s : {};
@@ -376,6 +389,9 @@ globalThis.Autopilot = (() => {
       irMoves: Array.isArray(o.irMoves) ? o.irMoves.slice(0, HISTORY_MAX) : [],
       stuck: Array.isArray(o.stuck) ? o.stuck : [],
       irRefused: o.irRefused && typeof o.irRefused === 'object' ? o.irRefused : null,
+      // Practice (0.7.0): its own readings, and the log of every move (practice.js).
+      practice: cleanPractice(o.practice),
+      log: Array.isArray(o.log) ? o.log.filter((r) => r && typeof r === 'object').slice(0, LOG_MAX) : [],
     };
   }
 
@@ -511,6 +527,6 @@ globalThis.Autopilot = (() => {
     DECISIONS, projAt, rosterOf, outListed, seenKeep, dropLook, slotsOf, wireOf, parsePro, weeksLeft,
     kickoffTimes, alarmPlan, isKickAlarm, isOurAlarm,
     pickCandidate, parseSet, newerMemory, sameCfg, cleanState, historyAdd,
-    pickupNotes, actionNotes, viewKey, versionAtLeast,
+    pickupNotes, actionNotes, whyNot, viewKey, versionAtLeast,
   };
 })();

@@ -18,10 +18,12 @@ import '../extension/autopilot.js';
 
 const AP = globalThis.Autopilot;
 
-export const { DECISIONS, actionNotes, viewKey, versionAtLeast, sameCfg } = AP;
+export const { DECISIONS, actionNotes, whyNot, viewKey, versionAtLeast, sameCfg } = AP;
 
 /** The first extension whose worker runs autopilot. An older one sets the lineup from the page, as before. */
 export const MIN_VERSION = '0.6.0';
+/** The first whose worker practises what its popup does not allow, and keeps a history (extension/practice.js). */
+export const PRACTICE_VERSION = '0.7.0';
 
 /** The saved switch behind each decision (`ff.prefs` -> `notify.<name>`, per league). */
 export const PREF = { lineups: 'autoLineup', pickups: 'autoPickup', drops: 'autoDrop', ir: 'autoIr' };
@@ -64,10 +66,53 @@ export function keepView(view, cfg, now = Date.now()) {
     looksOut: list('looksOut'),
     irMoves: list('irMoves'),
     stuck: list('stuck'),
+    // Practice rows and the lineups really set (extension 0.7.0).
+    log: list('log'),
   };
 }
 
-/** Did this run change the roster on ESPN? (Then the pages read it again.) */
+/**
+ * THE HISTORY (Tim, 2026-12-01: "what, when, why, points gained or cost"), newest
+ * first: the worker's log (practice rows, and the lineups really set) and the
+ * pickups, drops and IR moves really made — those of `printedWeek` left out,
+ * which "This week" already says. Why = the two numbers that were compared.
+ * Points: a finished week's lineup rows only.
+ *
+ * @returns {Array<{what:string, practice:boolean, at:number, week:number, points:number|null}>}
+ */
+export function historyRows(view, { printedWeek = null } = {}) {
+  const list = (k) => (view && Array.isArray(view[k]) ? view[k] : []).filter((r) => r && typeof r === 'object');
+  const names = (side) => (Array.isArray(side) ? side : []).map((p) => p.name || '?').join(', ');
+  const sum = (side) => (Array.isArray(side) ? side : []).reduce((a, p) => a + (Number(p.proj) || 0), 0);
+  const signed = (v) => `${v < 0 ? '-' : '+'}${Math.abs(v).toFixed(1)}`;
+  const who = (r) => `${r.name || 'a player'}${r.position ? ` (${r.position})` : ''}`;
+  const verb = (r, doing, done) => (r.mode === 'practice' ? `Would ${doing}` : r.ok ? done : `Could not ${doing}`);
+  const join = (...parts) => parts.filter(Boolean).join(' · ');
+  const value = (v) => (Number.isFinite(v) ? v.toFixed(1) : '');
+  const what = (r) => {
+    const no = r.ok ? '' : whyNot(r.reason) || 'refused';
+    if (r.decision === 'lineup') {
+      const over = names(r.out);
+      return join(`${verb(r, 'start', 'Started')} ${names(r.into)}${over ? ` over ${over}` : ''}`, signed(sum(r.into) - sum(r.out)), no);
+    }
+    if (r.decision === 'pickup') {
+      const over = r.over && r.over.name ? ` over ${r.over.name}${value(r.over.value) ? ` ${value(r.over.value)}` : ''}` : '';
+      return join(`${verb(r, 'pick up', 'Picked up')} ${who(r)}`, value(r.value) && `Value ${value(r.value)}${over}`, no);
+    }
+    if (r.decision === 'drop') return join(`${verb(r, 'drop', 'Dropped')} ${who(r)}`, 'out for the season', no);
+    return join(`${verb(r, 'move', 'Moved')} ${who(r)} ${r.kind === 'from-ir' ? 'off IR to the bench' : 'to IR'}`, no);
+  };
+  const real = (k, decision) => list(k).filter((r) => Number(r.week) !== Number(printedWeek ?? NaN))
+    .map((r) => ({ ...r, decision, mode: 'real' }));
+  return [...list('log'), ...real('pickups', 'pickup'), ...real('drops', 'drop'), ...real('irMoves', 'ir')]
+    .sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0))
+    .map((r) => ({
+      what: what(r), practice: r.mode === 'practice', at: Number(r.at) || 0, week: Number(r.week),
+      points: r.decision === 'lineup' && Number.isFinite(r.points) ? r.points : null,
+    }));
+}
+
+/** Did this run change the roster on ESPN? (Then the pages read it again.) A practice run never does. */
 export function wrote(result) {
   const r = result || {};
   const did = (part, act) => Boolean(r[part] && r[part].act === act);
