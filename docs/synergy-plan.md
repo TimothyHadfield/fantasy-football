@@ -16,7 +16,7 @@ If only one thing is built, build the partner list. (Second: the backup line.)
    - Random = mean over ALL pairs of weeks (w, v) of max(a(w), b(v)): what these two would make if their weeks had nothing to do with each other. Exact, no dice.
    - **Synergy = Together − Random.** Positive: one's good weeks fall on the other's bad ones. Two flat players score about 0; two who rise and fall together score below 0. Ends rounded first, then subtracted.
    - Regular season and playoff weeks to come, following the page's existing Playoffs choice.
-2. **Backup** (same NFL team, same position): weeks the starter did not play (`played` from Start avg, else unknown) against weeks both played: what the other scored, with the number of weeks. Facts from finished weeks, never a forecast; a bye is not a missed week. **Which pairs: "The Backup rule", at the end of this file** (the first build's rule was wrong on real data).
+2. **Backup** (same NFL team, same position): weeks the starter did not play (`played` from Start avg, else unknown) against weeks both played: what the other scored, with the number of weeks. Facts from finished weeks, never a forecast; fewer than 1 week without the starter = not shown; a bye is not a missed week. A mere teammate with no missed weeks gets no figure.
 
 ## Where
 Players page, one box "Synergy": choose a player (your roster first; opens on the player of yours with the most to gain from a partner), and a list of partners at that position: Together, Synergy, who holds them (a free agent first, or everyone, by the page's own choice), best first by Together. A row's preview: week by week, both projections, the one who'd start marked. Backup line above the list when there is one. K and D/ST are included here: Tim named DEF, and this is not a trade suggestion.
@@ -57,28 +57,8 @@ Useful at D/ST and QB; at RB, WR and TE it is nearly all byes (80%+ of pairs pri
 - "Most to gain from a partner" = Together with the best free agent minus the better of the two alone. Over the player's own average, it would always open on the worst bench player.
 - A week's game already begun is not a week to come and is left out. A player at 0 or bye in every counted week is nobody's partner (IR quarterbacks would fill the list at the waiver line). A player ESPN gave no number in one counted week is left out.
 - A bye's waiver line can beat the other player's real projection; that week counts the line, as the rule says.
-- Backup direction: was "whoever scored more a game"; replaced the same day, see "The Backup rule".
+- Backup direction: the starter is whoever scored more a game in weeks they played; a week counts only if the other is known to have played. Not for D/ST. Finished weeks, `actual` and (from Start avg) `played` are held in `pastOf`, so it needs no read; until that branch merges `played` is absent and no line shows.
 
 **Proposed, not built:** a Gain column (Together over the better one alone), the last column above. Synergy averages about 0 by construction and is 0 whenever one player starts every week; Gain says what the pairing is worth in points. It already chooses the opening player.
-
-## The Backup rule (2026-12-01, branch ff-backup)
-**What was wrong, measured on 1241838 (weeks 1–12):** 80 pairs, 103 players showed a line. Today's NFL team was used for every week (Brissett/Jackson, Jones/Penix were not teammates in the weeks counted), and the starter was whoever scored more a game (Pierce, 3 games, over Barkley, 9). 30 of the 80 had a single week without the starter or no week with, 20 printed a figure that did not rise, 50 were WRs.
-
-**A line shows only when all of these hold:**
-1. **Teammates that week.** Both stat lines name the same NFL team in the week counted (`gameTeam`, off the actual line's `proTeamId`: present on all 1,866 finished roster lines), and they are teammates today. Unknown = the week is not counted.
-2. **The larger role.** In weeks both played, ESPN projected the starter at least 1.5 times the other. The projection, not the score: it is made before the game, so neither one big game nor a long absence can flip it. Compared to the tenth.
-3. **At least two weeks without the starter and two with.**
-4. **Raised.** Without the starter the other scored more (on the printed figures) AND ESPN projected them higher.
-5. **QB, RB and TE only.** Several WRs play at once, so whose backup one is cannot be told.
-
-**Why, measured on all 846 QB/RB/WR/TE (hold-out: a raise found in two weeks of each side, does it hold in the pair's other weeks?):** WR 60% at 1× (56% for any two teammates: near a coin flip); RB 65–69%; TE 81–87% at two weeks but 58–60% at one (small); QB 4 of 4. Any role multiple from 1 to 3 predicts alike at RB (65–69%), so 1.5 is a choice of meaning, not a fitted number: below it they share the job. Three weeks instead of two was no better (59–68%) and loses pairs.
-
-**Kept on 1241838: 8 pairs, 16 players.** Allen without Hall 15.2 (5) · with 6.6 (4) (11.1 against 7.4 projected: kept by the tenth, 1.4999 unrounded); Lock without Darnold 16.5 (3) · with 4.3 (3); Coleman without Harvey 18.5 (5) · 4.0 (2); Knight without Love 6.2 (5) · 0.6 (6); Lloyd without Jacobs 5.8 (8) · 3.3 (2); Kiner without Henderson 4.3 (5) · 2.4 (6); Kamara without Etienne 10.4 (5) · 6.5 (5); Marks without Montgomery 8.2 (4) · 7.4 (6).
-
-**Dropped: the other 72 of 80 (50 WR).** Close calls: Wilson without Price (1.49 times); Jones without Mason (1.04); Demercado without Montgomery (raised in points, not in projection); Price without Charbonnet and Mayer without Bowers (not raised).
-
-**Johnson / Walker: genuine, passes the rule on ESPN's full lines** (without 32.1, 22.3, 17.6 = 24.0 (3); with 6.7 (8); projected 18.4 to 4.7), **but does not show on 1241838**: Johnson was neither rostered nor on this wire read in weeks 1–10, so the page holds one side only (weeks without). It shows where the page holds the weeks.
-
-**Known limits:** a week in which a third player was also out is not separated. A finished week stored before this field (or synced from such a browser) has no `gameTeam`, is read again at most once (three days after it closed), and otherwise hides the line; stored weeks before Start avg had the same gap with `played`. `season.looseLine` (weeks on no roster) is not used: it keeps no team.
 
 Not done: PROGRESS.md (the manager's merge).

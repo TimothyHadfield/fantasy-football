@@ -34,6 +34,8 @@ const EXPECTED = [
   'Future proj diff',
   // The December wave (Tim, 2026-11-30), phase E.
   'Where wins come from',
+  // Phase F.
+  'ESPN’s projections',
   'Early season',
   'Weekly scores',
   'Weekly luck — actual minus projected',
@@ -177,6 +179,7 @@ for (const [title, id] of [
   ['Roster strength', 'panelStrength'],
   ['Future proj diff', 'panelProjDiff'],
   ['Where wins come from', 'panelWins'],
+  ['ESPN’s projections', 'panelProjAcc'],
   ['Early season', 'panelEarly'],
   ['Weekly scores', 'panelWeekly'],
   ['Weekly luck — actual minus projected', 'panelLuck'],
@@ -195,6 +198,36 @@ for (const [title, id] of [
     assert(!/[▲▼]/.test(cells[3]), `${name}: Total is coloured`);
   }
   assert(document.getElementById('winMsg').hasAttribute('hidden'), 'a whole season shows a left-out line');
+}
+
+// --------------------------------------- ESPN's projections (December wave, F)
+{
+  const $id = (id) => document.getElementById(id);
+  const cells = (sel) => [...document.querySelectorAll(sel)].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent.trim()));
+  const pos = cells('#paPos tbody tr');
+  assert(pos.map((r) => r[0]).join() === 'QB,RB,WR,TE,K,D/ST', `ESPN's projections rows: ${pos.map((r) => r[0])}`);
+  const n = (v) => Number(v.replace(/,/g, ''));
+  const all = cells('#paPos tfoot tr')[0];
+  assert(n(all[1]) === pos.reduce((a, r) => a + n(r[1]), 0) && n(all[1]) > 1000, `the All row counts ${all[1]}`);
+  for (const id of ['paOver', 'paUnder']) {
+    const rows = cells(`#${id} tbody tr`);
+    assert(rows.length === 10, `#${id} has ${rows.length} rows`);
+    assert(rows.every((r) => n(r[2]) >= 5), `#${id} lists a player with under 5 games`);
+    assert(rows.every((r) => (id === 'paOver' ? /^(−|0\.0)/ : /^(\+|0\.0)/).test(r[3])), `#${id}: ${rows.map((r) => r[3])}`);
+    assert([...document.querySelectorAll(`#${id} a.pref`)].every((a) => a.getAttribute('data-tip')), `#${id}: a name without its preview`);
+  }
+  const shown = () => ['paPos', 'paOver', 'paUnder'].filter((id) => !$id(id).parentNode.hasAttribute('inert')).join();
+  assert(shown() === 'paPos', `opens on ${shown()}`);
+  const click = (v) => $id('paView').querySelector(`[data-view="${v}"]`).dispatchEvent(new document.defaultView.Event('click', { bubbles: true }));
+  click('over');
+  assert(shown() === 'paOver', `Over shows ${shown()}`);
+  click('under');
+  assert(shown() === 'paUnder', `Under shows ${shown()}`);
+  assert((JSON.parse(globalThis.localStorage.getItem('ff.prefs') || '{}'))['stats.projAccView'] === 'under', 'the view is not remembered');
+  click('positions');
+  assert(/rostered players only/i.test($id('paLede').textContent), 'the box does not say rostered players only');
+  assert(!/\bm[ae]n\b/i.test($id('panelProjAcc').textContent), 'the box says man or men');
+  assert($id('paMsg').hasAttribute('hidden'), 'a whole season shows a left-out line');
 }
 
 // ------------------------------------------------ the view switches (2026-10-08)

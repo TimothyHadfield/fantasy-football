@@ -39,8 +39,8 @@
       "assertions": 152
     },
     "test-bye-rule.mjs": {
-      "assertions": 85,
-      "scenarios": 11
+      "assertions": 89,
+      "scenarios": 12
     },
     "test-assumed-trade.mjs": {
       "assertions": 115,
@@ -120,7 +120,7 @@
       "scenarios": 7
     },
     "stats-order.mjs": {
-      "assertions": 1189
+      "assertions": 1208
     },
     "opp-check.mjs": {
       "scenarios": 7
@@ -291,6 +291,9 @@
     "test-win-sources.mjs": {
       "assertions": 595
     },
+    "test-proj-accuracy.mjs": {
+      "assertions": 65
+    },
     "stats-fit.mjs": {
       "assertions": 170
     },
@@ -341,7 +344,7 @@
       "assertions": 53
     },
     "test-synergy.mjs": {
-      "assertions": 112
+      "assertions": 88
     },
     "pa-check.mjs": {
       "assertions": 49,

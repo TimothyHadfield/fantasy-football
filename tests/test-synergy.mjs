@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { moduleUrl, REPO } from './repo.mjs';
 
-const { runOf, pair, gainOver, backup, byTogether, MIN_WEEKS, BACKUP_POS } = await import(moduleUrl('js/synergy.js'));
+const { runOf, pair, gainOver, backup, byTogether, MIN_WEEKS } = await import(moduleUrl('js/synergy.js'));
 
 let pass = 0;
 let fail = 0;
@@ -88,96 +88,33 @@ is(gainOver(run([12, 12]), run([8, 8])), 0, 'nothing over the better one');
   is(rows.slice().sort(byTogether).map((r) => [r.together, r.synergy]), [[20, 2.5], [20, 0], [12, 1]], 'Together first, then Synergy');
 }
 
-// ---- the backup: weeks 1-8, bye 5. The starter is out in 3 and 4.
-const TEAM = 12;
-const line = (played, actual, proj = 12, team = TEAM) => ({ played, actual, proj, team });
-const S = [line(true, 20), line(true, 16), line(false, 0, 0), line(false, 0, 0), line(false, 0, 0), line(true, 18), line(null, 0), line(true, 14)];
-const B = [line(true, 4, 4), line(true, 6, 4), line(true, 15, 10), line(true, 18, 10), line(false, 0, 0), line(true, 2, 4), line(true, 30, 4), line(false, 0, 4)];
+// ---- the backup: weeks 1–8, bye 5. The starter is out in 3 and 4.
+const line = (played, actual) => ({ played, actual });
+const S = [line(true, 20), line(true, 16), line(false, 0), line(false, 0), line(false, 0), line(true, 18), line(null, 0), line(true, 14)];
+const B = [line(true, 4), line(true, 6), line(true, 15), line(true, 18), line(false, 0), line(true, 2), line(true, 30), line(false, 0)];
 const WEEKS = [1, 2, 3, 4, 5, 6, 7, 8];
-const bk = (a, b, bye = 5) => backup({ weeks: WEEKS.slice(0, a.length), a: (w) => a[w - 1], b: (w) => b[w - 1], bye });
+const bk = (a, b, bye = 5) => backup({ weeks: WEEKS, a: (w) => a[w - 1], b: (w) => b[w - 1], bye });
 // without: (15 + 18) / 2 = 16.5; both played: weeks 1, 2, 6 = (4 + 6 + 2) / 3 = 4
 is(bk(S, B), { starter: 'a', without: 16.5, n: 2, withBoth: 4, nBoth: 3 }, 'without the starter 16.5 (2), with 4.0 (3)');
 is(bk(B, S), { starter: 'b', without: 16.5, n: 2, withBoth: 4, nBoth: 3 }, 'the same pair the other way round');
 {
   const B5 = B.slice();
-  B5[4] = line(true, 40, 4);   // a line on the bye (a read can carry anything): not a missed week
+  B5[4] = line(true, 40);   // a line on the bye (a read can carry anything): not a missed week
   is(bk(S, B5).n, 2, 'a bye is not a missed week');
   is(bk(S, B5, null).n, 3, '(with the bye unknown it is a week they did not play)');
 }
 is(bk(S.map((l) => (l.played ? l : line(null, 0))), B), null, 'played unknown (an older copy): no figure, never "missed"');
 is(bk(S.map((l) => (l.played === false ? null : l)), B), null, 'no line held: no figure');
 is(bk(S.map(() => line(true, 20)), B), null, 'a starter who missed nothing: no figure');
-is(bk(S, B.map((l, i) => (i === 2 || i === 3 ? line(false, 0, 4) : l))), null, 'a backup who did not play then: no figure');
+is(bk(S, B.map((l, i) => (i === 2 || i === 3 ? line(false, 0) : l))), null, 'a backup who did not play then: no figure');
 {
   const zero = B.slice();
-  zero[3] = line(true, 0, 10);  // played and scored nothing: a real 0 -> (15 + 0) / 2
+  zero[3] = line(true, 0);  // played and scored nothing: a real 0 -> (15 + 0) / 2
   is([bk(S, zero).without, bk(S, zero).n], [7.5, 2], 'a real 0 counts');
 }
-// Never together: the starter in weeks 1-2, the backup in 3-4.
-is(bk([1, 2, 3, 4].map((w) => line(w < 3, w < 3 ? 15 : 0)), [1, 2, 3, 4].map((w) => line(w >= 3, w >= 3 ? 10 : 0, 8))),
-  null, 'never both played: nothing says who the starter is');
-
-// ---- pairs that are not one (each was drawn on the live site, 2026-12-01)
-// [scored, projected, team]; '-' = did not play, null = no line. Scores and teams are ESPN's on public
-// league 1241838; the projections are round ones near ESPN's (Walker and Johnson: ESPN's own).
-const weeksOf = (team, ...ws) => ws.map((x) => (x === null ? null : x === '-' ? line(false, 0, 0, team) : line(true, x[0], x[1], x[2] ?? team)));
-{
-  // One good game is not a starter (Pierce, week 6) and the man who started is not raised by his absence.
-  const barkley = weeksOf(21, [8.5, 14], [2.5, 14], [8.5, 13], [1.5, 13], '-', '-', [14.1, 13], [11.9, 13], [8.2, 13], null, [13.5, 13], [0.7, 12]);
-  const pierce = weeksOf(21, null, null, null, null, [2.2, 5], [13.0, 8], [11.3, 3], '-', '-', null, '-', '-');
-  const weeks = [...Array(12).keys()].map((i) => i + 1);
-  is(backup({ weeks, a: (w) => barkley[w - 1], b: (w) => pierce[w - 1], bye: 10 }), null, 'a starter of one game: no line');
-}
-{
-  // Brissett: team 22 to week 8, team 33 since; Jackson 33 all year, out 5-7 and 9-12.
-  const brissett = weeksOf(33, ...[16.5, 6.5, 25.6, 10.4, 24.8, 6.9, 16.5, 3.5].map((v) => [v, 14, 22]), null, [11.8, 14], [13.7, 14], [14.4, 14]);
-  const jackson = weeksOf(33, [25, 21], [14.8, 21], [20.4, 22], [18.9, 22], '-', '-', '-', [0, 21], '-', '-', '-', '-');
-  const weeks = [...Array(12).keys()].map((i) => i + 1);
-  is(backup({ weeks, a: (w) => brissett[w - 1], b: (w) => jackson[w - 1] }), null, 'a traded player: weeks on the other team are not weeks with them');
-  // The same weeks had they been teammates throughout: 14.7 without (6) against 12.5 with (5): so it is the team that hides it.
-  const stayed = brissett.map((l, i) => l && { ...l, team: 33, proj: i < 4 || i === 7 ? 2 : 14 });
-  is(backup({ weeks, a: (w) => stayed[w - 1], b: (w) => jackson[w - 1] })?.n, 6, '(teammates all year, it would show)');
-}
-is(bk(S.map((l, i) => ({ ...l, team: i < 2 ? 30 : TEAM })), B), null, 'one shared week with: the weeks before the move are gone');
-is(bk(S.map((l) => ({ ...l, team: null })), B), null, 'the team of a week unknown (an older copy): no line');
-is(bk(S.map((l) => ({ ...l, team: undefined })), B.map((l) => ({ ...l, team: undefined }))), null, 'both unknown is not "the same team"');
-is(bk(S.map((l) => ({ ...l, proj: null })), B), null, 'no projection held: the role is not known, no line');
-// Both play: a pair of quarterbacks, or of co-starters, projected alike.
-is(bk(S, B.map((l, i) => (l.played && ![2, 3].includes(i) ? { ...l, proj: 9 } : l))), null, 'both playing: 12 against 9 is not a starter and a backup');
-is(bk(S, B.map((l, i) => (l.played && ![2, 3].includes(i) ? { ...l, proj: 8 } : l))).n, 2, '(12 against 8 is: exactly one and a half times)');
-is(bk(S.map((l) => (l.played ? { ...l, proj: 11.1 } : l)), B.map((l, i) => (l.played && ![2, 3].includes(i) ? { ...l, proj: 7.4001 } : l)))?.n, 2, '(11.1 against 7.4001: the tenth decides)');
-is(bk(S, B.map((l, i) => (l.played && ![2, 3].includes(i) ? { ...l, proj: 0 } : l))).starter, 'a', 'a backup ESPN projects at 0');
-is(bk(S.map((l) => ({ ...l, proj: 0 })), B.map((l) => ({ ...l, proj: 0 }))), null, 'both at 0: nobody is the starter');
-// The starter is the larger role even when the backup has scored more a game.
-is(bk(S.map((l) => (l.played ? { ...l, actual: 3 } : l)), B)?.starter, 'a', 'the starter is who ESPN projects, not who scored more');
-// Too few weeks, on each side.
-is(bk(S.map((l, i) => (i === 3 ? line(true, 15) : l)), B), null, 'one week without: no line');
-is(bk(S, B.map((l, i) => (i === 1 || i === 5 ? line(false, 0, 4) : l))), null, 'one week with: no line');
-// Not raised: the starter's absence has to lift the other.
-is(bk(S, B.map((l, i) => (i === 2 || i === 3 ? { ...l, actual: 3 } : l))), null, 'scored less without: no line');
-is(bk(S, B.map((l, i) => (i === 2 || i === 3 ? { ...l, actual: 4.04 } : l))), null, 'the same on the printed figures: no line');
-is(bk(S, B.map((l, i) => (i === 2 || i === 3 ? { ...l, proj: 4 } : l))), null, 'ESPN did not project them higher: no line');
-is(BACKUP_POS, ['QB', 'RB', 'TE'], 'not WR (several play at once), K or D/ST');
-{
-  // Emmett Johnson behind Kenneth Walker III, weeks 1-12 as ESPN had them (bye 5):
-  // without 32.1, 22.3, 17.6 = 24.0; with 7.8 4.5 1.7 1.5 3.4 2.7 22.8 9.4 = 53.8 / 8 = 6.7
-  const walker = weeksOf(12, [32.6, 13.3], [20.8, 16.4], [20.3, 19.3], [30.4, 18.9], null, [26.9, 21.9], [7.7, 17.7], [10.4, 18.4], [34.3, 21.5], '-', '-', '-');
-  const johnson = weeksOf(12, [7.8, 2.6], [4.5, 5.8], [1.7, 5.4], [1.5, 4.6], null, [3.4, 4.7], [2.7, 4.5], [22.8, 4.1], [9.4, 6.3], [32.1, 16.7], [22.3, 18.9], [17.6, 16.3]);
-  const weeks = [...Array(12).keys()].map((i) => i + 1);
-  is(backup({ weeks, a: (w) => johnson[w - 1], b: (w) => walker[w - 1], bye: 5 }),
-    { starter: 'b', without: 24, n: 3, withBoth: 6.7, nBoth: 8 }, 'Johnson without Walker 24.0 (3), with 6.7 (8)');
-}
-// The team is read off that week's own line, never off the man.
-{
-  const { gameTeamField, parseFreeAgent } = await import(moduleUrl('js/espn.js'));
-  const act = (o) => ({ statSourceId: 0, statSplitTypeId: 1, scoringPeriodId: 3, appliedTotal: 5, stats: { 210: 1 }, ...o });
-  const fa = (stats) => parseFreeAgent({ player: { id: 1, defaultPositionId: 1, proTeamId: 33, stats } }, 3);
-  is([fa([act({ proTeamId: 22 })]).gameTeam, fa([act({ proTeamId: 22 })]).proTeamId], [22, 33], 'a wire line: the team that week, and today\'s');
-  is(['gameTeam' in fa([act({ proTeamId: 0 })]), 'gameTeam' in fa([])], [false, false], 'absent when the line does not say, or there is none');
-  is(gameTeamField({ statSourceId: 1, proTeamId: 22 }), {}, 'a projection line says nothing');
-  const src = readFileSync(`${REPO}/js/season.js`, 'utf8');
-  is(/espn\.gameTeamField\(weekActual\)/.test(src), true, 'and the rosters read keeps it');
-}
+// Never together: the starter in weeks 1–2, the backup in 3–4.
+is(backup({ weeks: [1, 2, 3, 4], a: (w) => line(w < 3, w < 3 ? 15 : 0), b: (w) => line(w >= 3, w >= 3 ? 10 : 0) }),
+  { starter: 'a', without: 10, n: 2, withBoth: null, nBoth: 0 }, 'never both played: the one figure alone');
 
 // ---- the box asks ESPN for nothing
 {

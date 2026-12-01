@@ -2582,3 +2582,23 @@ table.syn-card tfoot td.name { border-right: none; }
 .syn-card td.syn-on { font-weight: 650; }
 .syn-card td.syn-on span { border-bottom: 1px solid var(--accent); }
 @media (max-width: 760px) { .syn-table { width: 100%; min-width: 0; } }
+
+/* ESPN'S PROJECTIONS (Stats, 2026-12-01, js/proj-accuracy-page.js). The three
+ * views share one grid cell; the ones not showing are invisible, not removed. */
+#panelProjAcc [hidden] { display: none; }
+.pa-swap { display: grid; margin-top: 10px; align-items: start; }
+.pa-swap > * { grid-area: 1 / 1; min-width: 0; }
+.pa-swap > [aria-hidden="true"] { visibility: hidden; }
+.pa-swap td[data-pa] { cursor: help; }
+.pa-swap td[data-pa]:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.pa-swap td small { display: block; font-size: 10px; line-height: 1.1; color: var(--dim); }
+.pa-swap a.pref { color: inherit; text-decoration: none; }
+.pa-swap a.pref:hover { color: var(--accent-hi); text-decoration: underline; text-underline-offset: 2px; }
+@media (max-width: 760px) {
+  .pa-swap table { table-layout: fixed; width: 100%; min-width: 0; }
+  .pa-swap th, .pa-swap td { padding-left: 3px; padding-right: 3px; }
+  .pa-swap th:not(.name) { width: 56px; }
+  .pa-swap #paPos th:nth-child(3), .pa-swap th:nth-child(4) { width: 64px; }
+  .pa-swap #paPos th:nth-child(3) { width: 88px; }
+  .pa-swap td.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}

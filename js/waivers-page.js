@@ -1645,7 +1645,6 @@ function absorbPastWire(players, week) {
       // A wire synced before the parse kept actuals has none: unknown, not 0.
       actual: typeof p.actual === 'number' ? p.actual : null,
       played: typeof p.played === 'boolean' ? p.played : null,
-      gameTeam: p.gameTeam ?? null,
       pre: pregameOf(p),
       injuryStatus: p.injuryStatus || null,
     });
@@ -1663,7 +1662,6 @@ function absorbPastRosters(teams, week) {
         projected: p.projected ?? null,
         actual: typeof p.actual === 'number' ? p.actual : null,
         played: typeof p.played === 'boolean' ? p.played : null,
-        gameTeam: p.gameTeam ?? null,
         pre: pregameOf(p),
         injuryStatus: p.injuryStatus || null,
       });
@@ -1752,7 +1750,6 @@ function pastOf(p, week, wire) {
       projected: hit.projected ?? null,
       actual: typeof hit.actual === 'number' ? hit.actual : null,
       played: hit.played ?? null,
-      gameTeam: hit.gameTeam ?? null,
       pre: hit.pre ?? null,
       status: hit.injuryStatus || p.injuryStatus || null,
     };

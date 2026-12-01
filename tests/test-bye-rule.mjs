@@ -57,7 +57,7 @@ const stat = (week, source, v) => ({ scoringPeriodId: week, statSourceId: source
  *
  * `byeWeek` moves the Lions' bye (to a week already played, for the Stats path).
  */
-function rosterPayload(week, { pastBye = false, byeWeek = BYE_WEEK } = {}) {
+function rosterPayload(week, { pastBye = false, byeWeek = BYE_WEEK, moved = false } = {}) {
   const entry = (id, slot, pos, proTeamId, stats, extra = {}) => ({
     playerId: id,
     lineupSlotId: slot,
@@ -79,6 +79,9 @@ function rosterPayload(week, { pastBye = false, byeWeek = BYE_WEEK } = {}) {
           entry(103, 20, 16, PACKERS, [stat(week, 1, 3)]),                // Packers D/ST, bench
           entry(104, 20, 3, LIONS, [stat(week, 1, week === byeWeek ? 0 : 12)]), // a Lions WR: ESPN's own 0.00
           entry(105, 20, 2, PACKERS, [stat(week, 1, 0)], { injuryStatus: 'OUT' }), // OUT, not a bye
+          // A Lion today, who played this week for the Packers; and the reverse.
+          ...(moved ? [entry(106, 20, 1, LIONS, [stat(week, 1, 18.3), { ...stat(week, 0, 18.5), proTeamId: PACKERS }]),
+            entry(107, 20, 1, PACKERS, [stat(week, 1, 4), { ...stat(week, 0, 0), proTeamId: LIONS }])] : []),
         ]
         : [
           entry(id * 100 + 1, 0, 1, 10 + id, [stat(week, 1, 15 + id)]),
@@ -225,6 +228,19 @@ const SCENARIOS = {
     const d = byId(team1(teams), 102);
     eq(d.projected, 0, 'a past bye week\'s missing D/ST projection is 0');
     eq(d.actual, 9, 'and the actual is still his');
+  },
+
+  // Traded between NFL teams since: the bye is the team he played for, not today's.
+  async moved() {
+    const { season, espn } = await load();
+    installFetch({ moved: true });
+    const t = team1((await season.fetchWeekRosters(BYE_WEEK)).teams);
+    eq(byId(t, 106).projected, 18.3, 'played through his new team\'s bye: his projection stands');
+    eq(byId(t, 107).projected, 0, 'his old team\'s bye, the week he was there: 0');
+    const { teams } = await season.fetchWeekRosters(5);
+    eq(byId(team1(teams), 107).projected, 4, 'and only that week');
+    const free = { id: 903, player: { id: 903, proTeamId: LIONS, stats: [stat(6, 1, 7), { ...stat(6, 0, 5), proTeamId: PACKERS }] } };
+    eq(espn.parseFreeAgent(free, 6, { [LIONS]: 6 }).projected, 7, 'the wire the same');
   },
 
   // The span: one bye read, however many weeks.

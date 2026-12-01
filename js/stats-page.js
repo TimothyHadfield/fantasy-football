@@ -68,6 +68,7 @@ import * as preNow from './pre-vs-now.js';
 import * as dv from './dot-views.js';
 import { missedPoints, completedWeeks } from './week-summary.js';
 import { winSources, printedRow } from './win-sources.js';
+import { drawProjAccuracy } from './proj-accuracy-page.js';
 
 const $ = (id) => document.getElementById(id);
 const prefs = scope('stats');
@@ -391,6 +392,7 @@ function render() {
   renderAccuracy();
   renderFit();
   renderWinSources();
+  renderProjAccuracy();
   renderPreNow();
   renderWeeklyTable();
 
@@ -1284,6 +1286,9 @@ async function refreshOppProj(key) {
     // the roster read already fetched for byes, so this asks ESPN for nothing
     // more; a stub without the read, or a failure, is simply no live record.
     const chances = await liveChances(schedule, weekTeams, floors);
+    // What a 0 means on a player's card: a bye, or ruled out. The same payload.
+    const byes = typeof season.fetchByeWeeks === 'function'
+      ? await Promise.resolve(season.fetchByeWeeks()).catch(() => null) : null;
     // The week being played, for the rest-of-season chart to leave out.
     const open = capture.openWeeks(capture.normalizeSchedule(schedule, { isDemo: false }))[0];
     // A newer run (Sync now pressed while this one was reading) owns
@@ -1291,6 +1296,7 @@ async function refreshOppProj(key) {
     if (stale()) return;
     state.live = { key, chances, week: chances.size && open !== undefined ? open : null };
 
+    state.byes = byes;
     state.oppProj = buildOppProj(key, schedule, weekTeams, floors, floorWeek);
   } catch (err) {
     if (stale()) return;
@@ -1429,6 +1435,7 @@ function afterOppProj() {
   renderOppPanel();
   renderFit();
   renderWinSources();
+  renderProjAccuracy();
   renderPreNow();
 }
 
@@ -2573,6 +2580,22 @@ function renderWinSources() {
   ]);
 }
 
+// ------------------------------------------------------- ESPN's projections
+//
+// js/proj-accuracy-page.js draws it, off the same rosters and finished weeks.
+function renderProjAccuracy() {
+  const s = state.stats;
+  const key = scheduleKey();
+  const here = (x) => Boolean(x) && x.key === key;
+  drawProjAccuracy({
+    held: here(state.weekTeams) ? state.weekTeams.map : null,
+    weeks: noGames() ? [] : s.isDemo ? s.weekNumbers : here(state.sched) ? state.sched.over : null,
+    reading: state.oppPending === key,
+    demo: Boolean(s.isDemo),
+    byes: state.byes,
+  });
+}
+
 // ------------------------------------------- projected against actual (dots)
 
 //
@@ -2933,7 +2956,7 @@ function renderFit() {
     const td = s.isDemo ? dv.sampleTds(p.position, p.y) : isNum(man.td) ? man.td : null;
     if (td === null) noTd++;
     return {
-      ...p, proj: p.x, actual: p.y, td, started: man.started === true,
+      ...p, proTeamId: man.proTeamId ?? null, proj: p.x, actual: p.y, td, started: man.started === true,
       tdPts: td === null ? null : s.isDemo ? td * (p.position === 'QB' ? 4 : 6) : isNum(man.tdPts) ? man.tdPts : td ? null : 0,
       avg: avgs ? avgs.get(String(p.playerId)) ?? null : null,
     };
@@ -2961,6 +2984,7 @@ function renderFit() {
     card: 'player',
     playerId: p.playerId,
     proTeam: p.proTeam,
+    proTeamId: p.proTeamId,
   }));
   clearRuns('fit');
   fitRuns.clear();
@@ -2970,8 +2994,8 @@ function renderFit() {
       const id = `${p.playerId}:${p.week}`;
       if (!fitRuns.has(id)) {
         fitRuns.set(id, registerRun(playerCardFromWeeks(held, {
-          playerId: p.playerId, name: p.name, position: p.position, proTeam: p.proTeam,
-        }, { weeks: cardWeeks, currentWeek: p.week, demo: !!s.isDemo, href: p.href }), 'fit'));
+          playerId: p.playerId, name: p.name, position: p.position, proTeam: p.proTeam, proTeamId: p.proTeamId,
+        }, { weeks: cardWeeks, currentWeek: p.week, demo: !!s.isDemo, href: p.href, byes: state.byes }), 'fit'));
       }
       showCard(fitRuns.get(id), el);
     },
@@ -3301,7 +3325,7 @@ function renderPreNow() {
   if (msg) { msg.textContent = said; setHidden(msg, !said); }
 
   // The cards belong to one set of weeks and one wire: any change retires them.
-  const gen = `${key}|${week}|${held.size}|${wire ? wire.players.length : 'none'}`;
+  const gen = `${key}|${week}|${held.size}|${wire ? wire.players.length : 'none'}|${state.byes ? 'byes' : ''}`;
   if (pvn.cardsFor !== gen) {
     pvn.cardsFor = gen;
     clearRuns('pre');
@@ -3317,7 +3341,7 @@ function renderPreNow() {
       const p = source.get(id) || {};
       const made = playerCardFromWeeks(held, {
         ...p, playerId: r.playerId, name: r.name, position: p.position || r.position, proTeam: r.proTeam,
-      }, { weeks: cardWeeks, currentWeek: week });
+      }, { weeks: cardWeeks, currentWeek: week, byes: state.byes });
       // ESPN's word for a healthy man is no designation at all (as on Home).
       made.ident = made.ident.replace(/ · ACTIVE$/, '');
       pvn.cards.set(id, registerRun(made, 'pre'));

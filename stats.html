@@ -375,6 +375,39 @@ div.panel-note > p:last-child { margin-bottom: 0; }
         <div class="panel-note" id="winNote"></div>
       </details>
     </section>
+    <!-- ESPN'S PROJECTIONS (same ask, phase F). The three views sit in one grid
+         cell, so pressing the switch moves nothing. js/proj-accuracy-page.js. -->
+    <section class="panel" id="panelProjAcc">
+      <h2>ESPN&rsquo;s projections</h2>
+      <p class="lede" id="paLede">Scored minus projected, rostered players only.</p>
+      <div id="paBody">
+        <div class="segmented seg-sm" id="paView" role="group" aria-label="ESPN&rsquo;s projections, shown as">
+          <button type="button" data-view="positions" class="on" aria-pressed="true">Positions</button>
+          <button type="button" data-view="over" aria-pressed="false">Too high</button>
+          <button type="button" data-view="under" aria-pressed="false">Too low</button>
+        </div>
+        <div class="pa-swap">
+        <div class="table-scroll"><table id="paPos">
+          <thead><tr><th class="name" data-sort>Position</th><th data-sort>Games</th><th data-sort>Avg miss</th><th data-sort>Avg size</th><th data-sort>Beaten</th></tr></thead>
+          <tbody></tbody><tfoot></tfoot>
+        </table></div>
+        <div class="table-scroll"><table id="paOver">
+          <thead><tr><th class="name" data-sort>Player</th><th data-sort>Pos</th><th data-sort>Games</th><th data-sort>Avg miss</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+        <div class="table-scroll"><table id="paUnder">
+          <thead><tr><th class="name" data-sort>Player</th><th data-sort>Pos</th><th data-sort>Games</th><th data-sort>Avg miss</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+        </div>
+      </div>
+      <p class="table-status" id="paKey"></p>
+      <p class="panel-note warn-line" id="paMsg" hidden></p>
+      <details class="explain">
+        <summary>How this works</summary>
+        <div class="panel-note" id="paNote"></div>
+      </details>
+    </section>
   </div>
 
   <section class="panel" id="panelEarly" hidden>

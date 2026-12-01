@@ -1,0 +1,180 @@
+// ESPN's projections, measured (js/proj-accuracy.js; docs/december-wave-plan.md, phase F).
+//
+//   node test-proj-accuracy.mjs
+//
+// PA_MODULE: another copy of the module, to see the suite fail on a mutation.
+import { pathToFileURL } from 'node:url';
+import path from 'node:path';
+import { REPO } from './repo.mjs';
+
+const mod = (p) => import(pathToFileURL(path.join(REPO, p)).href);
+const { projAccuracy, groupOf, weekInterval, t95, printedRow, MIN_GAMES, TOP } = process.env.PA_MODULE
+  ? await import(pathToFileURL(process.env.PA_MODULE).href) : await mod('js/proj-accuracy.js');
+const { generateDemoWeekRosters } = await mod('js/demo-rosters.js');
+
+let pass = 0, fail = 0;
+const ok = (c, msg) => { if (c) pass++; else { fail++; console.log(`FAIL ${msg}`); } };
+const eq = (a, b, msg) => ok(JSON.stringify(a) === JSON.stringify(b), `${msg}: got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`);
+const near = (a, b, msg, by = 1e-9) => ok(typeof a === 'number' && Math.abs(a - b) < by, `${msg}: got ${a}, want ${b}`);
+
+const line = (playerId, projected, actual, more = {}) => ({
+  playerId, name: `P${playerId}`, position: 'RB', proTeam: 'DAL', started: false, lineupSlotId: 20,
+  projected, actual, played: true, ...more,
+});
+const week = (...players) => [{ id: 1, players }];
+const run = (entries) => projAccuracy({ weekTeams: new Map(entries), weeks: entries.map(([w]) => w) });
+
+// ---- three players, three weeks, by hand ----
+//
+//   week 1   A 10 -> 14  +4    B 8 -> 6   -2              sum  2
+//   week 2   A 10 ->  7  -3    B 8 -> 12  +4   C 5 -> 5 0  sum  1
+//   week 3   A 10 -> 16  +6                               sum  6
+//
+//   6 games, projected 51 (8.5), scored 60 (10.0), average miss 9/6 = +1.5
+//   size 19/6; beaten 3 of 6 (an equal score is not a beat)
+//   by week, less 1.5 a game: 2-3 = -1, 1-4.5 = -3.5, 6-1.5 = 4.5
+//   squares 1 + 12.25 + 20.25 = 33.5; x 3/2 = 50.25; root 7.08872; / 6 = 1.181454
+//   t on 2 = 4.303, half 5.083797: from -3.583797 to 6.583797, so it spans 0
+//   By player-week it would be: squares 6.25+12.25+20.25+6.25+2.25+20.25 = 67.5,
+//   se sqrt(67.5/5/6) = 1.5 and t on 5 = 2.571: half 3.8565. Not this one.
+const hand = [
+  [1, week(line(1, 10, 14), line(2, 8, 6, { started: true }))],
+  [2, week(line(1, 10, 7), line(2, 8, 12), line(3, 5, 5))],
+  [3, week(line(1, 10, 16))],
+];
+{
+  const o = run(hand);
+  eq(o.positions.length, 1, 'by hand: one position');
+  const r = o.positions[0];
+  eq([r.position, r.n, r.beat, r.range.weeks, r.chance], ['RB', 6, 3, 3, true], 'by hand: counts');
+  near(r.proj, 8.5, 'by hand: projected');
+  near(r.act, 10, 'by hand: scored');
+  near(r.miss, 1.5, 'by hand: average miss');
+  near(r.size, 19 / 6, 'by hand: average size');
+  near(r.range.lo, -3.583797, 'by hand: range, low end', 1e-5);
+  near(r.range.hi, 6.583797, 'by hand: range, high end', 1e-5);
+  eq(o.all.n, 6, 'by hand: All');
+  eq(printedRow(r), { proj: 8.5, act: 10, miss: 1.5, size: 3.2, beat: 50 }, 'by hand: printed');
+}
+
+// ---- the interval ----
+eq([1, 2, 11, 12, 16, 30, 60].map(t95), [12.706, 4.303, 2.201, 2.179, 2.12, 2.042, 2.042], 't, by degrees of freedom');
+eq([t95(0), weekInterval([{ week: 1, miss: 5 }, { week: 1, miss: 6 }])], [null, null], 'one week has no interval');
+{
+  // Weekly averages 1, 2, 6, the same count each: exactly the t interval of 1, 2, 6.
+  // mean 3, sd sqrt(7), se sqrt(7/3) = 1.527525. 1.96 would clear 0 (0.006); t on 2 does not.
+  const g = [[1, 0], [1, 2], [2, 1], [2, 3], [3, 5], [3, 7]].map(([w, miss]) => ({ week: w, miss }));
+  const i = weekInterval(g);
+  near(i.lo, 3 - 4.303 * Math.sqrt(7 / 3), 'equal weeks: the t interval of the weekly averages', 1e-9);
+  near(i.hi, 3 + 4.303 * Math.sqrt(7 / 3), 'equal weeks: the high end', 1e-9);
+  // Two weeks, +3 and -1, forty players each: one wild week is not forty observations.
+  const wild = run([1, 2].map((w) => [w, week(...Array.from({ length: 40 }, (_, k) => line(k, 10, w === 1 ? 13 : 9)))]));
+  ok(wild.positions[0].chance, 'one wild week could be chance, however many players');
+  const sure = run([1, 2, 3, 4].map((w) => [w, week(line(1, 10, 12 + w / 10))]));
+  ok(!sure.positions[0].chance, 'the same miss every week is not');
+  const low = run([1, 2, 3, 4].map((w) => [w, week(line(1, 10, 8 - w / 10))]));
+  ok(!low.positions[0].chance, 'nor the same one below');
+  ok(run([[1, week(line(1, 10, 12))]]).positions[0].chance, 'one week: could be chance');
+}
+
+// ---- which group ----
+const g = (...a) => groupOf(line(1, ...a)).group;
+eq(g(10, 0, { played: false }), 'out', 'known not to have played');
+eq(g(10, null, { played: false }), 'out', 'known not to have played, no score');
+eq(g(10, 0, { played: true }), 'game', 'a real 0 is a miss');
+eq(g(10, 0, { played: undefined }), 'zero', 'not known and 0: its own group');
+eq(g(10, 0, { played: null }), 'zero', 'null is not known');
+eq(g(10, 3, { played: undefined }), 'game', 'not known and a score: they played');
+eq(g(10, -2, { played: undefined }), 'game', 'a negative score is a score');
+eq(g(10, null, { played: true }), 'unread', 'no score held');
+eq(g(10, null, { played: undefined }), 'unread', 'no score, not known');
+eq(g(null, 9), 'none', 'no projection');
+eq(g(0, 9), 'none', 'a projection of 0');
+eq(g(0, 0, { played: false }), 'none', 'a bye is not "did not play"');
+eq(g(-1, 2, { position: 'DST' }), 'game', 'a projection below 0 is one');
+// Before the game, never the score that replaced it: a game over in a week not yet final.
+{
+  const p = groupOf(line(1, 21, 21, { done: true, pregame: 12.5 }));
+  eq([p.group, p.proj, p.act], ['game', 12.5, 21], 'the projection from before the game');
+  eq(groupOf(line(1, 21, 21, { done: true, pregame: null })).group, 'none', 'and none means none');
+}
+{
+  const o = run([1, 2].map((w) => [w, week(line(1, 10, 12), line(2, 10, 0, { played: false }), line(3, 10, 0, { played: undefined }),
+    line(4, 10, null, { played: undefined }), line(5, 0, 8), line(6, 0, 0, { played: false }))]));
+  const r = o.positions[0];
+  eq([r.n, r.out, r.zero, r.unread, r.zeroScored], [2, 2, 2, 2, 2], 'each counted apart');
+  near(r.miss, 2, 'and none of them is in the miss');
+  near(r.size, 2, 'or its size');
+  eq([o.all.n, o.all.out, o.all.zero], [2, 2, 2], 'All the same');
+}
+
+// ---- positions, starters and bench, duplicates ----
+{
+  const o = run([1, 2].map((w) => [w, week(
+    line(1, 10, 12, { position: 'DST' }), line(2, 8, 7, { position: 'K', started: true }), line(3, 20, 25, { position: 'QB', started: true }),
+    line(4, 9, 8, { position: 'TE', lineupSlotId: 21 }), line(5, 9, 8, { position: 'WR' }), line(6, 9, 8), line(7, 3, 1, { position: 'P' }))]));
+  eq(o.positions.map((r) => r.position), ['QB', 'RB', 'WR', 'TE', 'K', 'DST', 'P'], 'K, D/ST, bench and IR are all in, in the site\'s order');
+  eq(o.positions.map((r) => r.n), [2, 2, 2, 2, 2, 2, 2], 'two games each');
+  eq(run([[1, [...week(line(1, 10, 12)), { id: 2, players: [line(1, 10, 12)] }]]]).all.n, 1, 'one player once a week');
+  const split = run([[1, [{ id: 1, starters: [line(1, 10, 12)], bench: [line(2, 10, 12)] }]]]);
+  eq(split.all.n, 2, 'starters + bench are read the same');
+}
+
+// ---- weeks not counted ----
+for (const [name, bad] of [
+  ['no rosters', undefined], ['empty', []], ['no players', week()],
+  ['read while going on', week(line(1, 10, 4, { done: false }), line(2, 9, 8))],
+  ['a starter with no score', week(line(1, 10, null, { started: true, played: undefined }), line(2, 9, 8))],
+]) {
+  const held = new Map(hand);
+  if (bad === undefined) held.delete(2); else held.set(2, bad);
+  const o = projAccuracy({ weekTeams: held, weeks: [1, 2, 3] });
+  eq([o.weeks, o.left, o.all.n], [[1, 3], [2], 3], `${name}: week 2 is left out and named`);
+}
+eq(projAccuracy({ weekTeams: new Map(hand), weeks: [1, 2] }).all.n, 5, 'a week not finished is not counted');
+eq(projAccuracy({ weekTeams: null, weeks: [1] }).left, [1], 'no rosters at all');
+eq(run([[1, week(line(1, 10, null, { started: true, played: false }), line(2, 9, 8))]]).weeks, [1], 'a starter known not to have played loses no week');
+
+// ---- the two lists ----
+{
+  // Players 1..24: five games, off by id - 12.5. 25: four games, far off. 26: exact.
+  const o = run([1, 2, 3, 4, 5].map((w) => [w, week(
+    ...Array.from({ length: 24 }, (_, i) => line(i + 1, 20, 20 + (i + 1) - 12.5)),
+    ...(w < 5 ? [line(25, 20, 60)] : [line(25, 20, 0, { played: false })]),
+    line(26, 20, 20, { position: 'K' }))]));
+  eq([MIN_GAMES, TOP], [5, 10], 'ten of five games');
+  eq(o.over.map((r) => r.playerId), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 'too high: worst first');
+  eq(o.under.map((r) => r.playerId), [24, 23, 22, 21, 20, 19, 18, 17, 16, 15], 'too low: worst first, four games is not enough');
+  ok([...o.over, ...o.under].every((r) => r.n === 5), 'n is the games');
+  const few = run([1, 2, 3, 4, 5].map((w) => [w, week(line(1, 20, 19), line(2, 20, 20), line(3, 20, 22))]));
+  eq([few.over.map((r) => r.playerId), few.under.map((r) => r.playerId)], [[1], [3]], 'nobody on the wrong list, and nobody exact');
+  const sat = run([1, 2, 3, 4, 5, 6].map((w) => [w, week(line(1, 20, w < 6 ? 19 : 0, { played: w < 6 }))]));
+  eq(sat.over.map((r) => [r.playerId, r.n, r.miss]), [[1, 5, -1]], 'a week they did not play is not in their figures');
+  const moved = run([1, 2, 3, 4, 5].map((w) => [w, week(line(1, 20, 19, { proTeam: w < 4 ? 'DAL' : 'NYJ' }))]));
+  eq([moved.over[0].proTeam, moved.over[0].week], ['NYJ', 5], 'as they are in the latest week');
+}
+
+// ---- printed ----
+eq(printedRow({ n: 3, proj: 10.04, act: 10.35, miss: 0.31, size: 2.25, beat: 1 }), { proj: 10, act: 10.4, miss: 0.4, size: 2.3, beat: 33 },
+  'the printed miss is the two printed averages, subtracted');
+ok(Object.is(printedRow({ n: 1, proj: 10.04, act: 10.01, size: 0.03, beat: 0 }).miss, 0), 'never −0');
+ok(Object.is(printedRow({ n: 1, proj: -0.04, act: 1, size: 1, beat: 1 }).proj, 0), 'nor in an average');
+eq(printedRow({ n: 0 }).miss, null, 'nothing counted, nothing printed');
+
+// ---- a real-sized season: the sample league, 13 weeks, 160 rostered ----
+{
+  const weeks = Array.from({ length: 13 }, (_, i) => i + 1);
+  const held = new Map(weeks.map((w) => [w, generateDemoWeekRosters(w).teams]));
+  const o = projAccuracy({ weekTeams: held, weeks });
+  eq([o.weeks.length, o.positions.map((r) => r.position)], [13, ['QB', 'RB', 'WR', 'TE', 'K', 'DST']], 'sample: read whole');
+  // The long way.
+  let n = 0, miss = 0;
+  for (const w of weeks) for (const t of held.get(w)) for (const p of t.players) if (p.projected && p.actual) { n++; miss += p.actual - p.projected; }
+  eq([o.all.n, o.all.n > 1500], [n, true], 'sample: games');
+  near(o.all.miss, miss / n, 'sample: average miss');
+  eq([o.over.length, o.under.length], [10, 10], 'sample: ten and ten');
+  eq(JSON.stringify(projAccuracy({ weekTeams: held, weeks: [...weeks].reverse() })), JSON.stringify(o), 'the order weeks are given in changes nothing');
+}
+
+console.log(fail ? `\n${pass} passed, ${fail} FAILED` : `\nAll ${pass} assertions passed`);
+process.exit(fail ? 1 : 0);

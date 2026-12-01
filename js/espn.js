@@ -418,16 +418,6 @@ function playedField(line) {
 }
 
 /**
- * The NFL team a stat line was made FOR. `proTeamId` is today's, and a man who
- * changed teams keeps it on every old week. Measured on 1241838, 2026-12-01: all
- * 1,866 finished roster lines name one, played or not; a bye has no line. Absent
- * when the line doesn't say: "not known".
- */
-export function gameTeamField(line) {
-  return line && line.statSourceId === 0 && line.proTeamId > 0 ? { gameTeam: line.proTeamId } : {};
-}
-
-/**
  * TOUCHDOWNS A MAN SCORED OR THREW that week, off his own stat line (the one
  * ESPN's score comes from), and the points they were worth here. Passing 4,
  * rushing 25, receiving 43, fumble recovered 63, blocked kick 93, returns
@@ -824,7 +814,7 @@ export function parseFreeAgent(entry, week, byes = null) {
     // the byes are known, because ESPN's D/ST bye projection is not).
     projected: byeAdjustedProjection(
       typeof weekly?.appliedTotal === 'number' ? weekly.appliedTotal : null,
-      p.proTeamId ?? null,
+      weeklyActual?.proTeamId > 0 ? weeklyActual.proTeamId : p.proTeamId ?? null,
       week,
       byes
     ),
@@ -832,7 +822,6 @@ export function parseFreeAgent(entry, week, byes = null) {
     // kickoff and for a man with no line that week.
     actual: typeof weeklyActual?.appliedTotal === 'number' ? weeklyActual.appliedTotal : null,
     ...playedField(weeklyActual),
-    ...gameTeamField(weeklyActual),
     // ESPN's season average and position rank, for the player card's glance
     // line. Null when ESPN sent none (and on any wire synced before these).
     seasonAvg: seasonAverageOf(p.stats, config.season),

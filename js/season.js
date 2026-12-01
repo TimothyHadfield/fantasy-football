@@ -1504,8 +1504,11 @@ async function readWeekRostersNow(week, { byes, fresh = false } = {}) {
         lineupSlotId: e.lineupSlotId,
         slot: espn.SLOT_LABELS[e.lineupSlotId] ?? String(e.lineupSlotId),
         started: e.lineupSlotId !== BENCH_SLOT && e.lineupSlotId !== IR_SLOT,
-        // ESPN's number, except in his team's bye week, which is exactly 0.
-        projected: espn.byeAdjustedProjection(weekProj?.appliedTotal ?? null, p.proTeamId ?? null, week, byeMap),
+        // ESPN's number, except in his team's bye week, which is exactly 0: the
+        // team his score line names, since one who has changed NFL teams played
+        // through the new one's bye (Cousins, week 6, 1241838).
+        projected: espn.byeAdjustedProjection(
+          weekProj?.appliedTotal ?? null, weekActual?.proTeamId > 0 ? weekActual.proTeamId : p.proTeamId ?? null, week, byeMap),
         actual: weekActual?.appliedTotal ?? null,
         seasonProjected: seasonProj?.appliedTotal ?? null,
         injuryStatus: p.injuryStatus || 'ACTIVE',
@@ -1519,8 +1522,6 @@ async function readWeekRostersNow(week, { byes, fresh = false } = {}) {
         ...tdFields(weekActual),
         // Whether he played it (js/espn.js `playedOf`); absent when not known.
         ...playedField(weekActual),
-        // The NFL team it was for, which `proTeamId` (today's) is not once he has moved.
-        ...(typeof espn.gameTeamField === 'function' ? espn.gameTeamField(weekActual) : {}),
       };
     });
 
