@@ -35,6 +35,7 @@ import {
 // projection re-scored under the league's rules.
 import { valueOf, restAvg, lineOf, valueText, fillOf, seasonValue } from './value.js';
 import { loadBaseline, baselineOf, scoringForSeason } from './proj-trend.js';
+import { startAvg, startFigure, startText, startWeek } from './start-avg.js';
 import { shortName } from './actual-season-table.js';
 import { scope } from './prefs.js';
 import { savedConfig, onConnection, coarsePointer } from './connection.js';
@@ -1624,7 +1625,7 @@ function assemble({ draft, data, rosters, gapOf, byes, isDemo, ranks = null, val
   const tracked = new Set([...drafted, ...undrafted.map((u) => u.playerId)]);
   const men = new Map();
   const man = (id) => {
-    if (!men.has(id)) men.set(id, { playerId: id, name: '', position: '', proTeamId: null, injuryStatus: null, glance: null, byWeek: {} });
+    if (!men.has(id)) men.set(id, { playerId: id, name: '', position: '', proTeamId: null, injuryStatus: null, glance: null, byWeek: {}, starts: {} });
     return men.get(id);
   };
 
@@ -1640,6 +1641,7 @@ function assemble({ draft, data, rosters, gapOf, byes, isDemo, ranks = null, val
         m.position = p.position || m.position;
         m.proTeamId = p.proTeamId ?? m.proTeamId;
         m.byWeek[w] = squadWeek(p, over);
+        m.starts[w] = startWeek(p, over);
         const proj = m.byWeek[w].proj;
         if (w <= currentWeek || m.injuryStatus === null) m.injuryStatus = p.injuryStatus || m.injuryStatus;
         if (w === currentWeek) m.glance = { avg: p.seasonAvg, proj, rank: p.posRank, pos: p.position };
@@ -1656,6 +1658,7 @@ function assemble({ draft, data, rosters, gapOf, byes, isDemo, ranks = null, val
       const proj = finite(espn.byeAdjustedProjection(g.projected, g.proTeamId, w, byes));
       const score = over ? (finite(g.actual) ?? 0) : null;
       m.byWeek[w] = { proj, act: score, counts: over ? score : proj, done: over };
+      m.starts[w] = { proj, act: over ? finite(g.actual) : null, played: g.played, done: over };
     }
   }
 
@@ -1695,6 +1698,19 @@ function assemble({ draft, data, rosters, gapOf, byes, isDemo, ranks = null, val
       for (const wk of values.weeks || []) proj[wk] = m.byWeek[wk] ? m.byWeek[wk].proj : null;
       const c = valueOf(base, m.position, restAvg(proj, values.weeks || [], bye, fillOf(base, m.position)));
       if (typeof c === 'number' && Number.isFinite(c)) cardValue.set(id, c);
+    }
+  }
+  // START AVG (js/start-avg.js), beside Season: every finished week, and the one
+  // in play once his game is over. A week not held is no figure, never a 0.
+  let startNow = null;
+  if (base) {
+    startNow = new Map();
+    for (const [id, m] of men) {
+      const line = m.position ? fillOf(base, m.position) : null;
+      const bye = byeWeekOf(m, byes);
+      const rows = weeks.filter((w) => finished.has(w) || (m.starts[w] && m.starts[w].done))
+        .map((w) => ({ week: w, ...(m.starts[w] || {}), bye: bye !== null && Number(bye) === Number(w) }));
+      startNow.set(id, startAvg({ rows, line }));
     }
   }
   const worth = base && preOf ? { base, now: valueNow, pre: preOf } : null;
@@ -1886,7 +1902,7 @@ function assemble({ draft, data, rosters, gapOf, byes, isDemo, ranks = null, val
     // "Expected value" and "Season value": each figure against every pick's.
     expScale: heatScale(rv.rows.map((r) => r.expected)),
     nowScale: heatScale(rv.rows.map((r) => r.valueNow)),
-    ownerNow, extra, ownRows, perfectFor, perfectWeekly, perfectWeeks, whatIf,
+    startNow, ownerNow, extra, ownRows, perfectFor, perfectWeekly, perfectWeeks, whatIf,
   };
 }
 
@@ -1985,7 +2001,7 @@ async function liveWorld(cfg) {
       // A man ESPN does not know is kept as nothing, so he is not asked for again.
       for (const id of ids) {
         const p = got.get(Number(id));
-        k.men[id] = p ? [p.name, p.position, p.proTeamId, p.projected, p.actual] : 0;
+        k.men[id] = p ? [p.name, p.position, p.proTeamId, p.projected, p.actual, ...(typeof p.played === 'boolean' ? [p.played] : [])] : 0;
       }
       say(`Reading dropped players (${++read}/${wanted.length})`);
     }));
@@ -2006,7 +2022,7 @@ async function liveWorld(cfg) {
 
   const gapOf = (w, id) => {
     const e = kept.weeks[w] && kept.weeks[w].men[id];
-    return e ? { name: e[0], position: e[1], proTeamId: e[2], projected: e[3], actual: e[4] } : null;
+    return e ? { name: e[0], position: e[1], proTeamId: e[2], projected: e[3], actual: e[4], played: e[5] ?? null } : null;
   };
 
   // VALUE: the league's frozen lines and every rostered man's figure
@@ -2124,6 +2140,8 @@ function cardAttr(r) {
     // for one nobody holds (worked out here from his own weeks).
     ...(w.held && w.held(r.playerId) ? { playerId: r.playerId }
       : w.cardValue && w.cardValue.has(r.playerId) ? { value: w.cardValue.get(r.playerId) } : {}),
+    // The figure the Start column prints (the card's own hide rule applies).
+    start: w.startNow ? w.startNow.get(r.playerId) || null : null,
   }, 'dr');
   w.cards.set(r.playerId, key);
   return tipAttr(key, { go: true });
@@ -2184,6 +2202,8 @@ function renderReview() {
   // ("Expected" is a wider heading than "+/−": css/app.css keeps the table in its panel.)
   $('teamTable').classList.toggle('dr-plain', isPlain());
   $('teamTable').querySelector('th.dr-paid').hidden = !auction;
+  $('teamTable').querySelector('th.dr-start').hidden = !w.startNow;
+  $('teamTable').classList.toggle('dr-has-start', Boolean(w.startNow));
 
   // Whose men the row of totals adds up, and who a player counts for: the box's.
   const own = boxOwn();
@@ -2251,6 +2271,11 @@ function renderReview() {
     'Green and red compare it with every pick in the draft.</p>' +
     // (No totals without Value: a player still counts for his drafter in the team's table.)
     (perf || wiOn() ? counts : '<p>A player counts for the team that drafted them, wherever they are now.</p>') + (own ? nobody : '')) +
+    (w.startNow
+      ? '<p><strong>Start</strong> is their average score in finished weeks projected at or above their position’s Value 0 line. ' +
+        'It is by projection and is not a forecast. A 0 they played for counts as 0, where Season uses the line. ' +
+        'Perfect draft’s lineups depend on the rest of a roster, so the two won’t match exactly. — is under 3 such weeks, or a week not read.</p>'
+      : '') +
     // The board's Avg column, whichever view is on.
     '<p><strong>Avg</strong> is each round’s average across teams.</p>';
 
@@ -2399,6 +2424,9 @@ function paintBox() {
 /** What a team's two ends are called: against worth now, or against the preseason rank. */
 const endNames = () => (isPre() ? ['Biggest slide', 'Biggest reach'] : isPlain() ? ['Highest', 'Lowest'] : ['Best steal', 'Biggest miss']);
 
+/** His Start avg as the Start column prints it. */
+const startOf = (w, r) => startFigure(w.startNow && w.startNow.get(r.playerId));
+
 function drawTeam() {
   const w = shown();
   const auction = w.draft.type === 'auction';
@@ -2431,7 +2459,9 @@ function drawTeam() {
       `<td${v(then)}>${thenSaid}</td>` +
       // No `title`: on a phone js/touch-titles.js would open it over the preview.
       `<td class="dr-diff${h ? ` ${h.cls}` : ''}"${v(d)}>` +
-      (d === null ? '—' : whyHtml(r, `${dSaid(d)}${heatMarkHtml(h)}`)) + '</td></tr>';
+      (d === null ? '—' : whyHtml(r, `${dSaid(d)}${heatMarkHtml(h)}`)) + '</td>' +
+      // Start avg: never coloured, and beside no difference.
+      (w.startNow ? `<td class="dr-start"${v(startOf(w, r) === '—' ? null : startOf(w, r))}>${startOf(w, r)}</td>` : '<td class="dr-start" hidden></td>') + '</tr>';
   }).join('');
   resort($('teamTable'));
   drawPlayed();
@@ -2484,6 +2514,8 @@ function whySpec(pid) {
         : [{ label: 'Drafted', value: `Pick ${r.at}` }]),
     ...(r.keeper ? [{ label: 'Keeper', value: 'Yes' }] : []),
   ];
+  // With its count of weeks, which the column leaves out.
+  const start = w.startNow ? [{ label: 'Start avg', value: startText(w.startNow.get(r.playerId)) }] : [];
   if (isPre()) {
     const d = r.preDiff;
     const hp = d === null ? null : heatOf(d, w.preScale);
@@ -2497,6 +2529,7 @@ function whySpec(pid) {
         { label: 'Among players drafted', value: r.pre === null ? '—' : String(r.pre) },
         // His own preseason Value — what the board's Value row adds up in this view.
         ...(w.valued ? [{ label: 'Preseason value', value: valueText(r.valuePre) }] : []),
+        ...start,
       ],
       total: word ? { label: word, value: signed(d) } : null,
       foot: hp ? `${hp.standing} picks` : '',
@@ -2513,6 +2546,7 @@ function whySpec(pid) {
         ...went,
         { label: 'Expected value', value: valueText(r.expected) },
         { label: 'Season value', value: valueText(r.valueNow) },
+        ...start,
       ],
       total: word ? { label: word, value: signedValue(d) } : null,
       // (A man nobody drafted is not one of the picks it stands among.)
@@ -2529,6 +2563,7 @@ function whySpec(pid) {
       { label: 'Projected rest', value: fmt(r.rest) },
       ...went,
       { label: 'Worth now', value: r.now === null ? '—' : `Pick ${r.now}` },
+      ...start,
     ],
     total: said ? { label: said, value: signed(r.diff) } : null,
     // Where the difference stands among every pick of the draft.

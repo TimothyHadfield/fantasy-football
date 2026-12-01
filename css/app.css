@@ -2139,6 +2139,11 @@ a.conn-chip.conn-saved { color: inherit; text-decoration: none; cursor: pointer;
   .dr-picks.dr-plain th, .dr-picks.dr-plain td { padding-left: 4px; padding-right: 4px; }
   .dr-picks.dr-plain th.name, .dr-picks.dr-plain td.name { padding-left: 9px; padding-right: 6px; }
 }
+/* Start avg is one more column (2026-11-30): the same closer cells, in every view. */
+.dr-picks.dr-has-start { font-size: 12px; }
+.dr-picks.dr-has-start th { letter-spacing: 0; }
+.dr-picks.dr-has-start th, .dr-picks.dr-has-start td { padding-left: 2px; padding-right: 3px; }
+.dr-picks.dr-has-start th.name, .dr-picks.dr-has-start td.name { padding-left: 2px; padding-right: 2px; }
 /* ================================= end of four views and the whole board */
 /* ============ DRAFT BOARD: THE AVG COLUMN (2026-10-10)
  * Tim: "add a column on the far left that is just the avg of that row or that
@@ -2429,6 +2434,8 @@ header.site .wrap:not(:has(.site-bell)) nav { margin-right: 42px; }
 .pa-card { margin-bottom: 8px; }
 .pa-card .tc-glance { font-size: 11.5px; color: var(--dim); margin-bottom: 6px; font-variant-numeric: tabular-nums; }
 .pa-card .tc-glance b { color: var(--text); font-weight: 600; }
+.pa-start { width: auto; margin-top: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.pa-start th, .pa-start td { padding: 3px 10px; }
 #paGraphs h3 { margin: 12px 0 4px; }
 .pa-chart { width: 100%; max-width: 720px; overflow: hidden; }
 .pa-svg { display: block; }

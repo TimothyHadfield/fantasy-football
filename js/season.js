@@ -1296,6 +1296,11 @@ function tdFields(line, rules) {
   return typeof got.tdPts === 'number' ? { td: got.td, tdPts: Math.round(got.tdPts * 100) / 100 } : { td: got.td };
 }
 
+function playedField(line) {
+  const played = typeof espn.playedOf === 'function' ? espn.playedOf(line) : null;
+  return typeof played === 'boolean' ? { played } : {};
+}
+
 /**
  * THE TOUCHDOWNS OF WEEKS READ BEFORE THEY WERE KEPT (docs/dot-graphs-plan.md).
  * Fills `td` / `tdPts` in on the men of `weekTeams` who scored in `weeks` and
@@ -1512,6 +1517,8 @@ async function readWeekRostersNow(week, { byes, fresh = false } = {}) {
         posRank: espn.positionRankOf(e.playerPoolEntry),
         // His touchdowns that week and their points; absent when not known.
         ...tdFields(weekActual),
+        // Whether he played it (js/espn.js `playedOf`); absent when not known.
+        ...playedField(weekActual),
       };
     });
 
@@ -2753,6 +2760,8 @@ function playerValuesOf(base, weeks, weekTeams, byes, copies = []) {
     const hit = byId.get(id) ?? byId.get(Number(id));
     return hit ? value.fillOf(base, hit.position) : null;
   };
+  // The weeks left: every week before the first of them is finished (js/start-avg.js).
+  lookup.weeks = weeks;
   // CHANGE IN VALUE (Tim, 2026-11-10): his Value now minus his Value off the
   // projections saved as of the last week he played (js/value-change.js).
   // The whole answer (`change`, `then`, `now`, `asOf`, `rows`, `why`), or null
@@ -4353,6 +4362,7 @@ export async function fetchLooseWeeks(ids, weeks) {
             : espn.byeAdjustedProjection(p.projected, p.proTeamId ?? null, week, byes),
           // Given out only once the week is final (`looseLine`).
           actual: p.actual,
+          ...(typeof p.played === 'boolean' ? { played: p.played } : {}),
         }, final && got !== null);
       }
       for (const id of need) if (!seen.has(id)) looseKeep(week, id, null, final && got !== null);

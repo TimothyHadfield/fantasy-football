@@ -417,6 +417,12 @@ const WEEKS = new Map([
   eq(card.glanceHtml(c.glance), '<div class="tc-glance">Avg <b>16.0</b> · Proj <b>15.5</b> · WR <b>#3</b></div>', 'glanceHtml(glance) alone is unchanged (the Players page calls it)');
   eq(card.glanceHtml(null), '', '…and still nothing for no glance');
 
+  eq(card.glanceHtml(c.glance, 5.5, { start: 14.25, n: 8, nUnder: 2, all: false }),
+    '<div class="tc-glance"><span class="tc-value">Value <b>5.5</b></span> · Avg <b>16.0</b> · Proj <b>15.5</b> · Start <b>14.3 (8)</b> · WR <b>#3</b></div>',
+    'a Start avg: after Proj, with its weeks');
+  eq(card.glanceHtml(c.glance, null, { start: 16, n: 10, nUnder: 0, all: true }), card.glanceHtml(c.glance), '…hidden when every week counts');
+  eq(card.glanceHtml(c.glance, null, { start: 16, n: 2, nUnder: 8, all: false }), card.glanceHtml(c.glance), '…and under three weeks');
+
   // A `value` handed in.
   const withNum = show(kNum);
   ok(withNum.startsWith('<div class="tc-ident">Puka Nacua · WR · LAR · QUESTIONABLE</div>' +

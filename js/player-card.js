@@ -356,6 +356,7 @@ import { heatScale, heatOf } from './heat.js';
 import { hidePop } from './pop.js';
 import { playerHref } from './links.js';
 import { valueText } from './value.js';
+import { startAvg, finishedRows, startText, startOnCard } from './start-avg.js';
 
 // A local copy rather than an import: this module has to stand on its own for
 // any page that wants the card, and a four-line escaper is a smaller price
@@ -592,6 +593,9 @@ export function weekRun({
   // estimate rather than ESPN's (`projEst`). See js/season.js "HE IS DUE BACK".
   backWeek = null,
   estimates = null,
+  // Whether he played each week, as ESPN's own line says (`returnArgs`); null =
+  // not known. Draws nothing: Start avg reads it off the run (js/start-avg.js).
+  played = null,
 } = {}) {
   if (!weeks.length) return null;
 
@@ -757,7 +761,7 @@ export function weekRun({
   RUN_ARGS.set(out, {
     heading, weeks, projections, actuals, currentWeek, demo, byeWeek, injuryStatus,
     playoffWeeks, starts, splitAfter, startsNote, vsWeeks, vsName, deadlineWeek, heat, fill,
-    backWeek, estimates,
+    backWeek, estimates, played,
   });
   return out;
 }
@@ -804,6 +808,7 @@ export function filledRun(run, playerId, onMore = null) {
   if (!offAt.length) return run;
   const projections = args.projections.slice();
   const actuals = args.actuals.slice();
+  const played = args.weeks.map((_, i) => (Array.isArray(args.played) ? args.played[i] ?? null : null));
   const unread = [];
   const known = playerId !== null && playerId !== undefined && looseSource;
   for (const i of offAt) {
@@ -823,6 +828,7 @@ export function filledRun(run, playerId, onMore = null) {
     }
     projections[i] = line && typeof line.projected === 'number' ? line.projected : null;
     actuals[i] = line && typeof line.actual === 'number' ? line.actual : null;
+    played[i] = line && typeof line.played === 'boolean' ? line.played : null;
   }
   if (unread.length && typeof looseSource.request === 'function') {
     Promise.resolve()
@@ -833,7 +839,7 @@ export function filledRun(run, playerId, onMore = null) {
         if (typeof onMore === 'function') onMore();
       });
   }
-  return weekRun({ ...args, projections, actuals });
+  return weekRun({ ...args, projections, actuals, played });
 }
 
 const LOOSE_ASKED = new Set();
@@ -971,7 +977,7 @@ export const TIP_ATTR = 'data-tip';
  */
 export function registerRun({
   ident = '', run = null, href = null, id = null, openLabel = null, glance = null,
-  playerId = null, value = null,
+  playerId = null, value = null, start = undefined,
 } = {}, prefix = 'p') {
   const key = `${prefix}:${seq++}`;
   // `id` is optional and is NOT the key: it is a stable name for "this man in
@@ -981,7 +987,9 @@ export function registerRun({
   // than his 13-week run (the Players page links to his row in its table).
   // `glance` is the "how ESPN sees him" line under the name — see glanceHtml.
   // `value` / `playerId` are his Value, first on that line — see setValueSource.
-  RUNS.set(key, { ident, run, href, id, openLabel, glance, playerId, value });
+  // `start` (optional): his Start avg, or null for none, from a page that works
+  // it out itself; left out, the card works it out off its own run (`startFor`).
+  RUNS.set(key, { ident, run, href, id, openLabel, glance, playerId, value, start });
   return key;
 }
 
@@ -1041,6 +1049,23 @@ function projFor(glance, playerId) {
   }
 }
 
+/**
+ * HIS START AVG for a card being opened now (js/start-avg.js), or null: off the
+ * card's own run with its weeks on no roster filled in, the league's frozen
+ * line and the weeks left from the page's value source. Nothing is read for it.
+ */
+export function startFor(run, playerId) {
+  const args = run ? RUN_ARGS.get(run) : null;
+  if (!args || !valueSource || playerId === null || playerId === undefined) return null;
+  if (typeof valueSource.fill !== 'function' || !Array.isArray(valueSource.weeks)) return null;
+  try {
+    const rows = finishedRows({ ...args, weeksLeft: valueSource.weeks });
+    return startAvg({ rows, line: valueSource.fill(playerId) });
+  } catch {
+    return null;
+  }
+}
+
 // ------------------------------------------------- the line under the name
 //
 // Tim, 2026-10-02: "could you also show the player's avg points, this week
@@ -1069,8 +1094,11 @@ const POS_LABEL = { DST: 'D/ST' };
  * `value` (a number) is his Value, put FIRST on the line; a man with a Value
  * and none of ESPN's three gets a line with only that. Without one the markup
  * is what it always was.
+ *
+ * `start` (js/start-avg.js): `Start 14.2 (8)` after Proj, only when it says
+ * something Avg does not (`startOnCard`).
  */
-export function glanceHtml(glance, value = null) {
+export function glanceHtml(glance, value = null, start = null) {
   const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   const val = num(value);
   const lead = val === null ? '' : `<span class="tc-value">Value <b>${esc(valueText(val))}</b></span>`;
@@ -1085,6 +1113,7 @@ export function glanceHtml(glance, value = null) {
   const parts = [
     part('Avg', fmt(avg)),
     part('Proj', fmt(proj)),
+    ...(startOnCard(start) ? [part('Start', startText(start))] : []),
     pos ? part(esc(pos), rank === null ? '—' : `#${rank}`) : part('Rank', rank === null ? '—' : `#${rank}`),
   ];
   return `<div class="tc-glance">${lead ? `${lead} · ` : ''}${parts.join(' · ')}</div>`;
@@ -1162,6 +1191,7 @@ export function returnArgs(entries) {
   return {
     backWeek: list.map((q) => (q && Number.isFinite(q.backWeek) ? q.backWeek : null)),
     estimates: list.map((q) => !!q && q.projEst === true && q.done !== true),
+    played: list.map((q) => (q && typeof q.played === 'boolean' ? q.played : null)),
   };
 }
 
@@ -1521,10 +1551,10 @@ function lineHtml(cols, vsName = '') {
  *     the heavy dividers and the ▲/▼ at the ends of the scale. Those are the
  *     chart, and several of them are the hue-free channels rule 14 is about.
  */
-function cardHtml({ ident, run, href, openLabel, glance, playerId, value }, sheet) {
+function cardHtml({ ident, run, href, openLabel, glance, playerId, value, start }, sheet) {
   // The name, and right under it his Value and ESPN's Avg / Proj / rank
   // (glanceHtml). The Value is read now, as the card opens — see setValueSource.
-  const head = `<div class="tc-ident">${esc(ident)}</div>${glanceHtml(projFor(glance, playerId), valueFor({ value, playerId }))}`;
+  const head = `<div class="tc-ident">${esc(ident)}</div>${glanceHtml(projFor(glance, playerId), valueFor({ value, playerId }), start === undefined ? startFor(run, playerId) : start)}`;
   if (!run) return `${head}${actionsHtml(href, openLabel)}`;
   return `${head}${runBody(run, perLine(sheet))}${actionsHtml(href, openLabel)}`;
 }
