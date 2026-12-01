@@ -32,6 +32,8 @@ const EXPECTED = [
   // schedule luck box", with the future proj diff box beside the pair.
   'Roster strength',
   'Future proj diff',
+  // The December wave (Tim, 2026-11-30), phase E.
+  'Where wins come from',
   'Early season',
   'Weekly scores',
   'Weekly luck — actual minus projected',
@@ -174,12 +176,25 @@ for (const [title, id] of [
   ['Schedule luck — rest of season', 'panelOppProj'],
   ['Roster strength', 'panelStrength'],
   ['Future proj diff', 'panelProjDiff'],
+  ['Where wins come from', 'panelWins'],
   ['Early season', 'panelEarly'],
   ['Weekly scores', 'panelWeekly'],
   ['Weekly luck — actual minus projected', 'panelLuck'],
   ['Score spread by team', 'panelBox'],
 ]) {
   assert(idFor[title] === id, `"${title}" carries id "${idFor[title]}", expected "${id}"`);
+}
+
+// ------------------------------------ where wins come from (December wave, E)
+{
+  const rows = [...document.querySelectorAll('#winTable tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent.trim()));
+  assert(rows.length === 10, `Where wins come from has ${rows.length} rows, expected one a team`);
+  for (const [name, ...cells] of rows) {
+    const [p, l, s, total] = cells.map(parseFloat);
+    assert(Math.abs(p + l + s - total) < 1e-9, `${name}: ${cells.join(' ')} do not add up on screen`);
+    assert(!/[▲▼]/.test(cells[3]), `${name}: Total is coloured`);
+  }
+  assert(document.getElementById('winMsg').hasAttribute('hidden'), 'a whole season shows a left-out line');
 }
 
 // ------------------------------------------------ the view switches (2026-10-08)

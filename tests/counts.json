@@ -120,7 +120,7 @@
       "scenarios": 7
     },
     "stats-order.mjs": {
-      "assertions": 1165
+      "assertions": 1189
     },
     "opp-check.mjs": {
       "scenarios": 7
@@ -287,6 +287,9 @@
     },
     "test-dot-graphs.mjs": {
       "assertions": 83
+    },
+    "test-win-sources.mjs": {
+      "assertions": 595
     },
     "stats-fit.mjs": {
       "assertions": 170

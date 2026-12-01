@@ -2407,6 +2407,17 @@ header.site .wrap:not(:has(.site-bell)) nav { margin-right: 42px; }
 }
 /* ===================================================== end of Preseason vs now */
 
+/* WHERE WINS COME FROM (Stats). On a phone the numbers keep their width and a
+ * long name is cut short, so the table never scrolls sideways. */
+#winTable td[data-win] { cursor: help; }
+#winTable td[data-win]:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+@media (max-width: 760px) {
+  #winTable { table-layout: fixed; width: 100%; min-width: 0; }
+  #winTable th, #winTable td { padding-left: 3px; padding-right: 3px; }
+  #winTable th:not(.name) { width: 64px; }
+  #winTable th:nth-child(4) { width: 72px; }
+}
+
 /* ==========================================================================
  * PLAYER ANALYSIS (Players page, Tim 2026-10-28): the search, his card's glance
  * line and week strip inline, and the two graphs (js/player-history.js). The

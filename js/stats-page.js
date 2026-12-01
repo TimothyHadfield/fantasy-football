@@ -66,7 +66,8 @@ import './loose-weeks.js';
 import * as trend from './proj-trend.js';
 import * as preNow from './pre-vs-now.js';
 import * as dv from './dot-views.js';
-import { missedPoints } from './week-summary.js';
+import { missedPoints, completedWeeks } from './week-summary.js';
+import { winSources, printedRow } from './win-sources.js';
 
 const $ = (id) => document.getElementById(id);
 const prefs = scope('stats');
@@ -389,6 +390,7 @@ function render() {
   renderCharts();
   renderAccuracy();
   renderFit();
+  renderWinSources();
   renderPreNow();
   renderWeeklyTable();
 
@@ -1256,6 +1258,8 @@ async function refreshOppProj(key) {
       key,
       scoringItems: Array.isArray(schedule.scoringItems) ? schedule.scoringItems : null,
       week: preNowWeek(schedule, weekTeams),
+      // The weeks ESPN has decided every game of, for Where wins come from.
+      over: completedWeeks(schedule.games),
     };
 
     // One wire read, for the current week (the first still being projected —
@@ -1424,6 +1428,7 @@ function afterOppProj() {
   renderMainTable();
   renderOppPanel();
   renderFit();
+  renderWinSources();
   renderPreNow();
 }
 
@@ -2486,6 +2491,86 @@ function renderAccuracy() {
     );
   }
   $('accuracyNote').textContent = notes.join(' ');
+}
+
+// ----------------------------------------------------- where wins come from
+//
+// js/win-sources.js is the method; this draws it off figures the page already
+// holds: the season's games, and the weekly rosters the Schedule-luck read
+// brought back (no request of its own, so a synced copy asks for nothing). A
+// week counts once ESPN has decided every game of it, not while it is played.
+// The rows on screen. Kept out here because `wirePops` wires a table ONCE: a card
+// made from the first render's own rows showed the sample league over a real one.
+let winRows = [];
+
+function renderWinSources() {
+  const table = $('winTable');
+  if (!table) return;
+  const s = state.stats;
+  const key = scheduleKey();
+  const here = (x) => Boolean(x) && x.key === key;
+  const over = s.isDemo ? s.weekNumbers : here(state.sched) ? state.sched.over : null;
+  const out = here(state.weekTeams) && over
+    ? winSources({ teams: s.teams, weekTeams: state.weekTeams.map, weeks: s.weekNumbers.filter((w) => over.includes(w)) })
+    : null;
+  const any = Boolean(out && out.weeks.length);
+
+  for (const id of ['winScroll', 'winKey', 'winLede']) setHidden($(id), !any);
+  const weeksOf = (list) => `${list.length === 1 ? 'Week' : 'Weeks'} ${list.join(', ')}`;
+  const msg = !any
+    ? (noGames() || (over && !over.some((w) => s.weekNumbers.includes(w))) ? 'No finished week yet.'
+      : state.oppPending === key ? 'Reading the weekly lineups…' : 'The weekly lineups could not be read.')
+    : out.left.length ? `${weeksOf(out.left)} left out: lineups not read.` : '';
+  $('winMsg').textContent = msg;
+  setHidden($('winMsg'), !msg);
+  if (!any) { table.querySelector('tbody').innerHTML = ''; return; }
+
+  hidePop();
+  winRows = out.rows.map((r) => ({ id: r.id, name: r.name, games: r.games, p: printedRow(r) }));
+  const COLS = {
+    players: { label: 'Players', a: ['All-play, best lineups', 'best'], b: ['Average', 'average'] },
+    lineup: { label: 'Lineup', a: ['All-play, real scores', 'real'], b: ['All-play, best lineups', 'best'] },
+    schedule: { label: 'Schedule', a: ['Wins', 'wins'], b: ['All-play, real scores', 'real'] },
+    total: { label: 'Total', a: ['Wins', 'wins'], b: ['Average', 'average'] },
+  };
+  const plus = (v) => `${v > 0 ? '+' : ''}${fmt(v + 0)}`;
+  // Total is a record: a sum of the three, uncoloured as W–L is.
+  const scales = Object.fromEntries(['players', 'lineup', 'schedule'].map((k) =>
+    [k, heatScale(winRows.filter((r) => r.games).map((r) => r.p[k]))]));
+  wirePops(table, {
+    selector: 'td[data-win]',
+    card: (el) => {
+      const r = winRows.find((x) => String(x.id) === el.dataset.team);
+      const c = COLS[el.dataset.win];
+      if (!r || !c) return null;
+      return {
+        title: r.name,
+        sub: c.label,
+        rows: [c.a, c.b].map(([label, k]) => ({ label, html: fmt(r.p[k]) })),
+        total: { label: 'Difference', html: plus(r.p[el.dataset.win]) },
+      };
+    },
+  });
+  table.querySelector('tbody').innerHTML = winRows.map((r) => `<tr class="${state.highlight === r.id ? 'me' : ''}">
+    <td class="name">${esc(r.name)}</td>${Object.keys(COLS).map((k) => (r.games
+    ? heatCell(r.p[k], scales[k] || null, {
+      text: plus(r.p[k]), extra: `data-win="${k}" data-team="${esc(r.id)}" tabindex="0"`,
+    }).replace(/ title="[^"]*"/, '')
+    : `<td>${dash}</td>`)).join('')}</tr>`).join('');
+  enableSort(table, { defaultIndex: 4 });
+  resort(table);
+
+  $('winNote').innerHTML = paras([
+    `${weeksOf(out.weeks)}, regular season only. <strong>Average</strong> = half the games played.`,
+    '<strong>All-play</strong> = the share of the other teams beaten that week, a tie as half, added up.',
+    '<strong>Players</strong> = all-play had every team started its best lineup by ESPN&rsquo;s projections that ' +
+      'week, scored on real points, minus average.',
+    '<strong>Lineup</strong> = all-play on the real scores minus that. Above zero means your own choices beat ' +
+      'the projections, or that others&rsquo; choices cost them more.',
+    '<strong>Schedule</strong> = wins minus all-play on the real scores: which weeks you met whom.',
+    'The projections are ESPN&rsquo;s last ones, so a man ruled out after your lineup locked counts as a choice. ' +
+      'A week not fully read is left out for everyone.',
+  ]);
 }
 
 // ------------------------------------------- projected against actual (dots)
@@ -3595,6 +3680,7 @@ $('highlightTeam').addEventListener('change', (e) => {
   renderOppPanel();
   renderCharts();
   renderFit();
+  renderWinSources();
   renderWeeklyTable();
 });
 

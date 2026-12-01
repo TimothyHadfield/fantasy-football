@@ -353,6 +353,30 @@ div.panel-note > p:last-child { margin-bottom: 0; }
     </section>
   </div>
 
+  <!-- WHERE WINS COME FROM (Tim, 2026-11-30: "build all the improvements you
+       genuenily think should be built"; docs/december-wave-plan.md phase E).
+       Under the three bars, in a row of its own so ESPN's projections can sit
+       beside it. js/win-sources.js. -->
+  <div class="panel-row">
+    <section class="panel" id="panelWins">
+      <h2>Where wins come from</h2>
+      <p class="lede" id="winLede">Wins above average, by source.</p>
+      <div class="table-scroll" id="winScroll"><table id="winTable">
+        <thead><tr>
+          <th class="name" data-sort>Team</th>
+          <th data-sort>Players</th><th data-sort>Lineup</th><th data-sort>Schedule</th><th data-sort>Total</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <p class="table-status" id="winKey">Green adds wins, red costs them.</p>
+      <p class="panel-note warn-line" id="winMsg" hidden></p>
+      <details class="explain">
+        <summary>How this works</summary>
+        <div class="panel-note" id="winNote"></div>
+      </details>
+    </section>
+  </div>
+
   <section class="panel" id="panelEarly" hidden>
     <h2>Early season</h2>
     <p class="lede" id="earlyNote"></p>
