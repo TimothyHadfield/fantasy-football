@@ -344,7 +344,7 @@
       "assertions": 53
     },
     "test-synergy.mjs": {
-      "assertions": 88
+      "assertions": 112
     },
     "pa-check.mjs": {
       "assertions": 49,

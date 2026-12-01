@@ -105,13 +105,14 @@ function selectHtml(men, me) {
     group('Other teams', men.filter((m) => !m.wire && !isMine(m)));
 }
 
-/** The Backup lines, off the finished weeks the page holds (`played` is Start avg's; a line without one is unknown). */
+/** The Backup lines, off the finished weeks the page holds (`played` is Start avg's; a line without one is unknown). Today's teammates only; js/synergy.js says which of them are a pair. */
 function backupHtml(all, me) {
   const id = Number(me.p.proTeamId);
-  if (!(id > 0) || me.p.position === 'DST') return '';
+  if (!(id > 0) || !syn.BACKUP_POS.includes(me.p.position)) return '';
   const at = (m) => (w) => {
     const got = page.past(m.p, w, m.wire);
-    return got && typeof got === 'object' ? { played: got.played ?? null, actual: got.actual } : null;
+    return got && typeof got === 'object'
+      ? { played: got.played ?? null, actual: got.actual, proj: got.pre ?? null, team: got.gameTeam ?? null } : null;
   };
   const lines = [];
   for (const m of all) {
