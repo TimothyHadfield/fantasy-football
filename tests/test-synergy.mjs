@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { moduleUrl, REPO } from './repo.mjs';
 
-const { runOf, pair, gainOver, backup, byTogether, MIN_WEEKS, BACKUP_POS } = await import(moduleUrl('js/synergy.js'));
+const { runOf, pair, gainOver, backup, byTogether, MIN_WEEKS, BACKUP_POS, weeksFor, pastFor, standIn } = await import(moduleUrl('js/synergy.js'));
 
 let pass = 0;
 let fail = 0;
@@ -185,5 +185,158 @@ is(BACKUP_POS, ['QB', 'RB', 'TE'], 'not WR (several play at once), K or D/ST');
   is(/fetch|season\.js|espn\.js/i.test(src.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '')), false, 'js/synergy-page.js makes no read');
 }
 
+// ---- WHICH WEEKS (Tim, 2026-12-01): Regular, Playoffs, All season. docs/synergy-plan.md's ground
+// truth, through the real box: ESPN's own weeks on 1241838 (14 regular, playoffs 15–17, 12 finished).
+{
+  const { bootDom } = await import('./cap-harness.mjs');
+  const html = readFileSync(`${REPO}/waivers.html`, 'utf8');
+  const { document } = bootDom({ html });
+  const { draw } = await import(moduleUrl('js/synergy-page.js'));
+  const $ = (id) => document.getElementById(id);
+  const D = [16.83950007, 19.79421746, 0, 0, 20.49637898, 19.94028509, 0, 22.80336272, 19.81102593, 17.67019536, 19.56187622, 21.93917275, 22.76245735, 17.98368569, 21.05638738, 16.03604573, 15.1057387];
+  const DS = [17.66, 14.74, 0, 0, 32.26, 21, null, 14.98, 14.56, 20.76, 17.06, 7.1];
+  const G = [15.78437663, 17.0130448, 16.61992624, 17.30625869, 19.40997557, 0, 18.48000875, 16.09276594, 19.41132402, 17.28817744, 14.77321515, 17.02026689, 18.67485899, 21.3889957, 15.61238087, 16.97118183, 16.92577154];
+  const GS = [16.44, 29.78, 19.36, 20.48, 28.94, null, 18.02, 9.04, 5.3, 20.42, 20.36, 15.82];
+  const ALL = Array.from({ length: 17 }, (_, i) => i + 1);
+  /** @param o { done: weeks finished, under, score(men's actuals), drop: {id:[weeks with no projection kept]}, gt: {id:{week:team}} } */
+  const world = (o = {}) => {
+    const done = ALL.slice(0, o.done ?? 12);
+    const men = [
+      { playerId: 1, name: 'Jayden Daniels', position: 'QB', proTeamId: 28, xs: D, act: DS },
+      { playerId: 2, name: 'Jared Goff', position: 'QB', proTeamId: 8, xs: G, act: GS },
+      ...(o.extra || []),
+    ];
+    const past = (p, w) => {
+      if (!done.includes(w)) return 'wait';
+      if ((o.unread || []).includes(w)) return 'wait';
+      const act = o.score ? o.score(p, w) : p.act[w - 1] ?? null;
+      const gone = o.drop && (o.drop[p.playerId] || []).includes(w);
+      return { projected: o.score ? act : p.xs[w - 1], actual: act, pre: gone ? null : p.xs[w - 1], played: act !== null,
+        gameTeam: (o.gt && o.gt[p.playerId] && o.gt[p.playerId][w]) ?? (act === null ? null : p.proTeamId) };
+    };
+    const squad = o.noSquads ? [] : [{ id: 7, name: 'Mine', players: [men[0]] }];
+    return {
+      weeks: ALL, isPlayoff: (w) => w > 14, team: 7, underWay: (w) => w === o.under,
+      proj: (p, wire, w) => p.xs[w - 1], past, back: o.back || (() => undefined), refresh: async () => {}, ask: null, load: () => {},
+      state: {
+        token: {}, currentWeek: Math.min(done.length + 1, 18), playedWeeks: done, byes: { 28: 7, 8: 6, 9: 8 }, failedWeeks: new Set(), failedRosterWeeks: new Set(),
+        pool: new Map(men.slice(o.noSquads ? 0 : 1).map((m) => [m.playerId, m])),
+        rosterWeeks: new Map(ALL.map((w) => [w, squad])), weekData: new Map(ALL.map((w) => [w, new Map()])),
+        value: { base: o.base === null ? null : o.base },
+      },
+    };
+  };
+  const base = (await import(moduleUrl('js/value.js')));
+  const LINES = { v: base.BASE_VERSION, lines: { QB: { waiver: 16.86, starter: 18.5 } } };
+  is(base.fillOf(LINES, 'QB'), 16.86, 'the waiver line as the page holds it');
+  const choose = (m) => [...$('synWeeks').querySelectorAll('button')].find((b) => b.dataset.weeks === m).dispatchEvent(new document.defaultView.Event('click', { bubbles: true }));
+  const cells = () => [...$('synTable').querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].slice(0, 3).map((td) => td.textContent.trim()));
+  const show = (o, m) => { draw(world({ base: LINES, ...o })); choose(m); return cells().filter((r) => r[0].startsWith('Jared Goff'))[0] || null; };
+  const key = () => $('synKey').textContent;
+
+  is(show({}, 'regular'), ['Jared Goff', '22.1', '+0.7'], 'Regular, weeks 13–14: by hand');
+  is(key(), 'Weeks 13–14', 'and says which weeks');
+  is(show({}, 'playoffs'), ['Jared Goff', '18.3', '+0.2'], 'Playoffs, weeks 15–17: by hand');
+  is(show({}, 'all'), ['Jared Goff', '19.4', '−0.1'], 'All season, weeks 1–17, the past as projected: by hand');
+  is(key(), 'Weeks 1–17', 'all seventeen');
+
+  // THE SCORE IS NEVER READ: every finished week's score (and "projected", which can stand in for one) at 999.
+  for (const m of ['regular', 'playoffs', 'all']) {
+    const plain = show({}, m);
+    is(show({ score: () => 999 }, m), plain, `${m}: a huge actual score in every finished week changes nothing`);
+    is(show({ score: () => 0 }, m), plain, `${m}: nor a 0`);
+  }
+  // No projection kept for Goff in weeks 2 and 9: left out of both players' weeks, and said. Never 29.78 or 5.3.
+  {
+    const left = ALL.filter((w) => ![2, 9].includes(w));
+    const use = (xs, bye, w) => (w === bye || !(xs[w - 1] > 0) ? 16.86 : xs[w - 1]);
+    const A = left.map((w) => use(D, 7, w)); const B = left.map((w) => use(G, 6, w));
+    const t = A.reduce((s, a, i) => s + Math.max(a, B[i]), 0) / 15;
+    const r = A.reduce((s, a) => s + B.reduce((z, b) => z + Math.max(a, b), 0), 0) / 225;
+    const r1 = (x) => Math.round(x * 10) / 10; const d = r1(r1(t) - r1(r));
+    is(show({ drop: { 2: [2, 9] } }, 'all'), ['Jared Goff 15 weeks', r1(t).toFixed(1), `${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d).toFixed(1)}`], 'a week with no projection kept is left out, and said');
+    is(show({ drop: { 2: [2, 9] }, back: (p, w) => ({ pre: p.xs[w - 1], gameTeam: p.proTeamId, played: true, actual: 999 }) }, 'all'),
+      ['Jared Goff', '19.4', '−0.1'], 'the line asked for fills it, with its projection');
+  }
+  // Daniels played weeks 1–12 for team 9, whose bye is week 8: that week is the waiver line (and week 7, projected 0, still is).
+  {
+    const gt = { 1: Object.fromEntries(ALL.slice(0, 12).map((w) => [w, 9])) };
+    show({ gt }, 'all');
+    const tr = [...$('synTable').querySelectorAll('tbody tr')][0];
+    const t = ALL.reduce((s, w) => s + Math.max([3, 4, 7, 8].includes(w) ? 16.86 : D[w - 1], [6].includes(w) ? 16.86 : G[w - 1]), 0) / 17;
+    is(Math.abs(Number(tr.querySelectorAll('td')[1].getAttribute('data-v')) - Math.round(t * 10) / 10) < 1e-9, true, 'a finished week\'s bye is that week\'s team');
+    const same = runOf((w) => G[w - 1], ALL, (w) => (w === 2 ? 2 : 6), 16.86);
+    is(same.map((x) => x.bye).indexOf(true) + 1, 2, 'a bye that is not the same every week');
+  }
+  // A week under way is not a week to come, but All season keeps it, as projected.
+  is([show({ under: 13 }, 'regular'), key()], [null, 'One week left: needs two.'], 'week 13 under way: one regular week left');
+  is(show({ under: 13 }, 'all'), ['Jared Goff', '19.4', '−0.1'], 'and All season is the same seventeen');
+  // The regular season over; everything over.
+  is([show({ done: 14 }, 'regular'), key()], [null, 'No regular-season weeks left.'], 'Regular once it is over');
+  is(show({ done: 14 }, 'playoffs'), ['Jared Goff', '18.3', '+0.2'], 'Playoffs go on');
+  is([show({ done: 17 }, 'playoffs'), key()], [null, 'No playoff weeks left.'], 'and end');
+  is(show({ done: 17 }, 'all'), ['Jared Goff', '19.4', '−0.1'], 'All season still stands, every week as projected');
+  // A finished week not read yet: nothing is drawn off the rest of them.
+  is([show({ unread: [5] }, 'all'), key()], [null, 'Reading weeks…'], 'a week on its way: no partial figure');
+  // PRESEASON, after the draft: no week finished. Regular is all 14, All season all 17, nothing from a past.
+  is(show({ done: 0 }, 'regular') !== null && key(), 'Weeks 1–14', 'preseason: Regular is weeks 1–14');
+  is(show({ done: 0 }, 'all'), ['Jared Goff', '19.4', '−0.1'], 'preseason: All season is ESPN\'s seventeen weeks');
+  // PRESEASON, nobody drafted: no line can exist, so it is estimated and the box works.
+  const flat = (id, v) => ({ playerId: id, name: `Arm ${id}`, position: 'QB', proTeamId: 0, xs: ALL.map(() => v), act: [] });
+  const arms = Array.from({ length: 28 }, (_, i) => flat(100 + i, 30 - i));
+  {
+    draw(world({ done: 0, base: null, noSquads: true, extra: arms }));
+    choose('all');
+    is(cells().length, 0, 'nobody is yours: nothing is chosen for you');
+    $('synPick').value = '1';
+    $('synPick').dispatchEvent(new document.defaultView.Event('change', { bubbles: true }));
+    is([cells().length > 10, /Weeks 1–17.*waiver line estimated/.test(key())], [true, true], 'before a draft: the list is there, and the line is said to be an estimate');
+  }
+  // By hand: 30 arms 30, 29 … 1 in ten teams hold 22: the three best left are 8, 7, 6 = 7. Eight teams hold 18: 12, 11, 10 = 11.
+  const down = Array.from({ length: 30 }, (_, i) => 30 - i);
+  is([standIn(down, 'QB'), standIn(down, 'QB', 8), standIn([5, 4, 0, null], 'QB'), standIn([], 'QB')], [7, 11, 4.5, null], 'the stand-in line');
+  // pure: which weeks, and which past ones the Backup line reads
+  const W = { weeks: ALL, isPlayoff: (w) => w > 14, over: (w) => w < 4, underWay: (w) => w === 4, from: 4 };
+  is([weeksFor('regular', W), weeksFor('playoffs', W), weeksFor('all', W).length], [[5, 6, 7, 8, 9, 10, 11, 12, 13, 14], [15, 16, 17], 17], 'the weeks of each choice');
+  is(['regular', 'playoffs', 'all'].map((m) => pastFor(m, [13, 14, 15, 16], W.isPlayoff)), [[13, 14], [15, 16], [13, 14, 15, 16]], 'the Backup line follows');
+  is(runOf((w) => (w === 2 ? null : 10), [1, 2, 3], null, FILL, (w) => w < 3).map((x) => x.used), [10, null, 10], 'a gap is kept as one');
+  is(runOf((w) => (w === 3 ? null : 10), [1, 2, 3], null, FILL, (w) => w < 3), null, 'a week to come without a number still has no figure');
+  is(runOf((w) => (w === 2 ? undefined : 10), [1, 2, 3], null, FILL, (w) => w < 3), null, 'nor a finished one not read');
+
+  // ---- the draft room: the same box, fed by js/synergy-draft.js, with no league (byes only)
+  {
+    const room = bootDom({ html: readFileSync(`${REPO}/draft.html`, 'utf8') }).document;
+    const { drawRoom } = await import(moduleUrl('js/synergy-draft.js'));
+    const el = (id) => room.getElementById(id);
+    const p = (id, name, pos, proj, bye) => ({ id, name, pos, team: 'X', bye, proj });
+    const players = [p(1, 'Mine One', 'QB', 340, 7), p(2, 'Mine Two', 'TE', 170, 5),
+      p(3, 'Same Bye', 'QB', 323, 7), p(4, 'Other Bye', 'QB', 323, 6), p(5, 'End One', 'TE', 153, 9), p(6, 'Back', 'RB', 200, 9),
+      ...Array.from({ length: 30 }, (_, i) => p(50 + i, `Deep ${i}`, 'QB', 238 - i, 11)), ...Array.from({ length: 25 }, (_, i) => p(90 + i, `Tight ${i}`, 'TE', 102 - i, 11))];
+    const at = (mine, taken = []) => drawRoom({ players, mine, available: players.filter((x) => !mine.includes(x.id) && !taken.includes(x.id)), teams: 10, live: false, league: null, weeksOf: null });
+    const rows = () => [...el('synTable').querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent.trim()));
+    at([]);
+    is(el('synPanel').hidden, true, 'no pick yet: hidden');
+    at([1, 2]);
+    is(el('synPanel').hidden, false, 'a pick: there');
+    const got = rows();
+    is([got.find((r) => r[0] === 'Other Bye')?.[3], got.find((r) => r[0] === 'End One')?.[3]], ['Mine One', 'Mine Two'], 'every available player with the pick they fit');
+    is([got.some((r) => r[0] === 'Back'), got.some((r) => r[0].startsWith('Mine'))], [false, false], 'no position of yours, and none of your own');
+    const s = (n) => Number(got.find((r) => r[0] === n)[2].replace('−', '-'));
+    is(s('Other Bye') > s('Same Bye'), true, 'another bye fits better than the same one');
+    const syn = got.map((r) => Number(r[2].replace('−', '-')));
+    is(syn.every((v, i) => !i || v <= syn[i - 1]), true, 'best Synergy first');
+    is(/Weeks 1–17, byes only/.test(el('synKey').textContent), true, 'all season, and said to be byes only');
+    // Other Bye by hand: 20 and 19 a week; the line is the three best left after 22 of 33 QBs: Deep 18–20 = 220, 219, 218 / 17 = 12.88.
+    // Together (16 × 20 + 19) / 17 = 19.94 -> 19.9; Random (16 × 20 × 17 + 16 × 19 + 12.88) / 289 = 19.92 -> 19.9; Synergy 0.0
+    is(got.find((r) => r[0] === 'Other Bye').slice(1, 3), ['19.9', '0.0'], 'by hand');
+    at([1, 2], [4]);
+    is(rows().some((r) => r[0] === 'Other Bye'), false, 'taken: gone from the list');
+    // Same Bye: (16 × 20 + 12.88) / 17 = 19.58 -> 19.6, and the line stays that of the whole pool when the rest are gone.
+    at([1], players.filter((x) => x.name.startsWith('Deep')).map((x) => x.id));
+    is(rows().find((r) => r[0] === 'Same Bye')[1], '19.6', 'the line does not move as players go');
+    at([1]);
+    is(rows().every((r) => r[3] === 'Mine One'), true, 'one pick');
+  }
+}
 console.log(fail ? `\n${fail} of ${pass + fail} failed` : `All ${pass} assertions passed`);
 process.exit(fail ? 1 : 0);

@@ -43,6 +43,7 @@ import { savedConfig, onConnection, coarsePointer } from './connection.js';
 // holding an older copy of either must not fail this page's import.
 import * as popCard from './pop.js';
 import * as links from './links.js';
+import { drawRoom as drawSynergy } from './synergy-draft.js';
 
 const $ =(id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => (
@@ -702,6 +703,8 @@ function render() {
   renderLog();
   renderPast();
   askPast();
+  drawSynergy({ players: state.players, mine: myPlayerIds(), available: state.board.available, teams: state.teams,
+    live: state.source === 'live', league: pastLeague(), weeksOf });
 }
 
 // ------------------------------------------------- the weeks already played

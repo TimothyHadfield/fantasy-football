@@ -627,7 +627,7 @@ async function loadDemo() {
     for (const w of state.playedWeeks) {
       if (!state.past.wire.has(w)) state.past.wire.set(w, new Map());
       state.past.wire.get(w).set(p.playerId, {
-        projected: demoProjection(p, w), actual: demoActual(p, w), injuryStatus: p.injuryStatus,
+        projected: demoProjection(p, w), pre: demoProjection(p, w), actual: demoActual(p, w), injuryStatus: p.injuryStatus,
       });
     }
   }
@@ -1683,6 +1683,13 @@ async function refreshPast() {
   if (token !== state.token || !got.size) return;
   for (const [w, teams] of got) absorbPastRosters(teams, w);
   render();
+}
+
+/** The weeks to come the Synergy box's choice needs and no column has bought yet. */
+function synLoad(weeks) {
+  if (state.isDemo) return;
+  const need = weeks.filter((w) => !state.playedWeeks.includes(w) && (wantsWire(w) || wantsRoster(w)));
+  if (need.length) fetchWeeks(need, state.token);
 }
 
 /** Both kinds of played week, once each — the columns need them on every visit. */
@@ -3550,6 +3557,7 @@ function render() {
   synergy.draw({ state, weeks: allWeeks(), isPlayoff, team: myTeamId(), proj: paProj, past: pastOf, underWay: weekUnderWay,
     back: (p, w) => (typeof season.backLine === 'function' ? season.backLine(p.playerId, w) : undefined),
     refresh: refreshPast,
+    load: synLoad,
     ask: (need) => (state.isDemo || typeof season.fetchBackLines !== 'function' ? null : season.fetchBackLines(need)) });
 }
 

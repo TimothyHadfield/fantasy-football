@@ -460,6 +460,37 @@
       </section>
     </div>
 
+    <!-- SYNERGY (Tim, 2026-12-01): the Players page's box, fed by js/synergy-draft.js. Hidden until you have a pick. -->
+    <section class="panel" id="synPanel" hidden>
+      <div class="panel-head"><h2>Synergy</h2></div>
+      <p class="lede">Whose good weeks fill your picks&rsquo; bad weeks.</p>
+      <div class="toolbar">
+        <div class="ctl select-md">
+          <label class="ctl-label" for="synPick">Your pick</label>
+          <select id="synPick"></select>
+        </div>
+        <div class="ctl">
+          <span class="ctl-label" id="synWeeksLabel">Weeks</span>
+          <div class="segmented seg-sm" id="synWeeks" role="group" aria-labelledby="synWeeksLabel">
+            <button type="button" data-weeks="regular">Regular</button>
+            <button type="button" data-weeks="playoffs">Playoffs</button>
+            <button type="button" data-weeks="all">All season</button>
+          </div>
+        </div>
+      </div>
+      <div class="syn-back" id="synBack" hidden></div>
+      <div class="table-scroll"><table id="synTable" class="syn-table" hidden>
+        <thead><tr><th data-sort class="name">Available</th><th data-sort class="num">Together</th><th data-sort class="num">Synergy</th><th data-sort class="syn-own">With</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <p class="panel-note" id="synKey"></p>
+      <details class="explain">
+        <summary>How to read this</summary>
+        <p class="panel-note"><b>Together</b> is the average if you start whichever of the two ESPN projects higher each week. A bye or a 0 counts as a waiver line, estimated from who is usually left after a draft. <b>Synergy</b> is Together minus the average over every pairing of one&rsquo;s week with the other&rsquo;s: above 0, one&rsquo;s good weeks fall on the other&rsquo;s bad ones. A finished week is ESPN&rsquo;s projection from before the game, never the score. Byes only: no weekly projections could be read.</p>
+        <p class="panel-note" id="synScale"></p>
+      </details>
+    </section>
+
     <!-- Once the draft is over. -->
     <section class="panel" id="roomPlayedBox" hidden>
       <h2>Points each week</h2>
