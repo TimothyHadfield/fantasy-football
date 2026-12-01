@@ -444,3 +444,10 @@ button.wi-cand:hover, button.wi-cand:focus-visible { background: var(--panel-3);
 @media (prefers-reduced-motion: reduce) {
   .dr-board td.dr-cell.wi-moving { transition: none !important; transform: none !important; }
 }
+
+/* SYNERGY in the room: the Players page's head and controls (its own <style> has them there). */
+#synPanel .panel-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 12px; margin: 0 0 14px; }
+#synPanel .panel-head > h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--dim); margin: 0; font-weight: 600; }
+#synPanel .toolbar { padding: 12px 14px; margin: 0 0 14px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r-3); }
+#synPanel .select-md { width: 240px; max-width: 100%; }
+@media (max-width: 760px) { #synPanel .toolbar { padding: 10px; } #synPanel .select-md { width: 100%; } }
