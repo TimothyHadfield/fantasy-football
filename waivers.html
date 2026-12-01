@@ -676,6 +676,46 @@ details.explain > .panel-note .lead { color: var(--text); font-weight: 600; }
     </div>
   </section>
 
+  <!-- SYNERGY (Tim, 2026-12-01): how well two players at one position fit.
+       Drawn by js/synergy-page.js; the maths is js/synergy.js. -->
+  <section class="panel" id="synPanel">
+    <div class="panel-head">
+      <h2>Synergy</h2>
+      <label class="switch" for="synPlayoffs" id="synPlayoffsWrap" hidden>
+        <input type="checkbox" role="switch" id="synPlayoffs">
+        <span class="switch-track" aria-hidden="true"></span>
+        <span class="switch-text">Playoffs</span>
+      </label>
+    </div>
+    <p class="lede">Whose good weeks fill their bad weeks.</p>
+    <div class="toolbar">
+      <div class="ctl select-md">
+        <label class="ctl-label" for="synPick">Player</label>
+        <select id="synPick"></select>
+      </div>
+      <div class="ctl">
+        <span class="ctl-label" id="synWhoLabel">Partners</span>
+        <div class="segmented seg-sm" id="synWho" role="group" aria-labelledby="synWhoLabel">
+          <button type="button" data-who="free" class="on">Free agents</button>
+          <button type="button" data-who="all">Everyone</button>
+        </div>
+      </div>
+    </div>
+    <div class="syn-back" id="synBack" hidden></div>
+    <div class="table-scroll"><table id="synTable" class="syn-table" hidden>
+      <thead><tr><th data-sort class="name">Partner</th><th data-sort class="num">Together</th><th data-sort class="num">Synergy</th><th data-sort class="syn-own">Held by</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <p class="panel-note" id="synKey"></p>
+    <details class="explain">
+      <summary>How to read this</summary>
+      <p class="panel-note"><b>Together</b> is the average if you start whichever of the two ESPN projects higher each week. A bye or a 0 counts as their position&rsquo;s waiver line. <b>Synergy</b> is Together minus Random: what the same two would make if their weeks had nothing to do with each other, the average over every pairing of one&rsquo;s week with the other&rsquo;s. Above 0, one&rsquo;s good weeks fall on the other&rsquo;s bad ones; near 0, one of them starts every week.</p>
+      <p class="panel-note">It is for one starting slot, and it assumes the higher projection starts; a close call is a coin flip. ESPN&rsquo;s numbers further out are nearly flat, so late weeks are mostly byes. It opens on your player that a free agent adds the most to. Only weeks not started yet that this page has read are counted, and a player missing one of them is left out.</p>
+      <p class="panel-note">A line above the list is the past, not a forecast: what a backup scored in finished weeks the starter did not play, and in weeks both did. A bye is not a missed week.</p>
+      <p class="panel-note" id="synScale"></p>
+    </details>
+  </section>
+
   <section class="panel">
     <div class="panel-head">
       <h2>Available players</h2>
