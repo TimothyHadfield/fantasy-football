@@ -1,6 +1,6 @@
 # December wave: the improvements worth building
 
-**Status: AUTHORIZED, NOT BUILT (2026-12-01).** One builder at a time (Tim, 2026-11-30: "lighten the load"). Each phase ships on its own.
+**Status: AUTHORIZED, NOT BUILT (2026-11-30).** One builder at a time (Tim, 2026-11-30: "lighten the load"). Each phase ships on its own.
 
 ## Tim's words
 - "what clear improvements do you think we could make to the fantasy app based on what you've inferred from my preferences and where we've been going with the projecT?"
@@ -49,7 +49,7 @@ My season on Schedule has title/last swings per game (`js/must-win.js`, `forced`
 ## F. Is ESPN right? (7)
 - Stats, one box **"ESPN's projections"**: by position, weeks finished: count, average miss (actual − projected, signed), average size of miss, share beaten. Started players and the bench both, K and D/ST kept. Second view **Players**: the ten most over- and under-projected with at least 5 played weeks.
 - Uses the projections stored for finished weeks (what the Players dots already use). A signed miss gets "could be chance" when its 95% interval (by week, so one wild week doesn't count as 50 independent players) spans 0. Zero-minute/injured weeks: a played game only; a projected man who didn't play is counted and shown apart, never mixed in as a huge miss.
-- Was parked "until December" as Projection-drift chart: it is December. Not used to change any projection on the site.
+- Was parked "until December" as Projection-drift chart: F comes late in the order, so it builds in December. Not used to change any projection on the site.
 
 ## G. Follow a dot (8)
 - Stats: tapping a dot or a team row in any of the four graphs already shows a card; the card gets **Follow**. Following rings that team's (or player's) dots in all four graphs and dims the rest. One thing at a time; tap Follow again or the highlight picker's "none" to clear. Reuses `#highlightTeam` for teams so there is one control, not two. Not saved between visits.
@@ -57,7 +57,7 @@ My season on Schedule has title/last swings per game (`js/must-win.js`, `forced`
 ## Deliberately NOT planned
 - 9, a phone check on his device: only he can do it; a WebKit run on every page at 393 px after the wave is ours.
 - 10, trim pass: removing things is his call; a list goes to him after the wave.
-- Injury-chance pricing, more trade-finder options, variance helper: rejected before, nothing new.
+- Injury-chance pricing, more trade-finder options, Claude's choice to skip (Tim was told, 2026-11-30), not his rejections. Variance helper: on the Rejected list since 2026-09-20 (+0.4 pts of win chance).
 
 ## Rules for all phases
 PROGRESS.md "rules not to be re-litigated", Standing instructions and design-taste. House panel shape; word ceilings (`text-audit`). 393 px and laptop screenshots, demo + public league 1241838; NEVER 476225250. New pure file per phase with its own suite, seen to fail on a mutation. Site works on a phone without the extension. No Firestore schema change. Push first, full tests behind.
