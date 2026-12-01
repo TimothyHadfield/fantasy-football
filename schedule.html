@@ -233,6 +233,52 @@ section.panel h2.h2-inline {
   white-space: nowrap;
 }
 
+/* Rest of season (js/playoff-race.js): the games and the odds side by side
+   when the box is wide enough, stacked when not. Nothing moves on a tap: every
+   figure keeps a line for its change. */
+.race-row { --col-min: 600px; align-items: start; }
+#raceClear { padding: 6px 12px; font-size: 13px; }
+.rc-msg { color: var(--dim); text-align: center; padding: 24px 12px; margin: 0; }
+#raceWeek { flex-wrap: nowrap; margin-bottom: 14px; }
+#raceWeek .stat { min-width: 0; }
+#raceWeek .stat:last-child { flex: 1; }
+#raceWeek .stat .v, #raceWeek .stat .who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#raceWeek .stat .who { font-size: 12.5px; color: var(--dim); margin-top: 1px; }
+#raceWeeks { margin-bottom: 10px; }
+#raceWeeks button { position: relative; padding: 6px 11px; }
+.rc-dot { position: absolute; top: 0; right: 3px; line-height: 1; }
+.rc-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 16px; align-items: start; }
+#raceGames { display: grid; gap: 8px; }
+.rc-game { border: 1px solid var(--line); border-radius: var(--r-2); background: var(--panel-2); overflow: hidden; }
+.rc-game.locked { background: none; border-style: dashed; }
+.rc-side {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  width: 100%; min-height: 34px; padding: 0 10px; font-size: 14px; text-align: left;
+  background: none; border: 0; border-radius: 0; box-shadow: inset 3px 0 0 transparent;
+}
+.rc-side + .rc-side { border-top: 1px solid var(--line); }
+button.rc-side:hover:not(:disabled) { background: none; }
+@media (hover: hover) { button.rc-side:hover:not(:disabled) { background: var(--panel-3); } }
+.rc-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-num { font-variant-numeric: tabular-nums; }
+.rc-side.in { box-shadow: inset 3px 0 0 var(--accent); }
+.rc-side.in .rc-num { color: var(--accent); font-weight: 700; }
+.rc-side.out .rc-name { color: var(--dim); text-decoration: line-through; }
+.rc-side.out .rc-num { color: var(--dim); }
+#racePanel .table-scroll { max-height: none; }
+#raceTable { table-layout: fixed; }
+#raceTable th, #raceTable td { padding: 4px 4px; text-align: right; }
+#raceTable th.name, #raceTable td.name {
+  width: 30%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.rc-ch { display: block; font-size: 11px; line-height: 1.1; min-height: 12px; }
+@media (max-width: 760px) {
+  .rc-cols { grid-template-columns: minmax(0, 1fr); }
+  #raceGames { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .rc-side { min-height: 44px; padding: 0 8px; }
+  #raceWeek { gap: 16px; }
+}
+
 /* ------------------------------------------------------------ time machine */
 
 /* Team names need more room than the narrow week select beside it. */
@@ -432,6 +478,7 @@ details.explain .panel-note p:last-child { margin-bottom: 0; }
 
   <!-- 1. His own season. Top of the page because it is the one panel that is
           about him rather than about the league. -->
+  <div class="panel-row race-row">
   <section class="panel" id="forecastPanel">
     <div class="row spread mb-12">
       <h2 id="forecastTitle" class="h2-inline">My season</h2>
@@ -474,6 +521,40 @@ details.explain .panel-note p:last-child { margin-bottom: 0; }
       <div class="panel-note" id="forecastNote"></div>
     </details>
   </section>
+
+  <!-- 1b. The games left as picks, and what this week is worth (Tim,
+           2026-11-30). Beside My season and about the same team; absent once
+           the regular season is over. -->
+  <section class="panel" id="racePanel" hidden>
+    <div class="row spread mb-12">
+      <h2 class="h2-inline">Rest of season</h2>
+      <button type="button" id="raceClear" disabled>Clear picks</button>
+    </div>
+    <p class="lede">Tap who wins and watch the odds.</p>
+    <p class="rc-msg" id="raceMsg"></p>
+    <div id="raceBody" hidden>
+      <div class="stat-row" id="raceWeek"></div>
+      <div class="segmented seg-sm" id="raceWeeks" role="group" aria-label="Week"></div>
+      <div class="rc-cols">
+        <div id="raceGames"></div>
+        <div class="table-scroll"><table id="raceTable">
+          <thead><tr>
+            <th class="name">Team</th>
+            <th title="The seed the Playoffs bracket gives this team.">Seed</th>
+            <th title="How often this team makes the playoffs.">Playoffs</th>
+            <th title="How often this team skips the first playoff round.">Bye</th>
+            <th title="How often this team wins the championship.">Title</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table></div>
+      </div>
+    </div>
+    <details class="explain">
+      <summary>How this works</summary>
+      <div class="panel-note" id="raceNote"></div>
+    </details>
+  </section>
+  </div>
 
   <!-- 2. The simulation. It needs every other team's projection at once — a
           placing is not something you can work out from your own results — so
