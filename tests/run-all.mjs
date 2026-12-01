@@ -82,6 +82,7 @@ const SUITES = [
   ['test-ir-guard.mjs', 'IR moves: an injured man into an empty IR slot, a healthy one out to an open spot, one move, never a locked man — every refusal'],
   ['test-autopilot.mjs', 'autopilot’s rules: the alarm times before each kickoff, ESPN parsed as the site parses it, the "massive" pickup rule on the sample league, one solver and one return-week rule'],
   ['test-autopilot-worker.mjs', 'autopilot in the worker (chrome and fetch stubbed): alarms made and re-made, both switches for each decision, IR then drop then pickup then lineup, one POST each, never a retry'],
+  ['test-autopilot-practice.mjs', 'autopilot’s practice mode: every worker scenario with no permission and zero writes, the permission flipped mid-run both ways, its own drop readings, the one lineup row a week and its points'],
   ['test-espn-tick.mjs', 'ticking your own side on ESPN’s trade page — and never submitting'],
   ['test-espn-tabs.mjs', 'the Analysis and Trade tabs on ESPN’s league pages: ESPN’s own nav markup, the framed pages and their seed, back/forward, re-renders'],
   ['test-espn-embed.mjs', 'the site pages framed by those tabs: only when ESPN frames them, the seed, which panels stay, the luck picker, the scoped skin'],

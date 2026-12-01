@@ -35,7 +35,7 @@ const NAV_LINKS = ((readFileSync(path.join(REPO, 'index.html'), 'utf8')
 const LEAGUE = '99';
 const ME = 4;
 const SCENARIOS = ['demo', 'live', 'farHoles', 'lineupOk', 'lineupStale', 'lineupRefused', 'synced', 'syncedHeld', 'past', 'noTeam', 'over', 'ended', 'autoOn', 'autoBlocked', 'autoSwitch',
-  'apWorker', 'apSwitches', 'apOld', 'apPhone', 'apOtherLeague', 'apStale'];
+  'apWorker', 'apSwitches', 'apOld', 'apPhone', 'apOtherLeague', 'apStale', 'apPractice', 'apDown'];
 
 const text = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -71,9 +71,11 @@ async function boot({ conn = null, stub = {}, store = {} } = {}) {
     else if (req.type === 'PROBE') {
       data = { leagueId: String(req.leagueId), season: Number(req.season), name: 'Stub League', teamCount: teams.length, teams };
     }
-    queueMicrotask(() => {
+    // `noLeague`: ESPN does not answer, so the bar connects to nothing (late: after the extension has said what it knows).
+    const down = stub.noLeague && req.type === 'PROBE';
+    (down ? (fn) => setTimeout(fn, 600) : queueMicrotask)(() => {
       const ev = new window.Event('message');
-      ev.data = { source: 'ff-ext', id: msg.id, ok: true, data };
+      ev.data = { source: 'ff-ext', id: msg.id, ...(down ? { ok: false, error: 'ESPN did not answer' } : { ok: true, data }) };
       ev.source = window;
       window.dispatchEvent(ev);
     });
@@ -477,6 +479,7 @@ if (process.argv[2]) {
       eq(switches(p), [[false, false, false], [false, false, false], [false, false, false], [false, true, false], [false, true, false]],
         'switches: all off by default; the two the popup does not allow are greyed out');
       eq(whys(p), ['', 'Greyed out: turn it on in the extension'], 'switches: a few words say why');
+      ok(el(p, 'ntHistory').hidden, 'switches: extension 0.6.0 keeps no history: none shown');
       eq([p.calls('AUTOPILOT_SET').map((c) => asks(c[1])), p.calls('AUTOPILOT_RUN').length], [[[false, false, false, false]], 0],
         'switches: on load the extension is told nothing is asked for, and no run is asked for');
 
@@ -513,6 +516,7 @@ if (process.argv[2]) {
       eq(switches(p), [[false, false, false], [false, false, false], [false, true, false], [false, true, false], [false, true, false]],
         'old extension: the lineup switch works; the three new decisions are greyed out');
       eq(whys(p), ['', 'Reload the extension in Chrome for the rest'], 'old extension: and a few words say what to do');
+      ok(el(p, 'ntHistory').hidden, 'old extension: no History');
       flip(p, 'ntAutoLineup', true);
       await waitFor(() => p.calls('setLineup').length >= 1, 8000);
       eq([p.calls('setLineup')[0][1].full, apCalls(p).length], [true, 0], 'old extension: the lineup is set from the page as before, and nothing it does not know is asked of it');
@@ -526,6 +530,7 @@ if (process.argv[2]) {
       eq(switches(p), [[true, true, false], [true, true, true], [true, true, true], [false, true, true], [false, true, true]],
         'phone: the Autopilot switch alone is shown, greyed out; the decisions’ switches are hidden');
       eq(whys(p), ['Laptop with the extension only', ''], 'phone: and it says where it works');
+      ok(el(p, 'ntHistory').hidden, 'phone: no extension answers, so no History');
       ok(p.errors.length === 0, 'nothing thrown', p.errors.join(' | '));
     }
 
@@ -577,6 +582,65 @@ if (process.argv[2]) {
       await waitFor(() => p.calls('AUTOPILOT_RUN').length >= 2 && mine().length === 0, 8000).catch(() => {});
       await tick(80);
       eq(mine().map((x) => x.title), [], 'today’s news: an answer about week 4 draws nothing in week 5');
+      ok(p.errors.length === 0, 'nothing thrown', p.errors.join(' | '));
+    }
+
+    if (scenario === 'apPractice') {
+      // Extension 0.7.0, its popup allowing nothing: every switch works, as
+      // practice, and the History lists what it would have done.
+      const now = Date.now();
+      const side = (id, name, proj) => ({ id, name, position: 'RB', team: 1, proj });
+      const about = { leagueId: LEAGUE, season, teamId: ME };
+      const log = [
+        { at: now - 60000, week: 5, ...about, decision: 'lineup', mode: 'practice', into: [side(1, 'Bench Star', 15.1)], out: [side(2, 'Cold Starter', 11.9)], ok: true },
+        { at: now - 70000, week: 5, ...about, decision: 'pickup', mode: 'practice', playerId: 3, name: 'Free <b>Man</b>', position: 'WR', value: 5.2, over: { name: 'Low Man', value: 3.1 }, ok: true },
+        { at: now - 80000, week: 5, ...about, decision: 'ir', mode: 'practice', playerId: 4, name: 'Hurt Man', position: 'TE', kind: 'to-ir', ok: false, reason: 'ir-full' },
+        { at: now - 8 * 86400000, week: 4, ...about, decision: 'lineup', mode: 'real', into: [side(5, 'In Man', 10)], out: [side(6, 'Out Man', 8)], ok: true, points: -4.4 },
+        { at: now - 9 * 86400000, week: 3, ...about, decision: 'lineup', mode: 'practice', into: [side(5, 'In Man', 10)], out: [side(6, 'Out Man', 8)], ok: true, points: 6.25 },
+      ];
+      const v = apView({
+        allow: AP_NONE, ask: AP_ALL, log,
+        pickups: [
+          { at: now - 50000, week: 5, playerId: 8, name: 'This Week', position: 'WR', value: 1, ok: true },
+          { at: now - 7 * 86400000, week: 4, playerId: 9, name: 'Last Week', position: 'WR', value: 1, ok: true },
+        ],
+        result: { act: 'ran', practice: { lineups: { act: 'would', ok: true }, drops: { act: 'none' } } },
+      });
+      const p = await boot({ conn, stub: { lineup: { can: false }, ap: { version: '0.7.0', answer: () => v } } });
+      const hist = () => el(p, 'ntHistory');
+      const rows = () => [...p.document.querySelectorAll('.nt-hist-row')].map((r) => [text(r.querySelector('.nt-hist-what')), text(r.querySelector('.nt-hist-got')), r.hasAttribute('data-practice')]);
+      await waitFor(() => !el(p, 'ntAutoLineup').closest('label').hidden && p.settled(), 6000);
+      await tick(80);
+      eq(switches(p), AP_IDS.map(() => [false, false, false]), 'practice: off by default, and every switch works with nothing allowed in the popup');
+      eq(whys(p), ['', 'Practice until turned on in the extension'], 'practice: a few words say what that means');
+      ok(!hist().hidden && !hist().hasAttribute('open'), 'practice: the History is there, closed');
+      flip(p, 'ntAutoPickup', true);
+      await waitFor(() => p.calls('AUTOPILOT_RUN').length >= 1 && p.settled(), 6000);
+      await tick(80);
+      eq(asks(p.calls('AUTOPILOT_SET').pop()[1]), [false, true, false, false], 'practice: a switch asks the extension, the popup being off');
+      eq(rows(), [
+        ['Would start Bench Star over Cold Starter · +3.2', '', true],
+        ['Would pick up Free <b>Man</b> (WR) · Value 5.2 over Low Man 3.1', '', true],
+        ['Would move Hurt Man (TE) to IR · no IR slot open', '', true],
+        ['Picked up Last Week (WR) · Value 1.0', '', false],
+        ['Started In Man over Out Man · +2.0', 'Cost 4.4', false],
+        ['Would start In Man over Out Man · +2.0', 'Gained 6.3', true],
+      ], 'practice: newest first, practice marked, points on finished lineup rows only, this week’s pickup not printed twice');
+      eq(p.document.querySelectorAll('.nt-hist-row b').length, 0, 'practice: a name is text, never markup');
+      ok(/^Practice · Wk 5 · /.test(text(p.document.querySelector('.nt-hist-when'))), 'practice: each says the week and when');
+      ok(!p.calls('week').some((c) => c[2] === 'fresh'), 'practice: nothing changed on ESPN, so no roster is read again');
+      eq([p.calls('setLineup').length, JSON.parse(p.map.get(`ff.autopilot.${LEAGUE}-${season}-${ME}`)).log.length], [0, 5], 'practice: the page sets nothing, and keeps the log with the answer');
+      ok(p.errors.length === 0, 'nothing thrown', p.errors.join(' | '));
+    }
+
+    if (scenario === 'apDown') {
+      // ESPN down, and this browser had kept nothing: the rows the extension told stay.
+      const now = Date.now();
+      const log = [1, 2].map((i) => ({ at: now - i, week: 5, leagueId: LEAGUE, season, teamId: ME, decision: 'ir', mode: 'practice', playerId: i, name: `Man ${i}`, position: 'TE', kind: 'to-ir', ok: true }));
+      const v = apView({ allow: AP_NONE, ask: AP_ALL, log });
+      const p = await boot({ conn, stub: { lineup: { can: false }, noLeague: true, ap: { version: '0.7.0', answer: () => v } } });
+      await tick(3000);
+      eq([el(p, 'ntHistory').hidden, p.document.querySelectorAll('.nt-hist-row').length], [false, 2], 'down: ESPN not answering does not empty the History');
       ok(p.errors.length === 0, 'nothing thrown', p.errors.join(' | '));
     }
 

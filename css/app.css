@@ -2488,6 +2488,32 @@ header.site .wrap:not(:has(.site-bell)) nav { margin-right: 42px; }
 .nt-row[data-kind="auto-pickup"] .nt-detail,
 .nt-row[data-kind="auto-drop"] .nt-detail,
 .nt-row[data-kind="auto-ir"] .nt-detail { white-space: normal; }
+/* HISTORY (2026-12-01): closed under the switches; its list scrolls inside
+ * itself, so the page still never does. One line a row on a laptop. */
+details.nt-hist { flex: none; margin: 0 0 8px; padding-top: 0; border-top: none; }
+.nt-hist-list {
+  max-height: 34vh; margin-top: 6px; overflow-y: auto; overscroll-behavior: contain;
+  border: 1px solid var(--line); border-radius: var(--r-2);
+}
+.nt-hist-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 16px; align-items: baseline;
+  padding: 6px 11px; border-bottom: 1px solid var(--line); font-size: 13px;
+}
+.nt-hist-row:last-child { border-bottom: none; }
+.nt-hist-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nt-hist-row[data-practice] .nt-hist-what { color: var(--dim); }
+.nt-hist-when { color: var(--dim); white-space: nowrap; }
+.nt-gain { color: var(--accent-hi); font-weight: 600; white-space: nowrap; }
+.nt-cost { color: var(--err); font-weight: 600; white-space: nowrap; }
+@media (max-width: 760px) {
+  .nt-hist-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 1px; padding: 6px 10px; }
+  .nt-hist-what { grid-column: 1 / -1; white-space: normal; line-height: 1.3; }
+  .nt-hist-when { grid-column: 1; grid-row: 2; }
+  .nt-hist-got { grid-column: 2; grid-row: 2; }
+  /* Open, it leaves the list no room here: the panel scrolls instead. */
+  .nt-panel:has(.nt-hist[open]) { overflow-y: auto; }
+  .nt-panel:has(.nt-hist[open]) > .nt-list { flex: none; }
+}
 /* ===================================================== end of auto-set lineup */
 
 /* ===================================== Trade: Tim's checklist (2026-10-31)

@@ -85,7 +85,7 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
   ok(!/function (decide|bestLineup|runAutoLineup)\b/.test(code('js/auto-lineup.js')), 'js/auto-lineup.js keeps no copy of the rule');
   ok(!/function (valueOf|playerValue|restAvg)\b/.test(code('js/value.js')), 'js/value.js keeps no copy of Value');
   const worker = code('extension/background.js');
-  ok(/importScripts\('lineup-guard\.js', 'lineup-core\.js', 'value-core\.js', 'injury-core\.js', 'pickup-guard\.js', 'drop-guard\.js', 'ir-guard\.js', 'autopilot\.js'\)/.test(worker),
+  ok(/importScripts\('lineup-guard\.js', 'lineup-core\.js', 'value-core\.js', 'injury-core\.js', 'pickup-guard\.js', 'drop-guard\.js', 'ir-guard\.js', 'autopilot\.js', 'practice\.js'\)/.test(worker),
     'the worker loads the same files');
   // The return-week rule too: one copy, handed out by the site's own modules.
   const gains = await import(moduleUrl('js/injury-gains.js'));
@@ -498,6 +498,7 @@ const cases = (autopilot) => {
   same(fresh, {
     v: 1, cfg: null, ask: ALL_OFF, memory: null, plan: null, future: null, pickups: [], waiting: [], refused: null, pickAt: 0, scanAt: 0,
     seen: {}, looked: {}, drops: [], looksOut: [], noDrop: [], dropAt: 0, irMoves: [], stuck: [], irRefused: null,
+    practice: { seen: {}, looked: {}, dropped: [], last: {}, future: null, scanAt: 0, at: 0, lineupAt: 0 }, log: [],
   }, 'nothing stored: everything off');
   same(A.cleanState({ v: 1, ask: { lineups: 'yes', pickups: 1, drops: 'on', ir: {} } }).ask, ALL_OFF, 'only a plain true is on');
   same(A.cleanState({ v: 7, ask: { lineups: true, pickups: true, drops: true, ir: true } }).ask, ALL_OFF, 'an unknown stored version is started over');
@@ -539,7 +540,7 @@ const cases = (autopilot) => {
     ['0.5.9', '0.6.0', false], ['0.5.0', '0.6.0', false], ['', '0.6.0', false], [null, '0.6.0', false],
     [undefined, '0.6.0', false], ['abc', '0.6.0', false], ['0.6', '0.6.0', true],
   ]) same(A.versionAtLeast(have, want), yes, `extension ${JSON.stringify(have)} ${yes ? 'is' : 'is not'} at least ${want}`);
-  same(JSON.parse(src('extension/manifest.json')).version, '0.6.0', 'the extension is version 0.6.0');
+  same(JSON.parse(src('extension/manifest.json')).version, '0.7.0', 'the extension is version 0.7.0');
 }
 
 // ===========================================================================

@@ -36,6 +36,9 @@
 // extension's worker does all of it, and each decision also needs its switch in
 // the extension's popup — one that is off there is drawn greyed out here. What
 // it did heads "This week", under the lineup's line.
+// Since extension 0.7.0 a decision switched on here that the popup does not
+// allow is PRACTISED (written down, nothing sent), so its switch works; and
+// the History under the switches lists every move, practice rows marked.
 //
 // A line disappears when its cause does: no read mark. An offer of yours that
 // ended (2026-10-22) has two buttons instead of one: Follow up (saved as a
@@ -153,6 +156,7 @@ function draw() {
   list.innerHTML = html;
   list.hidden = !html;
   list.setAttribute('data-state', s.pending ? 'pending' : 'done');
+  drawHistory();
 }
 
 const keyOf = (c) => (c ? `${c.leagueId}|${c.season}|${c.teamId ?? ''}` : 'demo');
@@ -170,9 +174,10 @@ const SWITCH = { lineups: 'ntAutoLineup', pickups: 'ntAutoPickup', drops: 'ntAut
 /**
  * What is known of the extension. `can`: may it set a lineup (null until it
  * answers). `present`: is there one at all. `allow`: its popup's switch for
- * each decision — 0.6.0 and later; null from an older one.
+ * each decision — 0.6.0 and later; null from an older one. `practice`: is it
+ * 0.7.0 or later. `view`: what it last answered about this league and team.
  */
-const ext = { can: null, present: true, allow: null };
+const ext = { can: null, present: true, allow: null, practice: false, view: null, told: null };
 
 /** What the extension's worker last told this browser about this league and team, or null. */
 function keptView(c) {
@@ -234,7 +239,7 @@ function drawSwitch(can = ext.can, present = ext.present) {
   // Which decisions can work here. An extension before 0.6.0 knows the lineup only.
   const able = {};
   for (const d of ap.DECISIONS) {
-    able[d] = here && connected && (allow ? allow[d] === true : d === 'lineups' && can === true);
+    able[d] = here && connected && (allow ? allow[d] === true || ext.practice : d === 'lineups' && can === true);
     const input = $(SWITCH[d]);
     if (!input) continue;
     input.checked = w.each[d];
@@ -251,6 +256,7 @@ function drawSwitch(can = ext.can, present = ext.present) {
   else if (!present) reason = 'Laptop with the extension only';
   else if (allow) {
     if (!connected) reason = 'Connect your league first';
+    else if (ext.practice) rest = ap.DECISIONS.some((d) => allow[d] !== true) ? 'Practice until turned on in the extension' : '';
     else if (ap.DECISIONS.some((d) => !able[d])) rest = 'Greyed out: turn it on in the extension';
   } else {
     reason = can === true ? (!connected ? 'Connect your league first' : '') : 'Turn on the lineup switch in the extension';
@@ -260,6 +266,36 @@ function drawSwitch(can = ext.can, present = ext.present) {
   why.hidden = !reason;
   more.textContent = rest;
   more.hidden = !rest;
+  drawHistory();
+}
+
+/**
+ * The History: shown only while an extension that keeps one answers, and once
+ * there is something in it or something is asked for.
+ */
+function drawHistory() {
+  const box = $('ntHistory');
+  const list = $('ntHistoryList');
+  if (!box || !list) return;
+  const conn = savedConfig();
+  const here = ext.can !== null && ext.present && ext.allow && ext.practice && conn;
+  const kept = here ? ext.view : null;
+  // This week's pickups, drops and IR moves are lines of "This week" while it draws them.
+  const s = view.state;
+  const printed = s && s.status === 'live' && Object.values(want().ask).some(Boolean) ? s.week : null;
+  const rows = kept ? ap.historyRows(kept, { printedWeek: printed }) : [];
+  box.hidden = !here || (!rows.length && !Object.values(want().ask).some(Boolean));
+  list.innerHTML = rows.length
+    ? rows.map((r) => {
+      const got = r.points === null ? ''
+        : r.points < 0 ? `<span class="nt-cost">Cost ${esc(Math.abs(r.points).toFixed(1))}</span>`
+          : `<span class="nt-gain">Gained ${esc(r.points.toFixed(1))}</span>`;
+      return `<div class="nt-hist-row"${r.practice ? ' data-practice' : ''}>` +
+        `<span class="nt-hist-what" title="${esc(r.what)}">${esc(r.what)}</span>` +
+        `<span class="nt-hist-got">${got}</span>` +
+        `<span class="nt-hist-when">${r.practice ? 'Practice · ' : ''}Wk ${esc(r.week)} · ${esc(whenText(r.at))}</span></div>`;
+    }).join('')
+    : '<div class="nt-hist-row"><span class="nt-hist-what">Nothing yet</span></div>';
 }
 
 /** A switch moved: remember it, draw, and tell the extension now (not on the next page load). */
@@ -288,6 +324,7 @@ $('ntAutopilot')?.addEventListener('change', (e) => {
 // the extension's switches as it just reported them.
 document.addEventListener('ff:autolineup', () => {
   const kept = ext.allow ? keptView(savedConfig()) : null;
+  if (kept) ext.view = kept;
   if (kept && kept.allow && ap.DECISIONS.every((d) => typeof kept.allow[d] === 'boolean')) ext.allow = kept.allow;
   drawSwitch();
   draw();
@@ -406,6 +443,7 @@ onConnection((conn) => {
   if (key === view.key) return;
   view.key = key;
   view.failed.clear();
+  ext.view = keptView(savedConfig()) ?? toldView();
   run();
 });
 
@@ -414,6 +452,12 @@ document.addEventListener('ff:refresh', (e) => {
   const job = run({ fresh: false });
   if (e.detail && typeof e.detail.waitUntil === 'function') e.detail.waitUntil(job);
 });
+
+/** What the extension said when this page opened, if it is about the league and team now connected. */
+function toldView() {
+  const c = savedConfig();
+  return c && ext.told ? ap.keepView(ext.told, { ...c, teamId: c.teamId ?? null }) : null;
+}
 
 /**
  * Extension 0.6.0 and later: ask it, once, which decisions its popup allows,
@@ -427,7 +471,12 @@ async function learnAllow() {
   allowAsked = true;
   try {
     const st = await bridge.autopilotState();
-    if (st && st.ok && st.data && st.data.allow && typeof st.data.allow === 'object') ext.allow = st.data.allow;
+    if (st && st.ok && st.data && st.data.allow && typeof st.data.allow === 'object') {
+      ext.allow = st.data.allow;
+      ext.practice = ap.versionAtLeast(bridge.extensionVersion(), ap.PRACTICE_VERSION);
+      ext.told = st.data;
+      ext.view = toldView();
+    }
   } catch { /* not known: drawn as an older extension */ }
   drawSwitch();
 }
