@@ -62,6 +62,40 @@ In the Draft board box, under the Drafted / Own now / Perfect draft switch and o
 
 **As built (2026-11-30).** The two weekly goals are searched in 12 ms slices (`perfectSearchSteps`, run by `runSliced` in js/draft-page.js); until the search ends the real board stands and Perfect and +/− show "…". Measured: no single step over about 10 ms in node on the 170-pick fixture; about 1.2 s (worst week) and 0.7 s (average week) a team in node, 2 to 4.5 s in headless Safari's engine on the laptop under load. The column "Now" reads "Season" and the tab "Value now" reads "Season value" wherever the page has Value; a player's card keeps the site's own Value (the weeks left). Perfect draft stays snake-only, so the public league 1241838 (an auction) cannot show it live; its draft is checked as a snake in the suites.
 
+## 7. BUILT 2026-12-01: the two weekly goals rebuilt (replaces "The search" of section 3 and section 5's timings)
+Tim, 2026-12-01: "there's some issues with the perfect draft when prioritizing points, especially with player's lower in the draft. It picks players with no value and don't ever start over better players or a second defence which would cover for the times the other defence does poorly or other types of decisions. could you look over it and make sure the algorithim is "perfect""
+
+**Causes found (measured on 1241838, ten teams, 170 picks, 17 weeks, weeks 1-12 played, real frozen lines).**
+1. The search stopped early: only one-man swaps and 16 shakes. It missed the best on 3 of 10 teams (avg) and 9 of 10 (worst week).
+2. Worst week gave a climb nothing to follow: one swap seldom lifts the lowest week, two or three do.
+3. A man who never starts was level with any other, so the last step put the team's own real pick back, whatever he was worth.
+4. Shakes only ever left from the best roster, so it stayed in one neighbourhood.
+
+**What is compared now:** the goal's figure; for worst week the season total; COVER; Season value; only then nothing moves needlessly. Cover = every week, every starting spot's man out in turn, the week again, summed, with a wire man at each position projected for and scoring the frozen waiver line. The wire plays by projection. A floor under the replacement's SCORE (the literal reading) was measured and dropped: added as an 18th man, Value 0 men who change no lineup gain +1.3 each under it, −3.8 under the wire rule. It pays for lucky weeks nobody would have started them in.
+
+**The search:** lineups kept as numbers (`weekBook`, checked against `lineupOf`), climbs, 250 (avg) / 1200 (worst week) shakes of 2-4 men with restarts, worst week also climbing on how far the weeks fall short of a mark, then every one-man and every PAIR swap on all the figures.
+
+**Near-truth:** three more seeds with 500 / 3000 shakes, plus an integer program (HiGHS, `x` a man, exact lineups) that knows nothing of this code. Old / new / near-truth:
+
+| Team | avg old | new | near | worst old | new | near | never start, avg | never start, worst |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 172.32 | 172.32 | 172.32 (proven) | 148.62 | 152.32 | 152.32 | 0 → 0 | 0 → 0 |
+| 2 | 162.06 | 162.06 | 162.06 (proven) | 144.76 | 146.38 | 146.38 | 0 → 0 | 0 → 0 |
+| 3 | 166.46 | 166.78 | 166.78 | 147.35 | 150.67 | 150.67 | 1 → 1 | 0 → 1 |
+| 4 | 166.21 | 167.09 | 167.09 | 145.99 | 148.56 | 148.56 | 0 → 0 | 0 → 0 |
+| 5 | 176.10 | 176.10 | 176.10 | 154.33 | 159.26 | 159.26 | 0 → 0 | 0 → 0 |
+| 6 | 161.22 | 161.22 | 161.22 (proven) | 145.42 | 145.42 | 145.42 (proven) | 3 → 3 | 3 → 3 |
+| 7 | 159.44 | 159.44 | 159.44 | 143.10 | 144.37 | 144.37 | 0 → 0 | 0 → 0 |
+| 8 | 182.73 | 182.78 | 182.78 | 161.96 | 164.53 | 164.53 | 0 → 0 | 0 → 0 |
+| 9 | 176.29 | 176.29 | 176.29 | 154.82 | 158.34 | 158.34 | 0 → 0 | 0 → 0 |
+| 10 | 183.99 | 183.99 | 183.99 | 159.36 | 163.18 | 163.18 | 0 → 0 | 0 → 0 |
+
+"Proven": the program showed none better by more than 0.02 a week (avg) / 0.01 (worst). The rest are unproven: the program ran out of time. The men who still never start are the best cover the rule allows at no cost to the goal (the suite tries every swap): the rule leaves the last spots only the last men of the draft. One seed in forty each missed team 7 and team 9's worst week at 900 shakes; hence 1200.
+
+Speed in node: avg 1.2-2.3 s a team, worst week 2.9-5.4 s; a typical slice is under 1 ms. A phone will be slower (not measured).
+
+**Not touched:** `optimalLineup` (shared) is not optimal for a league with both an RB/WR and a WR/TE slot (they do not nest). The search matches it exactly.
+
 ## 6. Tests
 - `test-value.mjs`: `seasonValue` (played and coming weeks, bye, 0, skipped weeks, equals `playerValue` before week 1).
 - `test-perfect-draft.mjs` (new): the tiny draft above; rule 1 against every legal re-draft; Most value against brute force on random small drafts of several sizes, with the old rule beaten; goals 2 and 3 against brute force with the hit rate printed; same answer twice; speed on the 170-pick fixture.

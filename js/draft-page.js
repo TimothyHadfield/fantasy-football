@@ -1777,6 +1777,8 @@ function assemble({ draft, data, rosters, gapOf, byes, isDemo, ranks = null, val
     const worthNow = new Map(rv.rows.map((r) => [r.playerId, r[worthKey]]));
     const worthOf = (id) => worthNow.get(id);
     const manOf = (id) => men.get(id) || men.get(Number(id)) || null;
+    // (A position's frozen waiver line: what the weekly goals' cover falls back on.)
+    const waiverOf = (position) => fillOf(base, position);
     // The weeks a roster is scored on: every week of the season (playoffs too) ESPN has projected.
     const lineupWeeks = draftReview.countedWeeks(weeks, manOf, draft.picks.map((p) => p.playerId));
     perfectWeekly = lineupWeeks.length > 0 && slots.length > 0;
@@ -1811,7 +1813,7 @@ function assemble({ draft, data, rosters, gapOf, byes, isDemo, ranks = null, val
       if (!waiting.has(key)) {
         // (The real board, in the perfect draft's shape, until the search ends.)
         waiting.set(key, entry(g, teamId, draftReview.whatIfOrder(draft.picks, []), true));
-        runSliced(draftReview.perfectSearchSteps({ picks: draft.picks, teamId, goal: g, manOf, weeks: lineupWeeks, slots, worthOf }), (found) => {
+        runSliced(draftReview.perfectSearchSteps({ picks: draft.picks, teamId, goal: g, manOf, weeks: lineupWeeks, slots, worthOf, waiverOf }), (found) => {
           const order = draftReview.perfectBoard(draft.picks, teamId, found.ids) || draftReview.whatIfOrder(draft.picks, []);
           made.set(key, entry(g, teamId, order, false));
           waiting.delete(key);
@@ -2195,9 +2197,9 @@ function renderReview() {
   // (exact for Most value; the two weekly goals are the best a search found).
   const weekly = `Each week the best lineup by projection plays, for all ${w.perfectWeeks} weeks. A played week counts what it scored, a week to come its projection. `;
   const goalSaid = goalOn() === 'low'
-    ? `<p><strong>Best worst week</strong>: ${weekly}This is the draft found with the highest lowest week. It is the best a search found, not proven best.</p>`
+    ? `<p><strong>Best worst week</strong>: ${weekly}This is the draft found with the highest lowest week; the spots left go to the best cover for a starter. It is the best a search found, not proven best.</p>`
     : goalOn() === 'avg'
-      ? `<p><strong>Best avg week</strong>: ${weekly}This is the draft found with the highest average week. It is the best a search found, not proven best.</p>`
+      ? `<p><strong>Best avg week</strong>: ${weekly}This is the draft found with the highest average week; the spots left go to the best cover for a starter. It is the best a search found, not proven best.</p>`
       : `<p><strong>Most value</strong> is the highest total ${w.valued ? 'Season value' : 'worth now'} those picks can reach. It is exact.</p>`;
   const counts = own ? nobody : perf
     ? '<p><strong>Perfect draft</strong>: only the selected team drafts again. At each of its picks it may take any player still on the board. ' +

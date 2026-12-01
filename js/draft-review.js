@@ -966,32 +966,60 @@ export function nameIndex(men) {
 
 // ------------------------------------------------------------- the search
 //
-// BEST WORST WEEK / BEST AVERAGE WEEK. From each of a few starting rosters
-// (the Most value answer, the real draft, the most season points), ONE MAN IS
-// SWAPPED AT A TIME for any man the rule allows: for each man of the roster in
-// turn, every man outside it is tried in his place and the best of them that
-// improves the goal is kept; this goes round until a whole round changes
-// nothing. Then the best finish is shaken sixteen times (two men swapped out by a
-// seeded dice, the climb again) in case a pair of swaps beats every single one.
-// Best worst week breaks ties on the higher season total. Last, any newcomer
-// whom one of the team's own men can replace at no cost is sent back, so
-// nothing moves needlessly. No clock and no real dice in it: the same draft
-// gives the same answer.
+// BEST WORST WEEK / BEST AVERAGE WEEK (rebuilt 2026-12-01; Tim: "there's some
+// issues with the perfect draft when prioritizing points, especially with
+// player's lower in the draft. It picks players with no value and don't ever
+// start over better players or a second defence which would cover for the
+// times the other defence does poorly"). docs/perfect-draft-plan.md §7.
 //
-// EVERY SCORE IS `lineupOf`'s. The one shortcut is a proof, not a second
-// lineup: with a man out, a week's lineup is made once (`lineupOf`); a man
-// coming in cannot change it when ESPN projects him below every starter in
-// every slot he could fill (the lineup is filled best-first, slot by slot), so
-// that week's score is reused, and only otherwise is the lineup made again.
-// The answer's figures are worked out afresh by `rosterWeeks`.
+// WHAT IS COMPARED, in this order (`full` below; a later figure only ever breaks a tie):
+//   1 the goal's figure (the lowest week, or the season total = the average)
+//   2 best worst week only: the season total
+//   3 COVER: for every week and every starting spot in turn, the week again
+//     with that spot's man out, added up. The wire is there to fall back on: at
+//     each position a man projected for, and scoring, the league's frozen
+//     waiver line. So a man below the line adds nothing, and a second defence,
+//     quarterback or back who would be played over the wire does. It is decided
+//     on the projection and counts the score, as the goals' own lineups do. (A
+//     floor under the SCORE instead would pay for a lucky week nobody would
+//     have started him in: hindsight the goals never use.) Every spot of the
+//     lineup counts once, so filling a hole never adds a term.
+//   4 the men's Season value
+// Only then NOTHING MOVES NEEDLESSLY: one of the team's own men takes a
+// newcomer's place when none of the figures above falls.
 //
-// IT RUNS IN SLICES (`perfectSearchSteps` is a generator: one man's swaps a
-// step) so a page can let the phone breathe between them; `perfectSearch` runs
-// it straight through.
+// THE SEARCH. From each of a few rosters (the Most value answer, the real
+// draft, the most season points) ONE MAN IS SWAPPED AT A TIME until no swap
+// helps (`climb`). Then, `PERFECT_KICKS` times: two to four men are changed by a seeded
+// dice and it climbs again; after a run with nothing better it sets off from a
+// far-off roster. Best worst week first climbs, four times in five, on how far
+// the weeks fall short of a mark a little over the best found (a worst week
+// alone gives a climb nothing to follow: one man seldom lifts it, two or three
+// do). Last, the best finish is polished on all the figures above with every
+// swap of ONE man and of every PAIR (`polish`). No clock and no real dice in
+// it: the same draft gives the same answer. BEST FOUND, not proven.
+//
+// EVERY LINEUP IS `lineupOf`'s: the men best projected first (ties in id
+// order), the slots narrowest first, each taking the best man left. The search
+// keeps them as numbers (`weekBook`), and a man coming in is walked down the
+// slots: he takes the first one whose man he beats, who is then walked down the
+// rest. That is the same greedy lineup with one man more, whatever the slots;
+// the suite checks it against `lineupOf` set by set. The answer's figures are
+// worked out afresh by `rosterWeeks`.
+//
+// IT RUNS IN SLICES (`perfectSearchSteps` is a generator) so a page can let the
+// phone breathe between them; `perfectSearch` runs it straight through.
 
-/** How many times the best finish is shaken. */
-export const PERFECT_KICKS = 16;
+/** How many times the search is shaken, by goal. */
+export const PERFECT_KICKS = { low: 1200, avg: 250 };
+/** … how many shakes with nothing better before it sets off from elsewhere. */
+const PERFECT_STALE = 25;
+/** What Best worst week's first climb aims at: the best worst week found, and this much over it. */
+const PERFECT_MARKS = [0.5, 3, 8, 15];
+/** How many rosters level on the goal are polished. */
+const PERFECT_LEVEL = 6;
 const SEARCH_EPS = 1e-9;
+const NO_RANK = 0x3fffffff;
 
 function seededDice(seed) {
   let a = seed >>> 0;
@@ -1005,6 +1033,208 @@ function seededDice(seed) {
 }
 
 /**
+ * THE MEN'S WEEKS AS NUMBERS, and `lineupOf`'s lineups on them. A "book" is one
+ * roster's lineups: `occ` (who fills each slot of each week, −1 nobody) and
+ * `score` (each week's). Men are named by their place in `ids`.
+ *
+ * @param {Array} ids
+ * @param {function} manOf as `rosterWeeks`
+ * @param {number[]} weeks
+ * @param {number[]} slots one team's starting lineup
+ * @param {function(string):number|null} [waiverOf] position -> the league's frozen waiver line
+ */
+export function weekBook(ids, manOf, weeks, slots, waiverOf = null) {
+  const n = ids.length;
+  const W = weeks.length;
+  const men = ids.map((id) => {
+    const m = manOf ? manOf(id) : null;
+    return m && m.position ? m : null;
+  });
+  // The slots as `optimalLineup` fills them, and the men of the wire: at each
+  // position one more than the lineup could ever play, at its line every week.
+  const spots = (slots || []).map((id, i) => ({ id, i, for: SLOT_ELIGIBILITY[id] || [] }))
+    .filter((s) => s.for.length).sort((a, b) => a.for.length - b.for.length || a.i - b.i);
+  const S = spots.length;
+  const positions = [...new Set([...spots.flatMap((s) => s.for), ...men.filter(Boolean).map((m) => m.position)])];
+  const P = positions.length;
+  const wire = [];
+  positions.forEach((pos, p) => {
+    const line = num(waiverOf ? waiverOf(pos) : null);
+    const room = spots.filter((s) => s.for.includes(pos)).length;
+    if (line !== null && room) for (let i = 0; i <= room; i++) wire.push({ p, line });
+  });
+  const N = n + wire.length;
+  const posOf = new Int32Array(N);
+  const may = new Uint8Array(P * S);
+  positions.forEach((pos, p) => spots.forEach((s, j) => { if (s.for.includes(pos)) may[p * S + j] = 1; }));
+  for (let i = 0; i < N; i++) posOf[i] = i < n ? (men[i] ? positions.indexOf(men[i].position) : -1) : wire[i - n].p;
+
+  const rank = new Int32Array(W * N).fill(NO_RANK);
+  const pts = new Float64Array(W * N);
+  const canon = ids.map((_, i) => i).sort((a, b) => idOrder(ids[a], ids[b]));
+  weeks.forEach((w, wi) => {
+    const list = [];
+    for (const i of canon) {
+      if (!men[i]) continue;
+      const e = weekEntry(ids[i], men[i], w);
+      if (e.proj === null) continue;
+      pts[wi * N + i] = e.act ?? 0;
+      list.push({ i, proj: e.proj });
+    }
+    wire.forEach((x, j) => { pts[wi * N + n + j] = x.line; list.push({ i: n + j, proj: x.line }); });
+    list.sort((a, b) => b.proj - a.proj).forEach((x, r) => { rank[wi * N + x.i] = r; });
+  });
+
+  const line = new Int32Array(N + S);
+  const at = new Int32Array(N + S);
+  const pick = new Int32Array(S);
+  /** The week's lineup of the men in `line` (best first, `c` of them): each slot's man in `pick` as a place in `line`, his slot in `at`. */
+  const fill = (wi, c) => {
+    const b = wi * N;
+    let total = 0;
+    for (let z = 0; z < c; z++) at[z] = S;
+    for (let s = 0; s < S; s++) {
+      pick[s] = -1;
+      for (let z = 0; z < c; z++) {
+        if (at[z] !== S || !may[posOf[line[z]] * S + s]) continue;
+        pick[s] = z;
+        at[z] = s;
+        total += pts[b + line[z]];
+        break;
+      }
+    }
+    return total;
+  };
+  const sortIn = (b, c, i) => {
+    const r = rank[b + i];
+    if (r === NO_RANK) return c;
+    let z = c;
+    while (z > 0 && rank[b + line[z - 1]] > r) { line[z] = line[z - 1]; z--; }
+    line[z] = i;
+    return c + 1;
+  };
+
+  const slotOf = new Int32Array(N);
+  // (By slot: the positions it takes, as numbers.)
+  const takes = spots.map((s) => Int32Array.from(s.for.map((pos) => positions.indexOf(pos))));
+  const barsOf = (bk, wi) => {
+    const o = wi * P;
+    for (let p = 0; p < P; p++) bk.bar[o + p] = -1;
+    for (let s = 0; s < S; s++) {
+      const y = bk.occ[wi * S + s];
+      const r = y < 0 ? NO_RANK : rank[wi * N + y];
+      const of = takes[s];
+      for (let q = 0; q < of.length; q++) if (r > bk.bar[o + of[q]]) bk.bar[o + of[q]] = r;
+    }
+  };
+
+  return {
+    n, W, P, posOf,
+    book: () => ({ occ: new Int32Array(W * S), score: new Float64Array(W), bar: new Int32Array(W * P) }),
+    known: (i) => men[i] !== null,
+    /** A roster's lineups, from nothing. */
+    make(bk, set) {
+      for (let wi = 0; wi < W; wi++) {
+        let c = 0;
+        for (let q = 0; q < set.length; q++) c = sortIn(wi * N, c, set[q]);
+        bk.score[wi] = fill(wi, c);
+        for (let s = 0; s < S; s++) bk.occ[wi * S + s] = pick[s] < 0 ? -1 : line[pick[s]];
+      }
+    },
+    copy(to, from) { to.occ.set(from.occ); to.score.set(from.score); },
+    /** What a man must be ranked above, by week and position, to get into the lineup at all. */
+    bars(bk) { for (let wi = 0; wi < W; wi++) barsOf(bk, wi); },
+    /** Into `to`: `from` (the book of `set`, its bars made) with man `out` gone: his place goes to the best man left, whose own place goes to the next, … */
+    takeOut(to, from, set, out) {
+      to.occ.set(from.occ);
+      to.score.set(from.score);
+      to.bar.set(from.bar);
+      for (let wi = 0; wi < W; wi++) {
+        const b = wi * N;
+        let t = 0;
+        while (t < S && from.occ[wi * S + t] !== out) t++;
+        if (t === S) continue;
+        for (let q = 0; q < set.length; q++) slotOf[set[q]] = S;
+        for (let s = 0; s < S; s++) if (from.occ[wi * S + s] >= 0) slotOf[from.occ[wi * S + s]] = s;
+        let last = out;
+        for (let s = t; s < S && last >= 0; s++) {
+          if (from.occ[wi * S + s] !== last) continue;
+          let next = -1;
+          let r = NO_RANK;
+          for (let q = 0; q < set.length; q++) {
+            const m = set[q];
+            if (slotOf[m] > s && rank[b + m] < r && may[posOf[m] * S + s]) { next = m; r = rank[b + m]; }
+          }
+          to.occ[wi * S + s] = next;
+          last = next;
+        }
+        to.score[wi] += (last < 0 ? 0 : pts[b + last]) - pts[b + out];
+        barsOf(to, wi);
+      }
+    },
+    /** What the week scores with man `x` come in (the book, and its bars, as they are). */
+    withIn(bk, wi, x) {
+      const b = wi * N;
+      if (rank[b + x] >= bk.bar[wi * P + posOf[x]]) return bk.score[wi];
+      let c = x;
+      for (let s = 0; s < S; s++) {
+        if (!may[posOf[c] * S + s]) continue;
+        const y = bk.occ[wi * S + s];
+        if (y < 0) return bk.score[wi] + pts[b + x];
+        if (rank[b + c] < rank[b + y]) c = y;
+      }
+      return c === x ? bk.score[wi] : bk.score[wi] + pts[b + x] - pts[b + c];
+    },
+    /** Man `x` put into the book for good (its bars are then stale). */
+    bringIn(bk, x) {
+      for (let wi = 0; wi < W; wi++) {
+        const b = wi * N;
+        if (rank[b + x] === NO_RANK) continue;
+        let c = x;
+        let out = true;
+        for (let s = 0; s < S; s++) {
+          if (!may[posOf[c] * S + s]) continue;
+          const y = bk.occ[wi * S + s];
+          if (y >= 0 && rank[b + c] >= rank[b + y]) continue;
+          bk.occ[wi * S + s] = c;
+          if (y < 0) { out = false; break; }
+          c = y;
+        }
+        if (!out) bk.score[wi] += pts[b + x];
+        else if (c !== x) bk.score[wi] += pts[b + x] - pts[b + c];
+      }
+    },
+    /** COVER, as above. */
+    cover(set) {
+      let sum = 0;
+      for (let wi = 0; wi < W; wi++) {
+        const b = wi * N;
+        let c = 0;
+        for (let q = 0; q < set.length; q++) c = sortIn(b, c, set[q]);
+        for (let i = n; i < N; i++) c = sortIn(b, c, i);
+        const total = fill(wi, c);
+        for (let t = 0; t < S; t++) {
+          sum += total;
+          const gone = pick[t];
+          if (gone < 0) continue;
+          // His place goes to the best man left, whose own place goes to the next, …
+          let last = gone;
+          for (let s = t; s < S; s++) {
+            if (pick[s] !== last) continue;
+            let next = -1;
+            for (let z = 0; z < c; z++) if (at[z] > s && may[posOf[line[z]] * S + s]) { next = z; break; }
+            last = next;
+            if (next < 0) break;
+          }
+          sum += (last < 0 ? 0 : pts[b + line[last]]) - pts[b + line[gone]];
+        }
+      }
+      return sum;
+    },
+  };
+}
+
+/**
  * The search, a slice at a time.
  *
  * @param {Object} o
@@ -1014,23 +1244,24 @@ function seededDice(seed) {
  * @param {function} o.manOf as `rosterWeeks`
  * @param {number[]} o.weeks the weeks that count
  * @param {number[]} o.slots one team's starting lineup
- * @param {function(number):number|null} [o.worthOf] what Most value adds up (a start, and the 'value' answer)
- * @param {boolean} [o.prune] false makes every lineup a swap could change (the tests' check
- *   that the shortcut on a week's most possible score never changes an answer)
+ * @param {function(number):number|null} [o.worthOf] what Most value adds up (a start, the 'value' answer, the last tie-break)
+ * @param {function(string):number|null} [o.waiverOf] position -> its frozen waiver line (cover; without it an empty spot is worth nothing)
+ * @param {number} [o.kicks] shakes (`PERFECT_KICKS`)
  * @yields {number} how many slices are done
- * @returns {{ goal:string, ids:Array, low:number|null, avg:number|null, total:number, weeks:number, slices:number }}
+ * @returns {{ goal:string, ids:Array, low:number|null, avg:number|null, total:number, weeks:number, slices:number, cover:number|null }}
  *   `ids` in the order the men were really taken; the figures are `rosterFigures(rosterWeeks(ids, …))`
  */
-export function* perfectSearchSteps({ picks, teamId, goal = 'low', manOf, weeks, slots, worthOf = null, kicks = PERFECT_KICKS, seed = 1, prune = true }) {
+export function* perfectSearchSteps({ picks, teamId, goal = 'low', manOf, weeks, slots, worthOf = null, waiverOf = null, kicks = null, seed = 1 }) {
   const { slots: seats, mine } = seatsOf(picks, teamId);
   const n = seats.length;
   const k = mine.length;
   const W = (weeks || []).length;
   const idAt = seats.map((p) => p.playerId);
   let slices = 0;
+  let B = null;
   const answer = (set) => {
     const ids = set.map((i) => idAt[i]);
-    return { goal, ids, ...rosterFigures(rosterWeeks(ids, manOf, weeks, slots)), slices };
+    return { goal, ids, ...rosterFigures(rosterWeeks(ids, manOf, weeks, slots)), slices, cover: B ? B.cover(set) : null };
   };
   const worth = seats.map((p) => {
     const v = num(worthOf ? worthOf(p.playerId) : null);
@@ -1039,164 +1270,181 @@ export function* perfectSearchSteps({ picks, teamId, goal = 'low', manOf, weeks,
   const byWorth = worthOf ? bestSet(n, mine, (i) => worth[i]) : mine.slice();
   if (goal === 'value' || !k || !W) return answer(byWorth);
 
-  // Every man's weeks, once. `canon` is his place in id order (`rosterWeeks`'s own).
-  const men = idAt.map((id) => {
-    const m = manOf ? manOf(id) : null;
-    return m && m.position ? m : null;
-  });
-  const entry = men.map((m, i) => (m ? (weeks || []).map((w) => weekEntry(idAt[i], m, w)) : null));
-  const canon = new Array(n);
-  idAt.map((id, i) => ({ id, i })).sort((a, b) => idOrder(a.id, b.id)).forEach((x, r) => { canon[x.i] = r; });
-  const points = men.map((m, i) => (m ? entry[i].reduce((a, e) => a + (e.act ?? 0), 0) : 0));
-  /** The week's lineup of a set of places (`rosterWeeks`'s own pool: id order, men with a position). */
-  const lineup = (set, wi) => lineupOf(set.slice().sort((a, b) => canon[a] - canon[b]).filter((i) => entry[i]).map((i) => entry[i][wi]), slots);
-
-  // How many of the league's slots each position can fill; and the slots that
-  // can pass a man between them (RB, WR, TE and FLEX are one group; QB, K and
-  // D/ST each their own): `groupOf` names a position's group by one of its positions.
-  const room = new Map();
-  const groupOf = new Map();
-  const find = (pos) => {
-    let g = pos;
-    while (groupOf.get(g) !== g) g = groupOf.get(g);
-    return g;
-  };
-  const usable = (slots || []).filter((s) => (SLOT_ELIGIBILITY[s] || []).length);
-  for (const s of usable) {
-    for (const pos of SLOT_ELIGIBILITY[s]) {
-      room.set(pos, (room.get(pos) || 0) + 1);
-      if (!groupOf.has(pos)) groupOf.set(pos, pos);
-      groupOf.set(find(pos), find(SLOT_ELIGIBILITY[s][0]));
-    }
-  }
-  const groupRoom = new Map();
-  for (const s of usable) groupRoom.set(find(SLOT_ELIGIBILITY[s][0]), (groupRoom.get(find(SLOT_ELIGIBILITY[s][0])) || 0) + 1);
-  /**
-   * What a lineup says of a man coming in, by his position:
-   *   bar   what he must be projected to get into it (−∞: a slot of his is empty)
-   *   cap   the most he can add to its score is his own score + cap. He can only
-   *         push out men of his own group, and no benched man ever comes in
-   *         because he did (the lineup is filled best-first, slot by slot): with
-   *         the group full somebody leaves, at least its lowest scorer.
-   */
-  const barsOf = (lu) => {
-    const filled = new Map();
-    const lowest = new Map();
-    const full = new Map();
-    const least = new Map();
-    const under = new Map();
-    for (const s of lu.starters) {
-      for (const pos of SLOT_ELIGIBILITY[s.slotId] || []) {
-        filled.set(pos, (filled.get(pos) || 0) + 1);
-        if (!lowest.has(pos) || s.proj < lowest.get(pos)) lowest.set(pos, s.proj);
-      }
-      const g = find(SLOT_ELIGIBILITY[s.slotId][0]);
-      const act = num(s.act) ?? 0;
-      full.set(g, (full.get(g) || 0) + 1);
-      if (!least.has(g) || act < least.get(g)) least.set(g, act);
-      if (act < 0) under.set(g, (under.get(g) || 0) - act);
-    }
-    const bar = new Map();
-    const cap = new Map();
-    for (const [pos, slotsFor] of room) {
-      const g = find(pos);
-      bar.set(pos, (filled.get(pos) || 0) < slotsFor ? -Infinity : lowest.get(pos));
-      cap.set(pos, (under.get(g) || 0) - ((full.get(g) || 0) < groupRoom.get(g) ? 0 : least.get(g)));
-    }
-    return { bar, cap };
-  };
-
+  B = weekBook(idAt, manOf, weeks, slots, waiverOf);
   const low = goal === 'low';
-  /** A roster's key: [what the goal maximises, the tie-break]. */
-  const keyOf = (scores) => {
-    let lo = Infinity;
-    let tot = 0;
-    for (const s of scores) { tot += s; if (s < lo) lo = s; }
-    return low ? [lo, tot] : [tot, 0];
-  };
-  const beats = (a, b) => a[0] > b[0] + SEARCH_EPS || (a[0] > b[0] - SEARCH_EPS && a[1] > b[1] + SEARCH_EPS);
-  const scoresOf = (set) => (weeks || []).map((_, wi) => lineup(set, wi).act);
+  const dice = seededDice(seed);
+  const bk = B.book();
+  const two = B.book();
+  const held = B.book();
+  const order = new Int32Array(W);
+  const inRoster = new Uint8Array(n);
 
-  /** The climb from one roster: `{ set, key }` when no single swap helps. */
-  function* climb(start) {
-    let cur = start.slice().sort((a, b) => a - b);
-    let key = keyOf(scoresOf(cur));
+  /** The earliest place a set one or more short may still take a man from (THE RULE, `fits`). */
+  const earliest = (rest) => {
+    let from = mine[0];
+    let c = 0;
+    for (let j = 0; j < k; j++) {
+      while (c < rest.length && rest[c] < mine[j]) c++;
+      if (c >= j) from = mine[j];
+    }
+    return from;
+  };
+  /** A book's goal: what it maximises (`lo`; best average week has none), and the season total. */
+  const goalOf = (score) => {
+    let lo = low ? Infinity : 0;
+    let tot = 0;
+    for (let wi = 0; wi < W; wi++) { tot += score[wi]; if (low && score[wi] < lo) lo = score[wi]; }
+    return { lo, tot };
+  };
+  /** > 0: goal a is better, < 0 b is, 0 they are level. */
+  const overGoal = (a, b) => (a.lo > b.lo + SEARCH_EPS ? 1 : a.lo < b.lo - SEARCH_EPS ? -1
+    : a.tot > b.tot + SEARCH_EPS ? 1 : a.tot < b.tot - SEARCH_EPS ? -1 : 0);
+  /** The weakest weeks first, so a swap that cannot help is dropped at once. */
+  const weakestFirst = (score) => {
+    for (let wi = 0; wi < W; wi++) {
+      let z = wi;
+      while (z > 0 && score[order[z - 1]] > score[wi]) { order[z] = order[z - 1]; z--; }
+      order[z] = wi;
+    }
+  };
+  /** Book `b` with man `x` in: its goal in `got`; false when it is below `floor`'s lowest week. */
+  const got = { lo: 0, tot: 0 };
+  const tryIn = (b, x, floor) => {
+    let lo = low ? Infinity : 0;
+    let tot = 0;
+    for (let q = 0; q < W; q++) {
+      const s = B.withIn(b, order[q], x);
+      tot += s;
+      if (low && s < lo) { if (s < floor - SEARCH_EPS) return false; lo = s; }
+    }
+    got.lo = lo;
+    got.tot = tot;
+    return true;
+  };
+  /** How far the weeks fall short of a mark (as they are, or squared). */
+  const short = (d, squared) => (d <= 0 ? 0 : squared ? d * d : d);
+
+  /**
+   * The climb from one roster: `{ set, g }` when no single swap helps. With a
+   * `mark` (best worst week) it climbs on how little the weeks fall short of it.
+   */
+  function* climb(start, mark = null, squared = false) {
+    let cur = start;
+    B.make(held, cur);
+    B.bars(held);
+    let g = goalOf(held.score);
+    let gap = 0;
+    if (mark !== null) for (let wi = 0; wi < W; wi++) gap += short(mark - held.score[wi], squared);
     let idle = 0;
-    let at = 0;
-    let tried = 0;
+    let at = Math.floor(dice() * k);
     while (idle < k) {
-      const out = cur[at % k];
+      const out = cur[at++ % k];
       const rest = cur.filter((m) => m !== out);
-      const inRoster = new Set(cur);
-      // The roster without him, week by week: its score, and the bar to get in.
-      const restScore = new Array(W);
-      const bars = new Array(W);
-      let restTotal = 0;
-      for (let wi = 0; wi < W; wi++) {
-        const lu = lineup(rest, wi);
-        restScore[wi] = lu.act;
-        restTotal += lu.act;
-        bars[wi] = barsOf(lu);
-      }
-      // (Best worst week: the weakest weeks first, so a swap that cannot help is dropped at once.)
-      const order = Array.from({ length: W }, (_, wi) => wi);
-      if (low) order.sort((a, b) => restScore[a] - restScore[b]);
-      let best = null;
-      let bestKey = key;
-      for (let x = 0; x < n; x++) {
-        if (inRoster.has(x) || !entry[x]) continue;
-        const trial = withMan(rest, x);
-        if (!fits(trial, mine)) continue;
-        // (A breath every few men tried, so no slice holds the page long.)
-        if (++tried % 8 === 0) yield ++slices;
-        const pos = men[x].position;
-        /** Could he get into this week's lineup? */
-        const mayStart = (wi) => {
-          const bar = bars[wi].bar.get(pos);
-          return entry[x][wi].proj !== null && bar !== undefined && entry[x][wi].proj >= bar;
-        };
-        /** The most the week can score with him. */
-        const atMost = (wi) => restScore[wi] + Math.max(0, (entry[x][wi].act ?? 0) + bars[wi].cap.get(pos));
-        let lo = Infinity;
-        let tot = 0;
-        let dead = false;
-        if (low) {
-          for (const wi of order) {
-            let s = restScore[wi];
-            if (mayStart(wi)) {
-              if (prune && atMost(wi) < bestKey[0] - SEARCH_EPS) { dead = true; break; }
-              s = lineup(trial, wi).act;
-            }
-            if (s < bestKey[0] - SEARCH_EPS) { dead = true; break; }
-            tot += s;
-            if (s < lo) lo = s;
-          }
-        } else {
-          // The most the season can total with him; each week he could start is then made for real.
-          const open = [];
-          let most = restTotal;
-          for (let wi = 0; wi < W; wi++) if (mayStart(wi)) { open.push(wi); most += atMost(wi) - restScore[wi]; }
-          tot = restTotal;
-          if (prune && most <= bestKey[0] + SEARCH_EPS) dead = true;
-          for (let i = 0; i < open.length && !dead; i++) {
-            const wi = open[i];
-            const s = lineup(trial, wi).act;
-            tot += s - restScore[wi];
-            most += s - atMost(wi);
-            if (prune && most <= bestKey[0] + SEARCH_EPS) dead = true;
-          }
+      for (const m of cur) inRoster[m] = 1;
+      B.takeOut(bk, held, cur, out);
+      if (low) weakestFirst(bk.score);
+      else for (let wi = 0; wi < W; wi++) order[wi] = wi;
+      let best = -1;
+      for (let x = earliest(rest); x < n; x++) {
+        if (inRoster[x] || !B.known(x)) continue;
+        if (mark !== null) {
+          let t = 0;
+          for (let q = 0; q < W && t < gap; q++) t += short(mark - B.withIn(bk, order[q], x), squared);
+          if (t < gap - SEARCH_EPS) { gap = t; best = x; }
+        } else if (tryIn(bk, x, g.lo) && overGoal(got, g) > 0) {
+          g = { lo: got.lo, tot: got.tot };
+          best = x;
         }
-        if (dead) continue;
-        const trialKey = low ? [lo, tot] : [tot, 0];
-        if (beats(trialKey, bestKey)) { best = trial; bestKey = trialKey; }
       }
-      if (best) { cur = best; key = bestKey; idle = 0; } else idle++;
-      at++;
+      for (const m of cur) inRoster[m] = 0;
+      if (best >= 0) {
+        cur = withMan(rest, best);
+        B.make(held, cur);
+        B.bars(held);
+        idle = 0;
+      } else idle++;
       yield ++slices;
     }
-    return { set: cur, key };
+    return { set: cur, g };
   }
 
+  /** One man out and another the rule allows in, by the dice. */
+  const shake = (set) => {
+    const gone = Math.floor(dice() * k);
+    const rest = set.filter((_, i) => i !== gone);
+    const free = [];
+    for (let x = earliest(rest); x < n; x++) if (!rest.includes(x) && B.known(x)) free.push(x);
+    return free.length ? withMan(rest, free[Math.floor(dice() * free.length)]) : set;
+  };
+
+  /** Everything that is compared, and how (see the top). */
+  const full = (set, g) => ({ set, g, cover: B.cover(set), value: set.reduce((a, i) => a + (worth[i] === -Infinity ? 0 : worth[i]), 0) });
+  const fullOf = (set) => { B.make(bk, set); return full(set, goalOf(bk.score)); };
+  const beats = (a, b) => {
+    const o = overGoal(a.g, b.g);
+    if (o) return o > 0;
+    if (Math.abs(a.cover - b.cover) > 1e-6) return a.cover > b.cover;
+    return a.value > b.value + SEARCH_EPS;
+  };
+
+  /** Every swap of one man, on everything that is compared, until none helps. */
+  function* polishOne(start) {
+    let cur = start;
+    for (let idle = 0, at = 0; idle < k; at++) {
+      const before = cur;
+      const rest = cur.set.filter((_, i) => i !== at % k);
+      B.make(two, rest);
+      B.bars(two);
+      for (let wi = 0; wi < W; wi++) order[wi] = wi;
+      if (low) weakestFirst(two.score);
+      for (let x = earliest(rest); x < n; x++) {
+        if (before.set.includes(x) || !B.known(x)) continue;
+        if (!tryIn(two, x, cur.g.lo) || overGoal(got, cur.g) < 0) continue;
+        const trial = full(withMan(rest, x), { lo: got.lo, tot: got.tot });
+        if (beats(trial, cur)) cur = trial;
+      }
+      idle = cur === before ? idle + 1 : 0;
+      yield ++slices;
+    }
+    return cur;
+  }
+
+  /** Every swap of a pair as well, until none helps. */
+  function* polishPairs(start) {
+    let cur = start;
+    const pairs = (k * (k - 1)) / 2;
+    let i = 0;
+    let j = 1;
+    let tried = 0;
+    for (let idle = 0; idle < pairs;) {
+      const a = i;
+      const b = j;
+      if (++j >= k) { if (++i >= k - 1) i = 0; j = i + 1; }
+      const before = cur;
+      const rest = before.set.filter((_, q) => q !== a && q !== b);
+      for (let x = earliest(rest); x < n; x++) {
+        if (before.set.includes(x) || !B.known(x)) continue;
+        B.make(bk, rest);
+        B.bringIn(bk, x);
+        B.bars(bk);
+        for (let wi = 0; wi < W; wi++) order[wi] = wi;
+        if (low) weakestFirst(bk.score);
+        const withX = withMan(rest, x);
+        for (let y = Math.max(x + 1, earliest(withX)); y < n; y++) {
+          if (before.set.includes(y) || !B.known(y)) continue;
+          if (!tryIn(bk, y, cur.g.lo) || overGoal(got, cur.g) < 0) continue;
+          const trial = full(withMan(withX, y), { lo: got.lo, tot: got.tot });
+          if (beats(trial, cur)) cur = trial;
+        }
+        if (++tried % 4 === 0) yield ++slices;
+      }
+      if (cur === before) idle++;
+      else { cur = yield* polishOne(cur); idle = 0; }
+    }
+    return cur;
+  }
+
+  // THE STARTS, and the best finish among them.
   const starts = [];
   const seen = new Set();
   const addStart = (set) => {
@@ -1205,51 +1453,70 @@ export function* perfectSearchSteps({ picks, teamId, goal = 'low', manOf, weeks,
     seen.add(s.join());
     starts.push(s);
   };
+  const points = idAt.map((id) => {
+    const m = manOf ? manOf(id) : null;
+    return m ? weeks.reduce((a, w) => a + (weekEntry(id, m, w).act ?? 0), 0) : 0;
+  });
   addStart(byWorth);
   addStart(mine);
   addStart(bestSet(n, mine, (i) => points[i]));
-
   let best = null;
-  for (const s of starts) {
-    const end = yield* climb(s);
-    if (!best || beats(end.key, best.key)) best = end;
-  }
-  // THE SHAKE: two men out for two the rule allows, by the seeded dice, and the climb again.
-  const dice = seededDice(seed);
-  for (let t = 0; t < kicks && k >= 2; t++) {
-    let set = best.set.slice();
-    for (let r = 0; r < 2; r++) {
-      const gone = Math.floor(dice() * set.length);
-      const rest = set.filter((_, i) => i !== gone);
-      const taken = new Set(rest);
-      const free = [];
-      for (let x = 0; x < n; x++) if (!taken.has(x) && entry[x] && fits(withMan(rest, x), mine)) free.push(x);
-      set = free.length ? withMan(rest, free[Math.floor(dice() * free.length)]) : set;
+  let level = [];
+  const take = (end) => {
+    const o = best ? overGoal(end.g, best.g) : 1;
+    if (o > 0) { best = end; level = [end]; }
+    else if (o === 0 && level.length < PERFECT_LEVEL && !level.some((l) => l.set.join() === end.set.join())) level.push(end);
+  };
+  for (const s of starts) take(yield* climb(s));
+
+  // THE SHAKES.
+  const shakes = kicks ?? PERFECT_KICKS[goal] ?? 0;
+  let cur = best;
+  let stale = 0;
+  for (let t = 0; t < shakes; t++) {
+    let set = cur.set;
+    for (let r = 2 + Math.floor(dice() * 3); r > 0; r--) set = shake(set);
+    if (low && dice() < 0.8) {
+      const mark = best.g.lo + PERFECT_MARKS[Math.floor(dice() * PERFECT_MARKS.length)];
+      set = (yield* climb(set, mark, dice() < 0.5)).set;
     }
-    if (seen.has(set.join())) continue;
-    seen.add(set.join());
     const end = yield* climb(set);
-    if (beats(end.key, best.key)) best = end;
+    const o = overGoal(end.g, cur.g);
+    if (o >= 0) cur = end;
+    take(end);
+    stale = o > 0 ? 0 : stale + 1;
+    if (stale > PERFECT_STALE) {
+      stale = 0;
+      set = mine;
+      for (let r = 0; r < 10; r++) set = shake(set);
+      cur = yield* climb(set);
+      take(cur);
+    }
   }
 
-  // NOTHING MOVES NEEDLESSLY: a newcomer one of the team's own men can replace at no cost goes back.
-  let set = best.set;
-  let key = best.key;
+  // THE POLISH: cover and Season value among the rosters level on the goal.
+  let top = null;
+  for (const l of level) {
+    const end = yield* polishOne(fullOf(l.set));
+    if (!top || beats(end, top)) top = end;
+  }
+  top = yield* polishPairs(top);
+
+  // NOTHING MOVES NEEDLESSLY: one of the team's own men takes a newcomer's place when nothing above falls.
   for (const h of mine) {
-    if (set.includes(h)) continue;
+    if (top.set.includes(h)) continue;
     yield ++slices;
-    for (const m of set) {
+    for (const m of top.set) {
       if (mine.includes(m)) continue;
-      const trial = withMan(set.filter((x) => x !== m), h);
-      if (!fits(trial, mine)) continue;
-      const trialKey = keyOf(scoresOf(trial));
-      if (beats(key, trialKey)) continue;
-      set = trial;
-      key = trialKey;
+      const set = withMan(top.set.filter((x) => x !== m), h);
+      if (!fits(set, mine)) continue;
+      const trial = fullOf(set);
+      if (beats(top, trial)) continue;
+      top = trial;
       break;
     }
   }
-  return answer(set);
+  return answer(top.set);
 }
 
 /** The search straight through (`perfectSearchSteps`). */

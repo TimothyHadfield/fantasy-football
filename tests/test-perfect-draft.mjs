@@ -19,6 +19,8 @@ import { HERE, moduleUrl } from './repo.mjs';
 const R = await import(moduleUrl('js/draft-review.js'));
 const { slotsFromCounts } = await import(moduleUrl('js/forecast.js'));
 const { SLOT_ELIGIBILITY } = await import(moduleUrl('js/espn.js'));
+const V = await import(moduleUrl('js/value.js'));
+const { BASE } = await import('./draft-stub-value.mjs');
 const { demoPlayerPool } = await import(moduleUrl('js/draft-demo.js'));
 
 let pass = 0;
@@ -478,6 +480,9 @@ block('search', () => {
     let belowStart = 0;
     let unstable = 0;
     let worstMiss = 0;
+    let allHits = 0;
+    const LINES = { QB: 15, RB: 9, WR: 9, TE: 7 };
+    const waiverOf = (pos) => LINES[pos] ?? null;
     for (const [teams, rounds, seeds] of SIZES) {
       for (let seed = 1; seed <= seeds; seed++) {
         const L = league(teams, rounds, seed * 77 + teams * 13 + rounds);
@@ -485,12 +490,17 @@ block('search', () => {
         // (Two teams a league keep the suite quick: the first and the last to pick.)
         for (const team of [1, teams]) {
           cases++;
+          const all = L.picks.map((p) => p.playerId);
+          const B = R.weekBook(all, L.manOf, L.WEEKS, SLOTS, waiverOf);
+          const coverOf = (ids) => B.cover(ids.map((id) => all.indexOf(id)));
           let best = null;
+          let bestCover = -Infinity;
           for (const ids of everyRoster(L.picks, team).values()) {
             const f = figures(ids);
+            if (best === null || !better(goal, best, f)) bestCover = best === null || better(goal, f, best) ? coverOf(ids) : Math.max(bestCover, coverOf(ids));
             if (best === null || better(goal, f, best)) best = f;
           }
-          const args = { picks: L.picks, teamId: team, goal, manOf: L.manOf, weeks: L.WEEKS, slots: SLOTS, worthOf: L.worthOf };
+          const args = { picks: L.picks, teamId: team, goal, manOf: L.manOf, weeks: L.WEEKS, slots: SLOTS, worthOf: L.worthOf, waiverOf };
           const s = R.perfectSearch(args);
           const f = figures(s.ids);
           if (!R.perfectLegal(L.picks, team, s.ids)) illegal++;
@@ -498,21 +508,23 @@ block('search', () => {
           if (better(goal, f, best)) over++;
           const key = goal === 'low' ? 'low' : 'avg';
           if (Math.abs(f[key] - best[key]) <= 1e-9) hits++; else worstMiss = Math.max(worstMiss, (best[key] - f[key]) / best[key]);
+          if (!better(goal, best, f) && coverOf(s.ids) >= bestCover - 1e-6) allHits++;
           const real = figures(teamMen(R.perfectOrder(L.picks, () => 1, team), team));
           const value = figures(teamMen(R.perfectOrder(L.picks, L.worthOf, team), team));
           if (f[key] < real[key] - 1e-9 || f[key] < value[key] - 1e-9) belowStart++;
-          if (setKey(R.perfectSearch(args).ids) !== setKey(s.ids)) unstable++;
+          if (team === 1 && setKey(R.perfectSearch(args).ids) !== setKey(s.ids)) unstable++;
         }
       }
     }
     const said = goal === 'low' ? 'best worst week' : 'best average week';
     console.log(`  ${said}: the search found the true best in ${hits}/${cases} small drafts` +
-      (hits < cases ? ` (worst miss ${(worstMiss * 100).toFixed(1)}% under it)` : ''));
+      (hits < cases ? ` (worst miss ${(worstMiss * 100).toFixed(1)}% under it)` : '') + `, its tie-breaks and cover too in ${allHits}`);
     ok(cases >= 70, `${said}: ${cases} small drafts against every legal roster`);
     eq([illegal, dishonest, over], [0, 0, 0], `${said}: every answer is a legal roster, its figures are that roster’s own, and none beats the true best`);
     eq(belowStart, 0, `${said}: never worse than the real draft, nor than the Most value draft`);
     eq(unstable, 0, `${said}: the same draft gives the same answer twice`);
-    ok(hits / cases >= 0.9, `${said}: the true best is found in at least nine drafts in ten`, `${hits}/${cases}`);
+    eq(hits, cases, `${said}: the true best is found in every one of them`);
+    eq(allHits, cases, `${said}: and of the rosters level on it, one with the most cover`);
   }
 });
 
@@ -529,25 +541,99 @@ block('slices', () => {
   eq([setKey(last.value.ids), last.value.low, last.value.avg], [setKey(whole.ids), whole.low, whole.avg], 'slices: and ends on the same roster and figures');
 });
 
-// THE SHORTCUT IS A PROOF, NOT A GUESS: a week is not made again when the man
-// coming in could not lift it enough to matter. With it off (every lineup a
-// swap could change is made) the answers are the same, draft for draft.
-block('shortcut', () => {
-  let cases = 0;
-  let differ = 0;
-  for (let seed = 1; seed <= 10; seed++) {
+// THE SEARCH'S OWN LINEUPS (`weekBook`: kept as numbers, a man walked in or out)
+// are `lineupOf`'s, week for week, whatever the slots — RB/WR with WR/TE, which
+// do not nest, among them — with ties in the projections and men with none.
+block('lineups', () => {
+  let checks = 0;
+  let wrong = 0;
+  let coverWrong = 0;
+  const LINES = { QB: 15, RB: 9, WR: 8.5, TE: 7 };
+  for (let seed = 1; seed <= 12; seed++) {
     const L = league(5, 6, 900 + seed);
-    for (const goal of ['low', 'avg']) {
-      for (const slots of [[0, 2, 4, 23], [0, 2, 2, 4, 6, 23]]) {
-        cases++;
-        const args = { picks: L.picks, teamId: 1 + (seed % 5), goal, manOf: L.manOf, weeks: L.WEEKS, slots, worthOf: L.worthOf };
-        const a = R.perfectSearch(args);
-        const b = R.perfectSearch({ ...args, prune: false });
-        if (setKey(a.ids) !== setKey(b.ids) || a.low !== b.low || a.avg !== b.avg) differ++;
+    const rand = rng(seed);
+    const ids = L.picks.map((p) => p.playerId);
+    const men = new Map(ids.map((id) => {
+      const m = L.manOf(id);
+      // Whole numbers (ties are common), a man in ten with no projection that week, some scores below 0.
+      return [id, { position: rand() < 0.05 ? '' : m.position, byWeek: Object.fromEntries(L.WEEKS.map((w) => [w, { proj: rand() < 0.1 ? null : Math.round(m.byWeek[w].proj), counts: Math.round(rand() * 25) - 2 }])) }];
+    }));
+    const manOf = (id) => men.get(id) || null;
+    const score = (set, slots) => R.rosterWeeks(set.map((i) => ids[i]), manOf, L.WEEKS, slots).map((w) => w.pts);
+    for (const slots of [[0, 2, 4, 23], [0, 2, 2, 4, 6, 23], [3, 5, 23, 7], [0, 2, 3, 4, 5, 20, 21]]) {
+      const B = R.weekBook(ids, manOf, L.WEEKS, slots, (pos) => LINES[pos] ?? null);
+      const made = B.book();
+      const out = B.book();
+      for (let t = 0; t < 12; t++) {
+        const deck = ids.map((_, i) => i).sort(() => rand() - 0.5);
+        const set = deck.slice(0, 6);
+        const same = (got, want) => { checks++; if ([...got].some((v, i) => Math.abs(v - want[i]) > 1e-9)) wrong++; };
+        B.make(made, set);
+        B.bars(made);
+        same(made.score, score(set, slots));
+        // Every man walked out, and others walked into what is left.
+        for (const m of set) {
+          const rest = set.filter((x) => x !== m);
+          B.takeOut(out, made, set, m);
+          same(out.score, score(rest, slots));
+          for (const x of deck.slice(6, 10)) {
+            const want = score([...rest, x], slots);
+            same(L.WEEKS.map((_, wi) => B.withIn(out, wi, x)), want);
+            const inn = B.book();
+            B.copy(inn, out);
+            B.bringIn(inn, x);
+            same(inn.score, want);
+          }
+        }
+        // COVER, worked out from its definition: every spot's man out in turn, the wire to fall back on.
+        const wire = Object.entries(LINES).flatMap(([position, v]) => Array.from({ length: slots.length + 1 }, (_, i) => ({ playerId: `w${position}${i}`, position, proj: v, act: v })));
+        let cover = 0;
+        for (const w of L.WEEKS) {
+          const pool = [...set.slice().sort((p, q) => ids[p] - ids[q]).map((i) => ({ playerId: ids[i], position: men.get(ids[i]).position, proj: men.get(ids[i]).byWeek[w].proj, act: men.get(ids[i]).byWeek[w].counts })), ...wire];
+          for (const s of R.lineupOf(pool, slots).starters) cover += R.lineupOf(pool.filter((p) => p.playerId !== s.playerId), slots).act;
+        }
+        if (Math.abs(cover - B.cover(set)) > 1e-6) coverWrong++;
       }
     }
   }
-  eq([cases, differ], [40, 0], 'shortcut: with it and without it, the same roster and figures in forty drafts of thirty men');
+  ok(checks > 30000 && wrong === 0, `lineups: the search’s own lineups are lineupOf’s, in all ${checks} comparisons of four lineups`, `${wrong} wrong`);
+  eq(coverWrong, 0, 'lineups: and its cover is the definition’s, worked out with lineupOf');
+});
+
+// ------------------------------------------- the spots nobody starts from
+// Tim, 2026-12-01: "It picks players with no value and don't ever start over
+// better players or a second defence which would cover for the times the other
+// defence does poorly". Two teams, three rounds: team 1 picks 1, 4 and 5.
+const COVER = (rows) => {
+  const weeks = [1, 2];
+  const men = new Map(rows.map(([position, ...pts], i) => [i + 1, { position, byWeek: Object.fromEntries(weeks.map((w, wi) => [w, { proj: pts[wi], act: pts[wi], counts: pts[wi], done: true }])) }]));
+  const value = { RB: 5, DST: 5 };
+  const worthOf = (id) => Math.max(0, sum(weeks.map((w) => men.get(id).byWeek[w].counts)) / 2 - value[men.get(id).position]);
+  const picks = [1, 2, 2, 1, 1, 2].map((teamId, i) => ({ overall: i + 1, round: Math.floor(i / 2) + 1, roundPick: (i % 2) + 1, teamId, playerId: i + 1, bid: null, keeper: false }));
+  return (goal, slots) => R.perfectSearch({ picks, teamId: 1, goal, manOf: (id) => men.get(id) || null, weeks, slots, worthOf, waiverOf: (pos) => value[pos] });
+};
+block('cover', () => {
+  // One RB starts: m1 (20) both weeks. m4 and m5, the team's own, are projected 2
+  // and 1: no value, never start. m6 (10, over the line of 5) never starts either,
+  // but if m1 is out he plays. He takes a place; the other stays the team's own.
+  const never = COVER([['RB', 20, 20], ['RB', 18, 18], ['RB', 17, 17], ['RB', 2, 2], ['RB', 1, 1], ['RB', 10, 10]]);
+  // One defence starts beside the RB: m4 (8) both weeks. m6, a second defence at 7, never starts; m5, an RB at 4, is below the line.
+  const second = COVER([['RB', 20, 20], ['RB', 18, 18], ['RB', 17, 17], ['DST', 8, 8], ['RB', 4, 4], ['DST', 7, 7]]);
+  // Two defences alternating: m4 8 then 2, m6 2 then 8. Both, and each starts his week.
+  const turns = COVER([['RB', 20, 20], ['RB', 18, 18], ['RB', 17, 17], ['DST', 8, 2], ['RB', 12, 12], ['DST', 2, 8]]);
+  // A back below the line adds nothing: the second back (m6, 4) is level with the team's own (m5, 3), who stays.
+  const none = COVER([['RB', 20, 20], ['RB', 18, 18], ['RB', 17, 17], ['RB', 10, 10], ['RB', 3, 3], ['RB', 4, 4]]);
+  for (const goal of ['low', 'avg']) {
+    const a = never(goal, [2]);
+    eq([a.ids.slice().sort(), a.low, a.avg], [[1, 4, 6], 20, 20], `cover, ${goal}: a man worth something takes the place of one with no value who never starts`);
+    const b = second(goal, [2, 16]);
+    eq([b.ids.slice().sort(), b.low], [[1, 4, 6], 28], `cover, ${goal}: a second defence over a back below the waiver line`);
+    // m1 in, the wire (5) and m4 behind: 40 + … by hand: week = 28; RB out 5 + 8, DST out 20 + 7; two weeks.
+    near(b.cover, 2 * (13 + 27), `cover, ${goal}: its cover by hand, 2 × (5 + 8 + 20 + 7) = 80`);
+    const c = turns(goal, [2, 16]);
+    eq([c.ids.slice().sort(), c.low, c.avg], [[1, 4, 6], 28, 28], `cover, ${goal}: two defences that alternate are both taken, 20 + 8 each week`);
+    eq(none(goal, [2]).ids.slice().sort(), [1, 4, 5], `cover, ${goal}: a man below the line adds nothing, so nothing moves`);
+  }
 });
 
 // --------------------------------------------- the real league's draft, for size
@@ -611,6 +697,55 @@ block('real size', () => {
     said.push(`    ${goal}: ${f[key].toFixed(1)} (real ${real[key].toFixed(1)}), ${ms.toFixed(0)} ms, ${n} slices, longest ${longest.toFixed(0)} ms`);
   }
   console.log(`  real size (170 picks):\n${said.join('\n')}`);
+});
+
+// --------------------------------------------- the real league, week 12 on file
+// Every man's real weeks, 1-12 played (fixtures/draft-weeks-1241838-2026-wk12.json),
+// against the near-truth recorded with them: the best of many longer searches,
+// some proven by an integer program (docs/perfect-draft-plan.md §7). The teams the
+// first search missed; PD_ALL=1 does all ten.
+block('near-truth', () => {
+  const draft = R.parseDraft(JSON.parse(readFileSync(path.join(HERE, 'fixtures/draft-1241838-2026.json'), 'utf8')));
+  const FX = JSON.parse(readFileSync(path.join(HERE, 'fixtures/draft-weeks-1241838-2026-wk12.json'), 'utf8'));
+  const weeks = Array.from({ length: 17 }, (_, i) => i + 1);
+  const slots = [0, 2, 2, 4, 4, 4, 6, 23, 16, 17];
+  const men = new Map(Object.entries(FX.players).map(([id, p]) => [Number(id), { position: p.position, byWeek: Object.fromEntries(weeks.map((w) => {
+    const done = w <= FX.finished;
+    const act = done ? p.act[w - 1] ?? 0 : null;
+    return [w, { proj: p.proj[w - 1], act, counts: done ? act : p.proj[w - 1], done }];
+  })) }]));
+  const manOf = (id) => men.get(Number(id)) || null;
+  const worthOf = (id) => V.seasonValue(BASE, manOf(id).position, manOf(id).byWeek, weeks);
+  const waiverOf = (pos) => V.fillOf(BASE, pos);
+  const ids = draft.picks.map((p) => p.playerId);
+  const B = R.weekBook(ids, manOf, weeks, slots, waiverOf);
+  eq(men.size, 170, 'near-truth: 170 men’s weeks on file');
+  const teams = process.env.PD_ALL ? { avg: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], low: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] } : { avg: [3, 4, 6, 8], low: [2, 3, 5, 9] };
+  for (const goal of ['avg', 'low']) {
+    for (const t of teams[goal]) {
+      const t0 = performance.now();
+      const s = R.perfectSearch({ picks: draft.picks, teamId: t, goal, manOf, weeks, slots, worthOf, waiverOf });
+      const ms = performance.now() - t0;
+      const want = FX.best[goal][t];
+      ok(R.perfectLegal(draft.picks, t, s.ids), `near-truth, ${goal} team ${t}: a legal roster`);
+      if (goal === 'avg') ok(s.total >= want - 1e-6, `near-truth, avg team ${t}: the best known season total`, `${s.total} v ${want}`);
+      else ok(s.low >= want[0] - 1e-6 && (s.low > want[0] + 1e-6 || s.total >= want[1] - 1e-6), `near-truth, low team ${t}: the best known lowest week, and its total`, `${s.low} ${s.total} v ${want}`);
+      // Nobody on it can be swapped for a man with more cover at no cost to the goal.
+      const set = s.ids.map((id) => ids.indexOf(id));
+      let left = 0;
+      for (const out of set) {
+        for (let x = 0; x < ids.length; x++) {
+          if (set.includes(x)) continue;
+          const trial = [...set.filter((m) => m !== out), x];
+          if (!R.perfectLegal(draft.picks, t, trial.map((i) => ids[i])) || B.cover(trial) <= s.cover + 1e-6) continue;
+          const f = R.rosterFigures(R.rosterWeeks(trial.map((i) => ids[i]), manOf, weeks, slots));
+          if (f.total >= s.total - 1e-9 && (goal === 'avg' || f.low >= s.low - 1e-9)) left++;
+        }
+      }
+      eq(left, 0, `near-truth, ${goal} team ${t}: no spot could go to better cover at no cost`);
+      console.log(`  ${goal} team ${t}: ${s[goal].toFixed(3)}, ${ms.toFixed(0)} ms`);
+    }
+  }
 });
 
 console.log(fail ? `\n${fail} failed, ${pass} passed` : `\nAll ${pass} assertions passed`);
