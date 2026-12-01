@@ -3871,7 +3871,7 @@ async function check(scenario, boot) {
     // scores where he played all three for this squad (read off the Act row).
     {
       const { demoGlance, DEMO_CURRENT_WEEK } = await import('../js/demo-rosters.js');
-      const RX = /^Avg (\d+\.\d|—) · Proj (\d+\.\d|—) · (QB|RB|WR|TE|D\/ST|K) #(\d+)$/;
+      const RX = /^Avg (\d+\.\d|—) · Proj (\d+\.\d|—) (?:· Start -?\d+\.\d \(\d+\) )?· (QB|RB|WR|TE|D\/ST|K) #(\d+)$/;
       const lines = tipCells.map((td) => {
         td.dispatchEvent(new boot.window.Event('mouseover', { bubbles: true }));
         const card = d.getElementById('tipCard');
