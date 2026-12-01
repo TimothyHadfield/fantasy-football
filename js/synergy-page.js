@@ -213,6 +213,9 @@ function paint() {
     if (me && !rows.length) words.push('nobody to show');
     if (rows.length > 10) words.push(`10 of ${rows.length}`);
     if (unread.length) words.push(`${range(unread).toLowerCase()} not read (Rest of season, below)`);
+  } else {
+    // The waiver line (byes and 0.0 weeks) comes after the page: 15 s+ on a first connect.
+    words.push('Loading…');
   }
   $('synKey').textContent = words.join(' · ');
   $('synScale').textContent = scale ? describeHeat(scale, { what: '0, a pair whose weeks have nothing to do with each other' }) : '';
