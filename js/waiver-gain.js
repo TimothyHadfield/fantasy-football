@@ -108,6 +108,8 @@ export function cannotStart(base, player) {
  * @param {Object} player the free agent — needs `playerId` and `position`
  * @param {Object} [opts]
  * @param {boolean} [opts.prune] false prices every man the long way (the tests)
+ * @param {number} [opts.open] your open roster spots (`openSpots`): with one,
+ *   nobody is dropped. 0 (the default, and the Players page) always drops a man.
  * @returns {{total:number, perWeek:number, weeks:Array<{week,before,after,delta}>,
  *            drop:Object|null, pruned:boolean}}
  *
@@ -117,11 +119,21 @@ export function cannotStart(base, player) {
  * himself (the claim is not worth making). A pruned man carries no `weeks`:
  * nothing was priced, because nothing could change.
  */
-export function gainOf(base, player, { prune = true } = {}) {
+export function gainOf(base, player, { prune = true, open = 0 } = {}) {
   const n = base.weeks.length;
   if (!n || !base.players.length) return { total: 0, perWeek: 0, weeks: [], drop: null, pruned: false };
   if (prune && cannotStart(base, player)) {
     return { total: 0, perWeek: 0, weeks: [], drop: null, pruned: true };
+  }
+
+  if (open > 0) {
+    const after = seasonLineupValue(base.players.concat([player]), base.slots, base.weeks, base.projFor, base.floors);
+    const weeks = base.fill.byWeek.map((w, i) => ({
+      week: w.week, before: w.total, after: after.byWeek[i].total,
+      delta: round1(after.byWeek[i].total - w.total),
+    }));
+    const total = round1(weeks.reduce((a, w) => a + w.delta, 0));
+    return { total, perWeek: total / n, weeks, drop: null, pruned: false };
   }
 
   const priced = priceTradeAcrossWeeks({
@@ -137,4 +149,66 @@ export function gainOf(base, player, { prune = true } = {}) {
     drop: cut && cut.playerId !== player.playerId ? cut : null,
     pruned: false,
   };
+}
+
+// ------------------------------------------------------------ the playoff stash
+//
+// Tim, 2026-11-30: "Playoff stash list (players by gain to HIS lineup in weeks
+// 15–17, with who to drop)." The Playoffs page's Gain: the same `gainOf`, over
+// the PLAYOFF weeks only, with an open roster spot filled before anybody is
+// dropped, and what the dropped man costs in the regular weeks still to come —
+// a man idle in December's lineups may be starting this Sunday.
+
+const IR_SLOT = 21;
+const activeMen = (team) => ((team && team.players) || []).filter((p) => p && p.lineupSlotId !== IR_SLOT).length;
+
+/**
+ * Your open roster spots: the fullest squad in the league less yours, men in an
+ * IR slot not counted. The pages do not carry ESPN's roster size, and this is
+ * js/season.js's own stand-in for it; if every squad is a man short it says 0,
+ * so a spot is never invented.
+ */
+export function openSpots(teams, team) {
+  if (!team) return 0;
+  return Math.max(0, Math.max(0, ...(teams || []).map(activeMen)) - activeMen(team));
+}
+
+/** No K and no D/ST is suggested. (Rule 21's Value bar is about trades, not this list.) */
+export function stashBarred(p) {
+  return p.position === 'K' || p.position === 'DST';
+}
+
+/**
+ * @param {Object} o
+ * @param {Array} o.players your roster, with `lineupSlotId` and `injuryStatus`
+ *   so the engine's IR rule applies
+ * @param {number[]} o.slots
+ * @param {number[]} o.weeks the playoff weeks to price
+ * @param {number[]} [o.regular] the regular weeks still to come
+ * @param {(player:Object, week:number) => number|null} o.projFor
+ * @param {Map} [o.floors]
+ * @param {number} [o.open] open roster spots
+ * @returns {{of: (player:Object) => {total:number, weeks:Array, drop:Object|null, cost:number|null}}}
+ *   `total` is summed over the playoff weeks and is never below 0; `cost` is
+ *   today's lineup without the dropped man, less today's, over `regular`
+ *   (0 or less), null when nobody is dropped or no regular week is left.
+ */
+export function playoffStash({ players, slots, weeks, regular = [], projFor, floors = null, open = 0 }) {
+  const base = gainBase({ players, slots, weeks, projFor, floors });
+  const before = regular.length ? seasonLineupValue(base.players, base.slots, regular, projFor, floors).total : null;
+  const costs = new Map();   // one roster man is the drop for many free agents
+  const costOf = (id) => {
+    if (before === null) return null;
+    if (!costs.has(id)) {
+      const rest = base.players.filter((p) => p.playerId !== id);
+      costs.set(id, round1(seasonLineupValue(rest, base.slots, regular, projFor, floors).total - before));
+    }
+    return costs.get(id);
+  };
+  const of = (player) => {
+    const g = gainOf(base, player, { open });
+    if (!(g.total > 0)) return { total: 0, weeks: [], drop: null, cost: null };
+    return { total: g.total, weeks: g.weeks, drop: g.drop, cost: g.drop ? costOf(g.drop.playerId) : null };
+  };
+  return { of };
 }

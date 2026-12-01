@@ -366,6 +366,9 @@
     "test-waiver-gain.mjs": {
       "assertions": 164
     },
+    "test-playoff-stash.mjs": {
+      "assertions": 40
+    },
     "test-draft-review.mjs": {
       "assertions": 242
     },
@@ -420,7 +423,7 @@
       "scenarios": 8
     },
     "playoffs-players-check.mjs": {
-      "assertions": 180
+      "assertions": 193
     },
     "test-espn-tabs.mjs": {
       "assertions": 68

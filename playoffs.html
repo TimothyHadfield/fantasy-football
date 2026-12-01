@@ -26,6 +26,10 @@
      ellipsis rule is app.css's) keep the table from scrolling sideways. */
   #poTeams th, #poTeams td { padding-left: 3px; padding-right: 3px; }
   #poTeams td.name, #poTeams th.name { max-width: 86px; padding-left: 0; }
+  /* Gain, the fifth column of Players, shows whole without scrolling sideways. */
+  #poPlayersTable :is(th, td):is(:nth-child(2), :nth-child(3), :nth-child(4)):not([colspan]) { padding-left: 2px; padding-right: 3px; }
+  #poPlayersTable :is(th, td).name { padding-right: 3px; }
+  #poPlayersTable :is(th, td):nth-child(5) { padding-left: 4px; padding-right: 4px; }
 }
 </style>
 </head>
