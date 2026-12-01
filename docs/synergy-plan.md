@@ -66,19 +66,19 @@ Useful at D/ST and QB; at RB, WR and TE it is nearly all byes (80%+ of pairs pri
 
 **A line shows only when all of these hold:**
 1. **Teammates that week.** Both stat lines name the same NFL team in the week counted (`gameTeam`, off the actual line's `proTeamId`: present on all 1,866 finished roster lines), and they are teammates today. Unknown = the week is not counted.
-2. **The larger role.** In weeks both played, ESPN projected the starter at least 1.5 times the other. The projection, not the score: it is made before the game, so neither one big game nor a long absence can flip it. Compared to the tenth.
+2. **The larger role.** In weeks both played, ESPN projected the starter at least 1.5 times the other. The projection, not the score: it is made before the game, so neither one big game nor a long absence can flip it. The exact ratio, never rounded.
 3. **At least two weeks without the starter and two with.**
 4. **Raised.** Without the starter the other scored more (on the printed figures) AND ESPN projected them higher.
 5. **QB, RB and TE only.** Several WRs play at once, so whose backup one is cannot be told.
 
 **Why, measured on all 846 QB/RB/WR/TE (hold-out: a raise found in two weeks of each side, does it hold in the pair's other weeks?):** WR 60% at 1× (56% for any two teammates: near a coin flip); RB 65–69%; TE 81–87% at two weeks but 58–60% at one (small); QB 4 of 4. Any role multiple from 1 to 3 predicts alike at RB (65–69%), so 1.5 is a choice of meaning, not a fitted number: below it they share the job. Three weeks instead of two was no better (59–68%) and loses pairs.
 
-**Kept on 1241838: 8 pairs, 16 players.** Allen without Hall 15.2 (5) · with 6.6 (4) (11.1 against 7.4 projected: kept by the tenth, 1.4999 unrounded); Lock without Darnold 16.5 (3) · with 4.3 (3); Coleman without Harvey 18.5 (5) · 4.0 (2); Knight without Love 6.2 (5) · 0.6 (6); Lloyd without Jacobs 5.8 (8) · 3.3 (2); Kiner without Henderson 4.3 (5) · 2.4 (6); Kamara without Etienne 10.4 (5) · 6.5 (5); Marks without Montgomery 8.2 (4) · 7.4 (6).
+**The two reads** (`season.js` `refreshStoredWeeks`, `fetchBackLines`; started by `synergy-page.js` `askBack`: box on screen, QB/RB/TE chosen, value base in; never on a synced copy). (a) Finished weeks stored without `gameTeam` are re-read once, mark per week `ff.weekrev.1`; the same read replaces the bye rule's wrong zeros. (b) Missing lines of QB/RB/TE with a same-position teammate on the page: one request a finished week by ids, kept in `ff.backlines.1`. Measured (headless, 2026-12-01): a first connect 12 requests; a browser with 12 old weeks 12 + 12, once; the next visit 0. Cousins week 6, put to 0 in the store: back to 18.3.
 
-**Dropped: the other 72 of 80 (50 WR).** Close calls: Wilson without Price (1.49 times); Jones without Mason (1.04); Demercado without Montgomery (raised in points, not in projection); Price without Charbonnet and Mayer without Bowers (not raised).
+**Kept on 1241838 with the missing lines in: 12 pairs, 24 players.** New: Johnson without Walker 24.0 (3) · 6.7 (8); Gordon without Achane 12.3 (8) · 4.6 (3); Wilson without Price 11.8 (3) · 7.3 (5) (exact ratio 1.5044); Ekeler without Croskey-Merritt 4.7 (4) · 4.2 (4). The other eight: Allen without Hall 15.2 (5) · with 5.9 (7) (exact ratio 1.886 on all seven weeks; on the four weeks first held it was 1.4999 and would fall); Lock without Darnold 16.5 (3) · with 4.3 (3); Coleman without Harvey 18.5 (5) · 4.0 (2); Knight without Love 6.2 (5) · 0.6 (6); Lloyd without Jacobs 5.8 (8) · 3.3 (2); Kiner without Henderson 4.3 (5) · 2.4 (6); Kamara without Etienne 10.4 (5) · 6.5 (5); Marks without Montgomery 8.2 (4) · 7.4 (6).
 
-**Johnson / Walker: genuine, passes the rule on ESPN's full lines** (without 32.1, 22.3, 17.6 = 24.0 (3); with 6.7 (8); projected 18.4 to 4.7), **but does not show on 1241838**: Johnson was neither rostered nor on this wire read in weeks 1–10, so the page holds one side only (weeks without). It shows where the page holds the weeks.
+**Dropped (before the two reads): 72 of 80 (50 WR).** Close calls: Jones without Mason (1.04); Demercado without Montgomery (raised in points, not in projection); Price without Charbonnet and Mayer without Bowers (not raised).
 
-**Known limits:** a week in which a third player was also out is not separated. A finished week stored before this field (or synced from such a browser) has no `gameTeam`, is read again at most once (three days after it closed), and otherwise hides the line; stored weeks before Start avg had the same gap with `played`. `season.looseLine` (weeks on no roster) is not used: it keeps no team.
+**Johnson / Walker: genuine, passes the rule on ESPN's full lines** (without 32.1, 22.3, 17.6 = 24.0 (3); with 6.7 (8); projected 18.4 to 4.7), **and shows on 1241838** now that the weeks he was on neither a roster nor the wire read are asked for.
 
-Not done: PROGRESS.md (the manager's merge).
+**Known limits:** a week in which a third player was also out is not separated. A synced copy made before `gameTeam` hides the line until the desktop syncs again (it reads nothing).
