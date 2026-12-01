@@ -204,7 +204,6 @@ for (const [title, id] of [
   for (const [id, panel, want] of [
     ['luckView', 'panelLuck', 'Per week|Running total'],
     ['scoresView', 'panelWeekly', 'Per week|Running total|vs league avg|Rank'],
-    ['spreadView', 'panelBox', 'Boxes|Every week as a dot'],
   ]) {
     const el = $id(id);
     assert(!!el && /\bsegmented\b/.test(el.getAttribute('class')) && /\bseg-sm\b/.test(el.getAttribute('class')),
@@ -214,6 +213,22 @@ for (const [title, id] of [
     assert(!!el && !!(el.getAttribute('aria-label') || '').trim(), `#${id} has no accessible name`);
     assert(!!el && pressed(id) === el.querySelector('button').getAttribute('data-view'),
       `#${id} does not start on its first view (pressed: ${pressed(id)})`);
+  }
+
+  // Score spread's four choices are the dot graphs' line of selects (2026-11-30).
+  const setSel = (id, v) => {
+    for (const o of $id(id).querySelectorAll('option')) { if (o.value === v) o.setAttribute('selected', ''); else o.removeAttribute('selected'); }
+    $id(id).value = v;
+    $id(id).dispatchEvent(new document.defaultView.Event('change', { bubbles: true }));
+  };
+  for (const [id, want] of [['spreadView', 'Boxes|Dots'], ['spreadScores', 'Own|Opponent'],
+    ['spreadBy', 'Team|Result|Luck|vs proj|Week'], ['spreadSort', 'Median|Mean|Steady|Wins']]) {
+    const el = $id(id);
+    assert(!!el && !!el.closest('#panelBox .dg-ctl'), `#${id} is not on the panel's control line`);
+    assert(!!document.querySelector(`label[for="${id}"]`), `#${id} has no label`);
+    const got = [...el.querySelectorAll('option')].map((o) => o.textContent).join('|');
+    assert(got === want, `#${id} offers "${got}", expected "${want}"`);
+    assert(el.value === el.querySelector('option').value, `#${id} does not start on its first choice`);
   }
 
   // Weekly luck: Running total is the old Cumulative luck chart, in the same box.
@@ -267,14 +282,46 @@ for (const [title, id] of [
   assert(boxRows.length === 10 && boxRows.every((r) => legend.get(r.name) === r.fill),
     `a box is not its team's line colour: ${boxRows.filter((r) => legend.get(r.name) !== r.fill).map((r) => r.name).join(', ')}`);
   const spread0 = box('chartBox');
-  pick('spreadView', 'dots');
+  setSel('spreadView', 'dots');
   const weekDots = $id('chartBox').querySelectorAll('circle.ff-week-dot').length;
   const played = [...$id('weeklyTable').querySelectorAll('tbody tr')].length *
     ($id('weeklyHead').children.length - 2);
   assert(weekDots === played, `Every week as a dot drew ${weekDots} dots for ${played} team-weeks`);
   assert(box('chartBox') === spread0, `Score spread changed size on switching: ${spread0} → ${box('chartBox')}`);
   assert(savedView('spreadView') === 'dots', 'the spread view was not remembered');
-  pick('spreadView', 'boxes');
+  // WON / LOST AND THE DOTTED LINE (Tim, 2026-11-30), and the opponents' scores.
+  const ring = () => [...$id('chartBox').querySelectorAll('circle.ff-week-dot')].filter((d) => d.getAttribute('stroke') === '#ff6b6b');
+  const full = () => [...$id('chartBox').querySelectorAll('circle.ff-week-dot')].filter((d) => d.getAttribute('fill') === '#5ad17a');
+  const vLabel = () => { const t = $id('chartBox').querySelector('.ff-vline-label'); return t ? t.textContent : ''; };
+  assert(vLabel() === '', 'a 50% line is drawn before Result is chosen');
+  setSel('spreadBy', 'result');
+  assert(ring().length === weekDots / 2 && full().length === weekDots / 2,
+    `Result: ${full().length} won (green, filled) and ${ring().length} lost (red rings) of ${weekDots}`);
+  assert(/^50% · \d+\.\d$/.test(vLabel()), `no numbered 50% line: "${vLabel()}"`);
+  const at = vLabel();
+  const ownXs = [...$id('chartBox').querySelectorAll('circle.ff-week-dot')].map((d) => d.getAttribute('cx'));
+  assert(box('chartBox') === spread0, 'Result moved the plot');
+  const mid = (list) => list.reduce((n, d) => n + Number(d.getAttribute('cx')), 0) / list.length;
+  assert(mid(full()) > mid(ring()), 'Own: the wins are not the higher scores');
+  setSel('spreadScores', 'opp');
+  assert(mid(full()) < mid(ring()), 'Opponent: a win is not against the lower scores (colours must stay the row team’s)');
+  assert(vLabel() === at, `the Opponent view's line is another number: ${vLabel()} and ${at}`);
+  const oppXs = [...$id('chartBox').querySelectorAll('circle.ff-week-dot')].map((d) => d.getAttribute('cx'));
+  assert(oppXs.join() !== ownXs.join() && [...oppXs].sort().join() === [...ownXs].sort().join(),
+    'Opponent does not draw the same scores on the other side of each game');
+  assert(box('chartBox') === spread0 && savedView('spreadScores') === 'opp', 'Opponent moved the plot or was not remembered');
+  const order = () => [...$id('chartBox').querySelectorAll('svg > g title')].map((t) => t.textContent.split(':')[0]).join('|');
+  const byMedian = order();
+  setSel('spreadSort', 'wins');
+  assert(order() !== byMedian && order().split('|').sort().join() === byMedian.split('|').sort().join(), 'Sort does not reorder the rows');
+  setSel('spreadSort', 'median');
+  setSel('spreadScores', 'own');
+  setSel('spreadView', 'boxes');
+  assert($id('spreadBy').value === 'team' && vLabel() === '', 'Boxes keeps a dot colouring');
+  setSel('spreadBy', 'result');
+  assert($id('spreadView').value === 'dots', 'a dot colouring does not turn the dots on');
+  setSel('spreadBy', 'team');
+  setSel('spreadView', 'boxes');
   assert($id('chartBox').querySelectorAll('circle.ff-week-dot').length === 0, 'Boxes does not put the boxes back');
 }
 

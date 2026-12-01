@@ -399,6 +399,54 @@ export function parsePlayerWeek(entry, week) {
   };
 }
 
+/**
+ * TOUCHDOWNS A MAN SCORED OR THREW that week, off his own stat line (the one
+ * ESPN's score comes from), and the points they were worth here. Passing 4,
+ * rushing 25, receiving 43, fumble recovered 63, blocked kick 93, returns
+ * 101-104; 94 and 105 are ESPN's subtotals and are not added
+ * (docs/dot-graphs-plan.md). Null with no line: "not known", never 0.
+ *
+ * The weekly roster's line says what each stat was worth (`appliedStats`); the
+ * kona_player_info line does not, so there `rules` (the league's scoring items
+ * and the man's defaultPositionId) price the counts. With neither, `tdPts` is
+ * left out unless there were none to price.
+ */
+const TD_STATS = [4, 25, 43, 63, 93, 101, 102, 103, 104];
+export function touchdownsOf(line, rules = null) {
+  if (!line || line.statSourceId !== 0 || !line.stats || typeof line.stats !== 'object') return null;
+  const items = rules && Array.isArray(rules.items) && rules.items.length ? rules.items : null;
+  let td = 0, tdPts = 0;
+  for (const id of TD_STATS) {
+    const n = Number(line.stats[id]) || 0;
+    td += n;
+    if (line.appliedStats) tdPts += Number(line.appliedStats[id]) || 0;
+    else if (n && items) {
+      const item = items.find((i) => i.statId === id);
+      const own = item && item.pointsOverrides && item.pointsOverrides[rules.pos];
+      tdPts += n * (Number(own ?? (item && item.points)) || 0);
+    }
+  }
+  return line.appliedStats || items || !td ? { td, tdPts } : { td };
+}
+
+/**
+ * These men's actual stat lines for EVERY week of the season, one read per
+ * hundred men (measured on 1241838, 2026-11-30). Raw `players[]` entries.
+ */
+export async function fetchPlayersLines(ids) {
+  const want = [...new Set((ids || []).map(Number).filter(Number.isFinite))].sort((a, b) => a - b);
+  const out = [];
+  for (let i = 0; i < want.length; i += 100) {
+    const filter = { players: {
+      filterIds: { value: want.slice(i, i + 100) },
+      filterStatsForTopScoringPeriodIds: { value: 18, additionalValue: [`00${config.season}`] },
+    } };
+    const data = await leagueRead(['kona_player_info'], { filter });
+    out.push(...(data?.players || []));
+  }
+  return out;
+}
+
 /** When a transaction took effect: the waiver run that processed it, else when it was made. */
 function transactionAt(t) {
   for (const v of [t.processDate, t.proposedDate]) {
