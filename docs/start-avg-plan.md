@@ -1,9 +1,19 @@
 # Start avg: what a player scores when you'd actually start them
 
-**Status: AUTHORIZED, NOT BUILT (Tim, 2026-12-01): "alright go ahead and build it as recommended. Also implement it somehow into the draft room though because it helps me understand the "perfect draft" better."** Scope: phase 1 plus the Draft page; the Players column stays unbuilt. Run the plan-reviewer first. This section wins over what follows.
+**Status: AUTHORIZED, NOT BUILT (Tim, 2026-11-30): "alright go ahead and build it as recommended. Also implement it somehow into the draft room though because it helps me understand the "perfect draft" better."** Scope: phase 1 plus the Draft page; the Players column stays unbuilt. Run the plan-reviewer first. This section wins over what follows.
 
-## Draft page and settled checks (2026-12-01)
-- **"Draft room" = the Draft page**, where Perfect draft lives (`js/draft-page.js`). Why it helps: Season value counts every week played, also the weeks nobody would have started the player, while Best worst week and Best avg week only count weeks they make the lineup by projection. Start avg shows that gap. Caveat for the ?: the lineup there is relative to the team's own roster, Start avg is against the league's line, so the two won't match exactly.
+## AFTER REVIEW (2026-11-30): overrides everything below
+- **Finished weeks:** the card has no reliable source (`currentWeek` is the PICKED week on Analysis and Trade). Expose `lookup.weeks` (`season.js:2714-2773`) through `value.js:275-289`; require every week before its minimum, plus any game of this week already done. No second page-set source: `valueSource.fill` is the line; compute off the card's run after `filledRun`. Skip byes explicitly.
+- **`played`:** read at `season.js:1482-1514`, `espn.js:384-400`, `espn.js:769-805`; carried through the rebuilds that drop fields (`season.js:4351`; `waivers-page.js:1601, 1617, 1703`; `draft-page.js:1601, 1658, 1988, 2007`; `player-card.js:1203`; trade-page ~784). A stats map `{}` = did not play; only a MISSING map = null. Exclude only `actual === 0 && played === false`. Verify `kona_player_info` first. Old finals, cloud copies, `ff.loose.*`, `ff-draft-review-v1`, demo have none: a 0 there counts. Not added to decision records.
+- **Draft:** compute in `assemble` (`base` is local, 1683); raw result carried apart from `act`. Undrafted Own-now players miss free-agent weeks (1648): "—" unless complete. Column Start appended LAST, figure only, count in the preview, hidden without lines. Screenshot auction and snake at 393 and 1440 (laptop's 380 px panel is the tightest). **The Draft page refuses a synced copy (`draft-page.js:2053`), so this column does not show on Tim's iPhone.**
+- **Where a card can't show it:** Playoffs players, Recap, and on a synced phone most players who were off a roster some week. Wire players are capped on Players.
+- Under 3 counted weeks: nothing on the card, "—" in tables. Below-line only in Player analysis (rows go before the demo return, `waivers-page.js:3630`; `waivers.html` is at its 302-word ceiling, so replace words, don't add).
+- The ? says: by projection; a past 0 counts as 0 (Season value uses the line there); old copies need a Sync; it is not a forecast. Season value does NOT simply count every played week: never print that.
+- **Files:** new `js/start-avg.js`, `tests/test-start-avg.mjs`, a recorded fixture that includes `{}`; `js/{espn,season,value,player-card,who-to-start,trade-page,waivers-page,draft-page}.js`, `waivers.html`, `draft.html`, `css/app.css`, `tests/{draft-review-check,pop-check,pa-check,run-all}.mjs`, `counts.json`. Not value-core, draft-review, cloud, store. Draft checks to update: `draft-review-check.mjs` heads 983-1815, indexes 985-992, 1141, 1236, 1321, 1450, 1768, previews 1336, 1499, 1779; `pop-check.mjs` 392, 417-431.
+- Cut: a Trade line.
+
+## Draft page and settled checks (2026-11-30)
+- **"Draft room" = the Draft page**, where Perfect draft lives (`js/draft-page.js`). Why it helps: Season value is built from every week (a 0 or bye at the line), including weeks nobody would have started the player, while Best worst week and Best avg week only count weeks they make the lineup by projection. Start avg shows that gap. Caveat for the ?: the lineup there is relative to the team's own roster, Start avg is against the league's line, so the two won't match exactly.
 - **What:** one column **Start** in the team's panel (Drafted, Own now and Perfect draft), beside Season, and a row "Start avg 14.2 (8)" in the board cell's preview. The column always prints the figure when known (a table with holes is harder to read); the preview keeps the hide rule only on the normal player card. No change to the Perfect draft's goals, order, totals, colours, steals or misses. No column in the live drafting room: season-to-season is untested.
 - **Counts `act` only with a real result.** `assemble` files a missing score as 0 (`finite(g.actual) ?? 0`, `squadWeek`), so it needs the played flag too, carried as its own field; don't change `act`, which Season value reads.
 - **Didn't play: settled, measured.** In public league 1241838 week 12, 31 of 186 finished roster lines scored 0, and only 4 of those have stat 210 = 1. Weekly lines carry it. Keep it as `played` true/false on the roster read; null where a line has no stats map (an older copy or cache): a projected-above-the-line 0 with `played` null is counted and the ? says so. Never drop a real 0.
@@ -59,7 +69,7 @@ What that says:
 | Value, trade finder order and gains, win chances, Autopilot | | **Never, on this evidence** |
 
 ## How others built it
-One web search (2026-12-01): no site defines this stat under this name. The nearest is ESPN's consistency ratings, whose "Start" is a week with a start-worthy score.
+One web search (2026-11-30): no site defines this stat under this name. The nearest is ESPN's consistency ratings, whose "Start" is a week with a start-worthy score.
 
 ## How to build it
 - Pure `js/start-avg.js`: `startAvg({ rows, line })` → `{ start, under, n, nUnder }`. One function for every place, as with One Value.
