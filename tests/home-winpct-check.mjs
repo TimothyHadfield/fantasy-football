@@ -267,12 +267,13 @@ async function bootPage(page, moduleRel, decided, extraPrefs = {}, fetchMode = {
   });
 
   const store = new Map(Object.entries({
+    ...(fetchMode.seed || {}),
     'ff.connection': JSON.stringify({ leagueId: LEAGUE_ID, season: SEASON, teamId: MY_TEAM }),
     'ff.prefs': JSON.stringify(extraPrefs),
   }));
   const localStorage = {
     getItem: (k) => (store.has(k) ? store.get(k) : null),
-    setItem: (k, v) => store.set(k, String(v)),
+    setItem: (k, v) => { if (fetchMode.blocked) throw new Error('QuotaExceededError'); store.set(k, String(v)); },
     removeItem: (k) => store.delete(k),
     clear: () => store.clear(),
     key: (i) => [...store.keys()][i] ?? null,
@@ -414,6 +415,28 @@ async function slowHomeChild(league) {
   return { early, late };
 }
 
+// SINCE YOU LAST LOOKED (js/since.js) on the real page. Each mode is one boot:
+// no record, the one that boot wrote with a man missing and then as it was, a
+// broken record, storage that refuses every write, and the demo season.
+const SINCE_KEY = `ff.since.1.${LEAGUE_ID}.${SEASON}.${MY_TEAM}`;
+async function sinceChild(mode) {
+  const [kind, demo] = mode.split(':');
+  const seed = process.env.SINCE_SEED ? { [SINCE_KEY]: process.env.SINCE_SEED } : {};
+  const { document } = await bootPage('index.html', 'js/home-page.js', 3, demo ? { 'home.source': 'demo' } : {}, { seed, blocked: kind === 'blocked' });
+  const cards = () => Array.from(document.querySelectorAll('#matchups .game'));
+  if (!demo) await until(() => cards().length === 2 && cards().every((c) => c.hasAttribute('data-home-win')));
+  await new Promise((r) => setTimeout(r, 1500));
+  const box = document.getElementById('sincePanel');
+  return {
+    cards: cards().length,
+    hidden: box.hasAttribute('hidden'),
+    text: clean(box.textContent.split('How this works')[0]),
+    names: Array.from(document.querySelectorAll('#sinceBody a.pref[data-tip]')).map((a) => clean(a.textContent)),
+    raw: globalThis.localStorage.getItem(SINCE_KEY),
+    reads: ESPN_READS.filter((u) => !/proTeamSchedules/.test(u)).length,
+  };
+}
+
 async function scheduleChild(league) {
   const L = LEAGUES[league];
   const { document } = await bootPage('schedule.html', 'js/schedule-page.js', L.decided, {
@@ -497,7 +520,7 @@ const [childPage, childLeague] = process.argv.slice(2);
 if (childPage) {
   let res;
   try {
-    const fn = { home: homeChild, 'home-slow': slowHomeChild, schedule: scheduleChild, reference: referenceChild }[childPage];
+    const fn = { home: homeChild, 'home-slow': slowHomeChild, schedule: scheduleChild, reference: referenceChild, since: sinceChild }[childPage];
     res = await fn(childLeague);
   } catch (err) {
     res = { error: String(err && err.stack || err) };
@@ -514,8 +537,8 @@ const ok = (msg, cond, extra = '') => {
 };
 
 const self = fileURLToPath(import.meta.url);
-function child(page, league) {
-  const res = spawnSync(process.execPath, [self, page, league], { encoding: 'utf8', timeout: 120000 });
+function child(page, league, seed = '') {
+  const res = spawnSync(process.execPath, [self, page, league], { encoding: 'utf8', timeout: 120000, env: { ...process.env, SINCE_SEED: seed } });
   const line = (res.stdout || '').split('\n').find((l) => l.startsWith('@@RESULT@@'));
   if (!line) return { error: `no result: ${(res.stdout || '').slice(-600)} ${(res.stderr || '').slice(-900)}` };
   return JSON.parse(line.slice('@@RESULT@@'.length));
@@ -710,6 +733,38 @@ for (const league of Object.keys(LEAGUES)) {
       slow.early.metas.some((m) => /win chance: working out/.test(m)), JSON.stringify(slow.early.metas));
     ok('[slow] and the chance is filled in when they land',
       slow.late.withPct === 2 && slow.late.metas.some((m) => /your win chance \d+%/.test(m)), JSON.stringify(slow.late));
+  }
+}
+
+// SINCE YOU LAST LOOKED.
+{
+  const first = child('since', 'first');
+  ok('[since] child ran', !first.error, first.error);
+  ok('[since] a first visit has no box', first.hidden === true);
+  const rec = first.raw && JSON.parse(first.raw);
+  ok('[since] but is recorded: four squads', Boolean(rec) && Object.keys(rec.latest.squads).length === 4, first.raw);
+  if (rec) {
+    const old = JSON.parse(first.raw).latest;
+    old.at = old.readAt = old.at - 3 * 86400000;
+    const pair = (r) => JSON.stringify({ base: r, latest: r });
+    const same = child('since', 'same', pair(old));
+    ok('[since] nothing changed is one line', same.hidden === false && /Nothing changed since [^.]+\.$/.test(same.text), same.text);
+    ok('[since] the page asks ESPN for no more than it did without a box', same.reads === first.reads, `${same.reads} v ${first.reads}`);
+    const was = structuredClone(old);
+    was.squads[3] = was.squads[3].filter((id) => id !== 301);
+    const ch = child('since', 'changed', pair(was));
+    ok('[since] an added man is listed under his team', /Rosters.*Charlie ?Added/.test(ch.text), ch.text);
+    ok('[since] his name is a player link with the card', ch.names.length === 1, JSON.stringify(ch.names));
+    const part = structuredClone(was);
+    delete part.squads[4];
+    const un = child('since', 'unread', pair(part));
+    ok('[since] a team unread last time: no adds claimed, and not "nothing changed"', un.hidden === true, un.text);
+    const bad = child('since', 'corrupt', '{"base":{"at":1},"latest":');
+    ok('[since] a broken record: no box, page fine', bad.hidden === true && bad.cards === 2, JSON.stringify(bad));
+    const blocked = child('since', 'blocked', pair(was));
+    ok('[since] storage that refuses writes: no box, page fine', blocked.hidden === true && blocked.cards === 2, JSON.stringify(blocked));
+    const demo = child('since', 'first:demo', pair(was));
+    ok('[since] the demo has no box and records nothing', demo.hidden === true && demo.raw === pair(was), demo.text);
   }
 }
 

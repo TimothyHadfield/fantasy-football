@@ -135,7 +135,7 @@
       "assertions": 37
     },
     "home-winpct-check.mjs": {
-      "assertions": 121
+      "assertions": 134
     },
     "cmp-check.mjs": {
       "assertions": 134,
@@ -350,6 +350,9 @@
     "test-playoff-race.mjs": {
       "assertions": 693
     },
+    "test-since.mjs": {
+      "assertions": 86
+    },
     "test-bracket.mjs": {
       "assertions": 918
     },
@@ -447,7 +450,7 @@
       "assertions": 83
     },
     "recap-cloud-check.mjs": {
-      "assertions": 68
+      "assertions": 75
     },
     "recap-previews-check.mjs": {
       "assertions": 23

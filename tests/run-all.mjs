@@ -42,6 +42,7 @@ const SUITES = [
   ['test-sim.mjs', 'the Monte Carlo season simulation'],
   ['test-must-win.mjs', 'which games swing a season: one game forced won and lost on the same draws, and what it moves'],
   ['test-playoff-race.mjs', 'the playoff race: games left as picks, every team’s odds with them, win / lose / root for this week'],
+  ['test-since.mjs', 'since you last looked: the two records, roster moves, projection moves, odds, and what an unread roster or week never says'],
   ['test-bracket.mjs', 'the playoff bracket, picks and one team’s guide: no picks = the simulation digit for digit, seed and root-for sums add back, a team forced out is 0 downstream, a finished season is the real bracket'],
   ['test-projection.mjs', 'the shared projection module'],
   ['test-lineup-avg.mjs', 'a squad’s best-lineup week, and the two averages on it: roster strength and the future proj diff, byes and no-games-left included'],

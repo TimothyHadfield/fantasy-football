@@ -33,6 +33,7 @@ import { emit } from './emit.mjs';
 
 const self = fileURLToPath(import.meta.url);
 const text = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
+const SINCE_KEY = 'ff.since.1.1241838.2026.1';
 const PAGE = process.env.RECAP_PAGE || 'index.html';
 
 if (process.argv[2] === 'child') {
@@ -51,7 +52,10 @@ if (process.argv[2] === 'child') {
 
   const { document, fetchCalls } = bootDom({
     html: readFileSync(path.join(REPO, PAGE), 'utf8'),
-    store: { 'ff.connection': { leagueId: '1241838', season: 2026, teamId: 1 } },
+    store: {
+      'ff.connection': { leagueId: '1241838', season: 2026, teamId: 1 },
+      ...(process.env.SINCE_SEED ? { [SINCE_KEY]: JSON.parse(process.env.SINCE_SEED) } : {}),
+    },
   });
   // The page's own source switch says "My ESPN league" (its module is not
   // booted here: the recap follows the buttons, so this is all it reads).
@@ -68,6 +72,11 @@ if (process.argv[2] === 'child') {
     await waitFor(() => [...document.querySelectorAll('#injuries tbody tr')]
       .some((tr) => text(tr.children[0]).startsWith(hurtName()) && text(tr.children[1]) !== '—'), 15000).catch(() => {});
     await new Promise((r) => setTimeout(r, 200));
+    await waitFor(() => globalThis.localStorage.getItem(SINCE_KEY), 15000).catch(() => {});
+    await new Promise((r) => setTimeout(r, 200));
+    out.since = JSON.parse(globalThis.localStorage.getItem(SINCE_KEY));
+    out.sinceHidden = document.getElementById('sincePanel').hasAttribute('hidden');
+    out.sinceText = text(document.getElementById('sinceLede')) + ' ' + text(document.getElementById('sinceBody'));
     out.homeHeads = [...document.querySelectorAll('#injuryTable thead th')].map(text);
     out.homeRows = [...document.querySelectorAll('#injuries tbody tr')].map((tr) => [...tr.children].map(text));
     out.hurtName = hurtName();
@@ -99,10 +108,10 @@ if (process.argv[2] === 'child') {
     if (c) pass++;
     else { fail++; console.log(`FAIL ${msg}${extra ? ` — ${String(extra).slice(0, 400)}` : ''}`); }
   };
-  const run = (copy) => {
+  const run = (copy, seed = null) => {
     const [kind, page] = copy.split(':');
     const r = spawnSync(process.execPath, [self, 'child', kind, page || ''], {
-      cwd: path.dirname(self), encoding: 'utf8', env: { ...process.env, RECAP_COPY: kind }, timeout: 60000,
+      cwd: path.dirname(self), encoding: 'utf8', env: { ...process.env, RECAP_COPY: kind, SINCE_SEED: seed ? JSON.stringify(seed) : '' }, timeout: 60000,
     });
     const line = (r.stdout || '').split('\n').find((l) => l.startsWith('@@'));
     if (!line) { console.log(r.stdout, r.stderr); return null; }
@@ -122,6 +131,24 @@ if (process.argv[2] === 'child') {
       const row = (r.homeRows || []).find((x) => x[0].startsWith(r.hurtName || '?'));
       ok(!!row && row[1] === 'Wk 8', 'home: the OUT starter is back week 8, off the synced kickoffs', JSON.stringify(r.homeRows));
       ok((r.homeRows || []).every((x) => x.length === 3), 'home: every row has the three cells');
+
+      // SINCE YOU LAST LOOKED on the copy: recorded from what it holds, the box
+      // absent on a first visit and filled on the next, and nothing asked of ESPN.
+      ok(r.sinceHidden === true, 'since: a first visit has no box');
+      ok(!!r.since && Object.keys(r.since.latest.squads).length === 10, 'since: the copy\'s ten squads are recorded', JSON.stringify(r.since).slice(0, 200));
+      ok(!!r.since && Object.values(r.since.latest.proj).every((w) => !(6 in w)) && Object.values(r.since.latest.proj).some((w) => 7 in w), 'since: week 6 has kicked off, so only later weeks are kept');
+      if (r.since) {
+        const old = JSON.parse(JSON.stringify(r.since.latest));
+        old.at = old.readAt = old.readAt - 3 * 86400000;
+        const gone = old.squads[2].pop();
+        const id = Object.keys(old.proj)[0];
+        old.proj[id][7] += 5;
+        const n = run('full:home', { base: old, latest: old });
+        ok(!!n && n.sinceHidden === false, 'since: the next visit has the box');
+        ok(/^Since /.test(n?.sinceText || '') && /Proj, wk 7–13/.test(n.sinceText) && /Added/.test(n.sinceText), 'since: with the moves and the projections', n?.sinceText);
+        ok(!!n && n.since.latest.squads[2].includes(gone), 'since: and this visit is recorded');
+        ok(!!n && !n.fetches.length && !n.asks.length, 'since: still nothing asked of ESPN', JSON.stringify([n?.fetches, n?.asks]));
+      }
     }
   }
 
