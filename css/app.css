@@ -1017,11 +1017,42 @@ tr.linked > td { box-shadow: inset 0 2px 0 var(--focus), inset 0 -2px 0 var(--fo
 .fit-head { margin-bottom: 8px; }
 .fit-stats { margin-bottom: 0; }
 .seg-sm button { padding: 6px 12px; font-size: 13px; }
+/* A DOT GRAPH'S CONTROLS (Tim, 2026-11-30): one line of small labelled selects,
+ * the same on all four graphs, sharing the width so they never wrap. */
+.dg-ctl { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 150px); gap: 8px; flex: 1 1 320px; }
+.dg-ctl select { width: 100%; min-width: 0; height: 34px; padding: 0 8px; font-size: 13px; text-overflow: ellipsis; }
+.dg-ctl .ctl { min-width: 0; gap: 4px; }
+.dg-ctl .ctl-label { margin-bottom: 0; }
+.panel > .dg-ctl { margin-bottom: 10px; }
+.dg-ctl[aria-hidden="true"] { visibility: hidden; }
+@media (max-width: 760px) {
+  .dg-ctl { flex: 1 1 100%; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+  /* 16px: iOS zooms the page into a smaller form control when it is focused. */
+  /* A thin arrow of our own: the built-in one takes 24px, and the words need it. */
+  .dg-ctl select {
+    height: 40px; padding: 0 13px 0 6px; font-size: 16px; appearance: none; -webkit-appearance: none;
+    background-image: linear-gradient(45deg, transparent 50%, var(--dim) 50%), linear-gradient(-45deg, transparent 50%, var(--dim) 50%);
+    background-size: 4px 4px; background-position: right 7px center, right 3px center; background-repeat: no-repeat;
+  }
+  #panelBox .dg-ctl { grid-auto-flow: row; grid-template-columns: 66fr 98fr 77fr 78fr; }
+}
+/* Their chips: a strip of one height whatever is in it, so choosing a colour
+ * moves nothing. Two rows when there are many; those slide sideways inside it. */
+.ff-legend-fixed { height: 68px; align-content: flex-start; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.ff-legend-fixed::-webkit-scrollbar { display: none; }
+.ff-legend-fixed .ff-chip { height: 31px; }
+.ff-legend-two { display: grid; grid-template-rows: 31px 31px; grid-auto-flow: column; grid-auto-columns: max-content; }
+.ff-legend-two .ff-chip { max-width: none; }
+@media (max-width: 760px) {
+  .ff-scatter-legend.ff-legend-fixed { height: 78px; }
+  .ff-scatter-legend.ff-legend-fixed .ff-chip { min-height: 0; height: 36px; }
+  .ff-scatter-legend.ff-legend-two { grid-template-rows: 36px 36px; }
+}
 /* On a phone a segmented control is a grid as wide as its parent, and a `.ctl`
  * in a `.row` is only as wide as its label: the options would stack one per
  * line. Give the control the whole line and they sit four across. */
 @media (max-width: 760px) {
-  .fit-head .ctl { flex: 1 1 100%; }
+  .fit-head > .ctl { flex: 1 1 100%; }
 }
 
 /* Inline sparkline slot: sized by the container so charts.js can measure it. */

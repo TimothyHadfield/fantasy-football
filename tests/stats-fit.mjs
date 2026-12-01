@@ -278,7 +278,13 @@ for (const w of weeks) {
 // line, as well as how closely the true line is to the dots (R^2 ...)".
 const press = (el) => el.dispatchEvent(new window.Event('click', { bubbles: true }));
 const chips = (id) => all($(id), '.ff-scatter-legend button[data-group]');
-const by = (id, v) => $(id).querySelector(`button[data-by="${v}"]`);
+const setSel = (id, v) => {
+  const el = $(id);
+  for (const o of el.querySelectorAll('option')) { if (o.value === v) o.setAttribute('selected', ''); else o.removeAttribute('selected'); }
+  el.value = v;
+  el.dispatchEvent(new window.Event('change', { bubbles: true }));
+};
+const optText = (id) => all($(id), 'option').map((o) => o.textContent.trim()).join('|');
 const onScreen = (el) => {
   for (let n = el; n; n = n.parentElement) {
     if (n.hasAttribute('hidden')) return false;
@@ -318,20 +324,20 @@ for (const w of weeks) {
   }
 
   // The control: None by default, and None is the graph as it was.
-  eq(all($('fitPlayersBy'), 'button').map((b) => b.textContent.trim()).join('|'), 'None|Position|Team|Week',
-    'players can be coloured by position, team or week');
-  eq(all($('fitTeamsBy'), 'button').map((b) => b.textContent.trim()).join('|'), 'None|Team|Week',
+  eq(optText('fitPlayersBy'), 'None|Position|Team|Week|TDs|TD share|vs proj|Lineup|Result',
+    'players can be coloured by position, team, week, touchdowns ...');
+  eq(optText('fitTeamsBy'), 'None|Team|Week|Result|Luck|vs proj|Close',
     'teams by team or week');
-  eq(all($('fitPlayersBy'), 'button.on').map((b) => b.dataset.by).join(), 'none', 'None is the default');
+  eq($('fitPlayersBy').value, 'none', 'None is the default');
   eq(chips('chartFitPlayers').length, 0, 'and None shows no legend');
   ok(dots('chartFitPlayers').every((d) => !d.hasAttribute('fill')), 'and colours no dot');
   eq(chips('chartFitTeams').length, 0, 'the same on the teams graph');
 }
 {
   // ---- players by position ----
-  press(by('fitPlayersBy', 'position'));
-  eq(all($('fitPlayersBy'), 'button.on').map((b) => b.dataset.by).join(), 'position', 'the pressed option is marked');
-  eq(by('fitPlayersBy', 'position').getAttribute('aria-pressed'), 'true', 'for a screen reader too');
+  setSel('fitPlayersBy', 'position');
+  eq($('fitPlayersBy').value, 'position', 'the chosen option is marked');
+  ok(!!document.querySelector('label[for="fitPlayersBy"]'), 'and the select has a label for a screen reader');
   eq(prefsNow()['stats.fitPlayersBy'], 'position', 'the grouping is remembered');
   const ch = chips('chartFitPlayers');
   eq(ch.map((b) => b.textContent.trim()).join('|'), 'QB|RB|WR|TE|K|D/ST', 'a chip per position, in lineup order');
@@ -411,7 +417,7 @@ for (const w of weeks) {
   eq(all($('chartFitPlayers'), 'circle.ff-dot-dim').length, 0, 'pressing RB again clears the highlight');
   eq(stat('fitPlayersR2'), r2All, 'and the numbers are every dot\'s again');
   press(chips('chartFitPlayers').find((b) => b.getAttribute('data-group') === 'QB'));
-  press(by('fitPlayersBy', 'team'));
+  setSel('fitPlayersBy', 'team');
   eq(all($('chartFitPlayers'), 'circle.ff-dot-dim').length, 0, 'choosing another grouping clears a highlight too');
   eq(chips('chartFitPlayers').map((b) => b.textContent.trim()).join('|'), stats.teams.map((t) => t.name).join('|'),
     'by team: a chip per fantasy team, named as everywhere else on the page');
@@ -427,7 +433,7 @@ for (const w of weeks) {
     'highlighting a team lights the players on ITS roster each week');
   eq(stat('fitPlayersR2'), r2Of(owned), 'with their own R²');
 
-  press(by('fitPlayersBy', 'week'));
+  setSel('fitPlayersBy', 'week');
   eq(chips('chartFitPlayers').map((b) => b.textContent.trim()).join('|'), weeks.map((w) => `Wk ${w}`).join('|'),
     'by week: a chip per finished week, in week order');
   eq(new Set(chips('chartFitPlayers').map((b) => b.querySelector('.ff-chip-sw').getAttribute('style'))).size, weeks.length,
@@ -439,7 +445,7 @@ for (const w of weeks) {
     'highlighting a week lights that week\'s players');
   eq(stat('fitPlayersGap'), gapOf(inWeek), 'with their own Off perfect');
 
-  press(by('fitPlayersBy', 'none'));
+  setSel('fitPlayersBy', 'none');
   eq(chips('chartFitPlayers').length, 0, 'None takes the legend away');
   ok(dots('chartFitPlayers').every((d) => !d.hasAttribute('fill') && !/ff-dot-dim/.test(d.getAttribute('class'))),
     'and the graph is as it was');
@@ -447,7 +453,7 @@ for (const w of weeks) {
 }
 {
   // ---- teams by week, one week highlighted ----
-  press(by('fitTeamsBy', 'week'));
+  setSel('fitTeamsBy', 'week');
   eq(chips('chartFitTeams').length, 13, 'thirteen week chips on the teams graph');
   eq(chips('chartFitPlayers').length, 0, 'the players graph keeps its own choice');
   const wk = weeks[6];
@@ -459,10 +465,45 @@ for (const w of weeks) {
   eq(stat('fitTeamsGap'), gapOf(inWeek), 'and their Off perfect');
   ok(before !== stat('fitTeamsR2') + ' ' + stat('fitTeamsGap'), 'both moved off the all-dots figures');
   ok($('fitTeamsNote').textContent.includes(`10 highlighted dots (Wk ${wk})`), 'and the note names the week');
-  press(by('fitTeamsBy', 'team'));
+  setSel('fitTeamsBy', 'team');
   eq(chips('chartFitTeams').length, 10, 'by team: ten chips');
-  press(by('fitTeamsBy', 'none'));
+  setSel('fitTeamsBy', 'none');
   eq(stat('fitTeamsR2'), r2Of(teamPairs), 'back on None the numbers are every dot\'s');
+}
+
+{
+  // ---- MORE WAYS OF ANALYZING (Tim, 2026-11-30) ----
+  const vb = () => $('chartFitPlayers').querySelector('svg').getAttribute('viewBox');
+  const size0 = vb();
+  ok(!!$('chartFitPlayers').querySelector('.ff-legend-fixed'), 'the strip for the chips is kept with no colouring');
+  setSel('fitPlayersBy', 'td');
+  eq(chips('chartFitPlayers').map((b) => b.textContent.trim()).slice(0, 4).join('|'), '0 TD|1 TD|2 TD|3+ TD', 'coloured by touchdowns');
+  eq(dots('chartFitPlayers').length, playerPairs.length, 'every dot is still there');
+  setSel('fitPlayersX', 'td');
+  eq(dots('chartFitPlayers').length, playerPairs.length, 'touchdowns across: every man on the sample league has a count');
+  const drawn = $('chartFitPlayers').querySelector('svg').__ffFitPoints;
+  ok(drawn.every((p) => Number.isInteger(p.x) && p.x >= 0 && p.x <= 5) && new Set(drawn.map((p) => p.x)).size >= 4,
+    'and across really is a whole number of touchdowns, the nudge left out of the line');
+  eq(prefsNow()['stats.fitPlayersX'], 'td', 'the axis is remembered');
+  eq(stat('fitPlayersGap'), '—', 'Off perfect is a dash: touchdowns are not points');
+  ok(/^0\.\d\d$/.test(stat('fitPlayersR2')), 'R² is of the touchdown line');
+  ok(!$('chartFitPlayers').querySelector('line.ff-perfect'), 'and no equal line');
+  eq(vb(), size0, 'the plot is the same size');
+  setSel('fitPlayersX', 'actual');
+  eq($('fitPlayersY').value, 'td', 'up and across were the same number: they swapped');
+  setSel('fitPlayersY', 'actual');
+  setSel('fitPlayersX', 'proj');
+  setSel('fitPlayersBy', 'none');
+  eq(JSON.stringify(Object.keys(prefsNow()).filter((k) => /fitPlayers/.test(k))), '[]', 'the defaults leave nothing remembered');
+  setSel('fitTeamsX', 'opp');
+  ok(!!$('chartFitTeams').querySelector('line.ff-perfect'), 'score against opponent has the equal line');
+  setSel('fitTeamsBy', 'result');
+  eq(dots('chartFitTeams').filter((d) => d.getAttribute('fill') === 'none' && d.getAttribute('stroke') === '#ff6b6b').length,
+    dots('chartFitTeams').length / 2, 'half the team-weeks are red rings: lost');
+  setSel('fitTeamsX', 'bench');
+  ok(dots('chartFitTeams').length === teamPairs.length, 'points left on the bench, every team-week');
+  setSel('fitTeamsX', 'proj');
+  setSel('fitTeamsBy', 'none');
 }
 
 // --- nothing new to read on the face of the page ---------------------------

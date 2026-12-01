@@ -65,6 +65,8 @@ import './loose-weeks.js';
 // (read only), the rows and filters are js/pre-vs-now.js's. See `renderPreNow`.
 import * as trend from './proj-trend.js';
 import * as preNow from './pre-vs-now.js';
+import * as dv from './dot-views.js';
+import { missedPoints } from './week-summary.js';
 
 const $ = (id) => document.getElementById(id);
 const prefs = scope('stats');
@@ -666,7 +668,6 @@ function seriesFor(valueFn) {
 const VIEWS = {
   scoresView: ['week', 'total', 'vsavg', 'rank'],
   luckView: ['week', 'total'],
-  spreadView: ['boxes', 'dots'],
 };
 const view = {};
 for (const [id, list] of Object.entries(VIEWS)) {
@@ -706,6 +707,95 @@ for (const id of Object.keys(VIEWS)) {
       if (state.stats) renderCharts();
     });
   }
+}
+
+// ---- THE DOT GRAPHS' CONTROLS (Tim, 2026-11-30; docs/dot-graphs-plan.md).
+// One line of labelled selects per graph: X, Y, Colour, or on Score spread
+// Show, Scores, Colour, Sort. Every choice is remembered under its select's
+// id, the default as nothing; a highlighted group is not. What each choice
+// means is js/dot-views.js.
+const dg = {
+  teams: { x: 'proj', y: 'actual', colour: 'none' },
+  players: { x: 'proj', y: 'actual', colour: 'none' },
+  preNow: { x: 'pre', y: 'avg', colour: 'position' },
+  spread: { show: 'boxes', scores: 'own', colour: 'team', sort: 'median' },
+  focus: { teams: null, players: null, preNow: null, spread: null },
+};
+const DG_IDS = {
+  fitTeamsX: ['teams', 'x'], fitTeamsY: ['teams', 'y'], fitTeamsBy: ['teams', 'colour'],
+  fitPlayersX: ['players', 'x'], fitPlayersY: ['players', 'y'], fitPlayersBy: ['players', 'colour'],
+  preNowX: ['preNow', 'x'], preNowY: ['preNow', 'y'], preNowBy: ['preNow', 'colour'],
+  spreadView: ['spread', 'show'], spreadScores: ['spread', 'scores'],
+  spreadBy: ['spread', 'colour'], spreadSort: ['spread', 'sort'],
+};
+const dgOptions = (graph, part) => (graph === 'spread' ? dv.SPREAD[part]
+  : part === 'colour' ? dv.VIEWS[graph].colours : dv.VIEWS[graph].axes);
+const DG_DEFAULT = JSON.parse(JSON.stringify(dg));
+for (const [id, [graph, part]] of Object.entries(DG_IDS)) {
+  const saved = prefs.get(id, dg[graph][part]);
+  if (Object.prototype.hasOwnProperty.call(dgOptions(graph, part), saved)) dg[graph][part] = saved;
+}
+for (const graph of ['teams', 'players', 'preNow']) {
+  if (dg[graph].x === dg[graph].y) Object.assign(dg[graph], { x: DG_DEFAULT[graph].x, y: DG_DEFAULT[graph].y });
+}
+
+function paintDg() {
+  for (const [id, [graph, part]] of Object.entries(DG_IDS)) if ($(id)) $(id).value = dg[graph][part];
+}
+
+function chooseDg(graph, part, value) {
+  const was = dg[graph];
+  let next = { ...was, [part]: value };
+  if (part === 'x' || part === 'y') next = dv.chooseAxis(was, part, value);
+  if (graph === 'spread') {
+    if (part === 'colour' && value !== 'team') next.show = 'dots';
+    if (part === 'show' && value === 'boxes') next.colour = 'team';
+  }
+  // Another grouping clears the highlight; another axis keeps it.
+  if (next.colour !== was.colour) dg.focus[graph] = null;
+  dg[graph] = next;
+  for (const [id, [g, p]] of Object.entries(DG_IDS)) {
+    if (g === graph) prefs.set(id, next[p] === DG_DEFAULT[g][p] ? null : next[p]);
+  }
+  paintDg();
+  if (!state.stats) return;
+  hideTip();
+  if (graph === 'spread') renderCharts();
+  else if (graph === 'preNow') renderPreNow();
+  else renderFit();
+}
+for (const [id, [graph, part]] of Object.entries(DG_IDS)) {
+  if ($(id)) {
+    $(id).addEventListener('change', (e) => {
+      if (Object.prototype.hasOwnProperty.call(dgOptions(graph, part), e.target.value)) chooseDg(graph, part, e.target.value);
+    });
+  }
+}
+paintDg();
+
+// The colours' words, behind every graph's toggle.
+const DG_WORDS = '<strong>Luck</strong>: won with a score under that week&rsquo;s league median, or lost with one ' +
+  'over it. <strong>vs proj</strong>: the score against its projection. <strong>Close</strong>: decided by ' +
+  `${dv.CLOSE} or less.`;
+
+/** The groups of a colouring that is about a team's week; `of` takes { teamId, week, r }. */
+function rowGroups(by, part) {
+  const s = state.stats;
+  if (by === 'week') {
+    const w = s.weekNumbers;
+    return {
+      label: 'Week', of: (p) => p.week,
+      groups: w.map((wk, i) => ({ key: wk, label: `Wk ${wk}`, color: weekColor(i, w.length) })),
+    };
+  }
+  const medians = by === 'luck' ? dv.weekMedians(s.teams, part) : null;
+  const of = {
+    result: (p) => dv.resultOf(p.r),
+    luck: (p) => dv.luckOf(p.r, medians),
+    proj: (p) => dv.projOf(p.r && p.r.projected > 0 ? p.r.projected : null, p.r ? p.r.actual : null),
+    close: (p) => dv.closeOf(p.r),
+  }[by];
+  return { label: 'Colour', groups: dv.GROUPS[by], of };
 }
 
 /**
@@ -857,7 +947,13 @@ function renderCharts() {
   // here from the same weekly scores.
   const BOX_WEEKS = 5;
   const withBox = s.teams
-    .map((t) => ({ t, box: t.actualBox || boxStats((t.weekly || []).map((w) => w.actual), 2) }))
+    .map((t) => {
+      const opp = dg.spread.scores === 'opp';
+      const played = (t.weekly || []).filter((w) => typeof (opp ? w.oppActual : w.actual) === 'number');
+      const box = opp ? boxStats(played.map((w) => w.oppActual), 2)
+        : t.actualBox || boxStats(played.map((w) => w.actual), 2);
+      return { t, box, played };
+    })
     .filter((r) => r.box);
   const thinBox = withBox.some((r) => !r.t.actualBox);
   const early = $('boxEarly');
@@ -874,53 +970,87 @@ function renderCharts() {
     return;
   }
 
-  // A TEAM'S ROW IS ITS OWN COLOUR. The rows arrive sorted by median, and with
+  // A TEAM'S ROW IS ITS OWN COLOUR. The rows arrive sorted, and with
   // no colour handed over the chart coloured them by position - so a team was
   // one colour here and another on the line charts above (docs/charts-plan.md
   // A5). The slot is the team's place in the league list, as in `seriesFor`.
   const slot = new Map(s.teams.map((t, i) => [t.id, SERIES_COLORS[i % SERIES_COLORS.length]]));
+  // Own or the opponents' scores; a dot's colour is always how the ROW's team
+  // did that week (docs/dot-graphs-plan.md).
+  const dots = dg.spread.show === 'dots';
+  const by = dots ? dg.spread.colour : 'team';
+  const valueOf = (r) => (dg.spread.scores === 'opp' ? r.oppActual : r.actual);
+  const part = partWeek();
+  const g = by === 'team' ? null : rowGroups(by, part);
+  const line = by === 'result' ? dv.winLine(dv.winRows(s.teams, part)) : null;
+  const gone = dg.focus.spread;
   boxPlot($('chartBox'), {
-    rows: withBox
-      .sort((a, b) => b.box.median - a.box.median)
-      .map(({ t, box }) => ({
-        id: t.id,
-        name: t.name,
-        color: slot.get(t.id),
-        min: box.min,
-        q1: box.q1,
-        median: box.median,
-        q3: box.q3,
-        max: box.max,
-        outliers: box.outliers,
-        href: teamHref(t.id),
-        // "Every week as a dot" (B5): the scores the box was made from.
-        points: (t.weekly || []).filter((w) => typeof w.actual === 'number')
-          .map((w) => ({ value: w.actual, label: `week ${w.week}`, href: teamHref(t.id, w.week) })),
+    rows: dv.sortSpread(withBox.map(({ t, box, played }) => ({
+      id: t.id,
+      box,
+      values: played.map(valueOf),
+      wins: played.reduce((n, r) => n + (r.tied ? 0.5 : r.won ? 1 : 0), 0),
+      name: t.name,
+      color: slot.get(t.id),
+      min: box.min,
+      q1: box.q1,
+      median: box.median,
+      q3: box.q3,
+      max: box.max,
+      outliers: box.outliers,
+      href: teamHref(t.id),
+      // "Every week as a dot" (B5): the scores the box was made from.
+      points: played.map((r) => ({
+        value: valueOf(r), label: `week ${r.week}`, href: teamHref(t.id, r.week), row: r,
+        group: g ? g.of({ teamId: t.id, week: r.week, r }) : null,
       })),
-    xLabel: 'Points',
-    mode: view.spreadView === 'dots' ? 'dots' : undefined,
+    })), dg.spread.sort),
+    xLabel: dg.spread.scores === 'opp' ? 'Opponent points' : 'Points',
+    mode: dots ? 'dots' : undefined,
+    groups: g ? g.groups : undefined,
+    groupLabel: g ? g.label : undefined,
+    focus: g && gone != null ? gone : undefined,
+    onFocus: (k) => { dg.focus.spread = k; },
+    reserveLegend: true,
+    vline: line ? { at: line.at, label: `50% · ${line.at.toFixed(1)}` } : undefined,
     // Nobody is picked out here, My team included (Tim, 2026-10-11: "change it
     // so no one is selected by default"): every row keeps its full colour.
     // In plain words, and naming the weeks: a box is a typical week, the middle
     // half of them, and the best and the worst; a dot is one week and its game.
     tipRows: (row, pt) => {
       const t = teamOfId(row.key);
-      const played = t ? t.weekly.filter((w) => isNum(w.actual)) : [];
+      const played = t ? t.weekly.filter((w) => isNum(valueOf(w))) : [];
       if (!played.length) return null;
       if (pt) {
         const r = played.find((w) => `week ${w.week}` === pt.label);
-        return r ? [{ color: row.color, value: fmt(r.actual), name: `week ${r.week} vs ${teamName(r.oppId)}` }] : null;
+        if (!r) return null;
+        const tip = [{ color: row.color, value: fmt(valueOf(r)), name: `week ${r.week} vs ${teamName(r.oppId)}` }];
+        if (dots && isNum(r.oppActual)) tip.push({ value: resultText(r), name: '' });
+        return tip;
       }
-      const best = played.reduce((a, b) => (b.actual > a.actual ? b : a));
-      const worst = played.reduce((a, b) => (b.actual < a.actual ? b : a));
+      const best = played.reduce((a, b) => (valueOf(b) > valueOf(a) ? b : a));
+      const worst = played.reduce((a, b) => (valueOf(b) < valueOf(a) ? b : a));
       return [
         { color: row.color, value: fmt(row.median), name: 'typical week' },
         { value: `${fmt(row.q1)}–${fmt(row.q3)}`, name: 'middle half' },
-        { value: fmt(best.actual), name: `best, week ${best.week}` },
-        { value: fmt(worst.actual), name: `worst, week ${worst.week}` },
+        { value: fmt(valueOf(best)), name: `${dg.spread.scores === 'opp' ? 'highest' : 'best'}, week ${best.week}` },
+        { value: fmt(valueOf(worst)), name: `${dg.spread.scores === 'opp' ? 'lowest' : 'worst'}, week ${worst.week}` },
       ];
     },
   });
+  if ($('spreadNote')) {
+    $('spreadNote').innerHTML = paras([
+      '<strong>Scores: Opponent</strong> = what each team&rsquo;s opponents scored against it. Colours always ' +
+        'say how the team on that row did.',
+      '<strong>Colour: Result</strong> = won (filled), lost (ring), tied (grey). The dotted line is the score ' +
+        'where winning becomes more likely than losing: a logistic fit of the result on the points over every ' +
+        `team-week of the league, where it crosses 50%${line ? ` (${line.n} team-weeks, ${line.at.toFixed(1)})` : ''}. ` +
+        'On Opponent it is the opponent score past which the team is more likely to lose, the same number. ' +
+        `Not drawn under ${dv.WIN_LINE_MIN} team-weeks, or when higher scores have not won more.`,
+      DG_WORDS,
+      '<strong>Sort: Steady</strong> = smallest week-to-week spread (standard deviation) first.',
+    ]);
+  }
 }
 
 function renderDistribution() {
@@ -2424,22 +2554,14 @@ const FIT_NUMBERS =
   '0 = the lines are parallel. Both use the dots the solid line is fitted to.';
 
 const FIT_GROUPS =
-  '<strong>Colour by</strong> colours the dots by group. Press a group under the graph to ' +
+  '<strong>Colour</strong> colours the dots by group. Press a group under the graph to ' +
   'highlight it: the others dim and cannot be opened, and the solid line, R² and Off perfect ' +
   'are refitted to that group alone. Press it again to clear.';
 
-// ---- "Colour by" (Tim, 2026-10-04: "sorted by a variety of metricts. For
+// ---- colours (Tim, 2026-10-04: "sorted by a variety of metricts. For
 // example Position, User (team), week ... highlight these specific moments ...
 // or just colorized (ex: RB-red, QB-green etc. ex: week 1-red, week 2-yellow)").
-// The grouping is remembered per graph; the highlighted group is not.
-const FIT_BY = { teams: ['none', 'team', 'week'], players: ['none', 'position', 'team', 'week'] };
-const FIT_PREF = { teams: 'fitTeamsBy', players: 'fitPlayersBy' };
-const fitBy = { teams: 'none', players: 'none' };
-const fitFocus = { teams: null, players: null };
-for (const which of Object.keys(fitBy)) {
-  const saved = prefs.get(FIT_PREF[which], 'none');
-  if (FIT_BY[which].includes(saved)) fitBy[which] = saved;
-}
+const fitFocus = dg.focus;
 
 // A position keeps its colour whoever is on the graph (slots of SERIES_COLORS,
 // from 0): RB red and QB green are Tim's own example.
@@ -2452,7 +2574,7 @@ const POSITION_LABEL = { DST: 'D/ST' };
 const weekColor = (i, count) =>
   `hsl(${count > 1 ? Math.round((300 * i) / (count - 1)) : 0}, 70%, 60%)`;
 
-/** The groups one "Colour by" choice makes: their order, labels, colours, and
+/** The groups one Colour choice makes: their order, labels, colours, and
  *  which one a dot belongs to. */
 function fitGroups(by, pts) {
   const s = state.stats;
@@ -2466,14 +2588,14 @@ function fitGroups(by, pts) {
       of: (p) => p.teamId,
     };
   }
-  if (by === 'week') {
-    const w = s.weekNumbers;
-    return {
-      label: 'Week',
-      groups: w.map((wk, i) => ({ key: wk, label: `Wk ${wk}`, color: weekColor(i, w.length) })),
-      of: (p) => p.week,
-    };
+  if (by === 'td') return { label: 'Touchdowns', groups: dv.GROUPS.td, of: (p) => dv.tdGroup(p.td) };
+  if (by === 'share') return { label: 'TD share', groups: dv.GROUPS.share, of: (p) => dv.shareGroup(p.td, p.tdPts, p.actual) };
+  if (by === 'lineup') return { label: 'Lineup', groups: dv.GROUPS.lineup, of: (p) => (p.started ? 'start' : 'bench') };
+  // A player's own projection; everything else is his team's week.
+  if (by === 'proj' && pts.some((p) => p.card === 'player')) {
+    return { label: 'vs proj', groups: dv.GROUPS.proj, of: (p) => dv.projOf(p.proj, p.actual) };
   }
+  if (by !== 'position') return rowGroups(by, partWeek());
   const of = (p) => (p.position === 'D/ST' ? 'DST' : p.position || 'Other');
   const extra = [...new Set(pts.map(of))].filter((k) => !(k in POSITION_SLOT)).sort();
   return {
@@ -2493,7 +2615,7 @@ function fitGroups(by, pts) {
 /** Draw one of the two graphs with its grouping; `after(svg, only)` repaints
  *  whatever follows the solid line (the two numbers, the note). */
 function drawFit(which, box, pts, opts, after) {
-  const by = fitBy[which];
+  const by = dg[which].colour;
   const g = by === 'none' ? null : fitGroups(by, pts);
   // A focus left over from other data (another league) names no dot here.
   if (!g || (fitFocus[which] != null &&
@@ -2518,9 +2640,9 @@ function drawFit(which, box, pts, opts, after) {
 }
 
 /** The two figures above a graph. A dash when there is no line, never NaN. */
-function paintFitStats(prefix, svg) {
+function paintFitStats(prefix, svg, offMeans = true) {
   const fit = (svg && svg.__ffFit) || null;
-  const gap = svg ? svg.__ffGap : null;
+  const gap = svg && offMeans ? svg.__ffGap : null;
   const r2 = $(`${prefix}R2`);
   const off = $(`${prefix}Gap`);
   if (r2) r2.textContent = fit && Number.isFinite(fit.r2) ? fit.r2.toFixed(2) : '—';
@@ -2530,37 +2652,69 @@ function paintFitStats(prefix, svg) {
   }
 }
 
-function paintFitBy() {
-  for (const which of Object.keys(fitBy)) {
-    const seg = $(FIT_PREF[which]);
-    if (!seg) continue;
-    seg.querySelectorAll('button[data-by]').forEach((b) => {
-      const on = b.dataset.by === fitBy[which];
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-pressed', on ? 'true' : 'false');
-    });
-  }
-}
-
-for (const which of Object.keys(fitBy)) {
-  const seg = $(FIT_PREF[which]);
-  if (seg) {
-    seg.addEventListener('click', (e) => {
-      const btn = e.target.closest('button[data-by]');
-      if (!btn || !FIT_BY[which].includes(btn.dataset.by)) return;
-      fitBy[which] = btn.dataset.by;
-      fitFocus[which] = null;           // another grouping clears the highlight
-      prefs.set(FIT_PREF[which], fitBy[which] === 'none' ? null : fitBy[which]);
-      renderFit();
-    });
-  }
-}
-
 // The player cards the dots have opened so far: "playerId:week" -> run key.
 const fitRuns = new Map();
 // The two numbers over each graph open one plain line (`fitSpec`).
 if (typeof document.querySelectorAll === 'function') {
   document.querySelectorAll('.fit-stats').forEach((row) => wirePops(row, { selector: '.stat', card: fitSpec }));
+}
+
+/** Whole-number axes are nudged in the drawing, so dots do not sit on each other. */
+const nudges = (v, seed) => ({
+  ...(dv.WHOLE.has(v.x) ? { dx: dv.nudge(`x${seed}`) } : {}),
+  ...(dv.WHOLE.has(v.y) ? { dy: dv.nudge(`y${seed}`) } : {}),
+});
+const lineOpts = (rules) => ({
+  perfect: rules.perfect, fitted: rules.fit, perfectLabel: rules.perfectLabel, reserveLegend: true,
+});
+/** A team dot's lines: its two numbers, then the game it was. */
+const axisText = (key, v) => (dv.WHOLE.has(key) ? String(v) : v.toFixed(1));
+const gameTip = (names, v, p, r) => [
+  `${v.x === 'proj' ? 'Proj' : names[v.x]} ${axisText(v.x, p.x)} · ${names[v.y]} ${axisText(v.y, p.y)}`,
+  ...(r && isNum(r.oppActual) ? [`${resultText(r)} vs ${teamName(r.oppId)}`] : []),
+];
+/** Points left on the bench that week: the best legal lineup less the score. */
+function benchMiss(map, teamId, week) {
+  const t = map ? (map.get(week) || []).find((x) => x && x.id === teamId) : null;
+  const men = t ? t.players || [...(t.starters || []), ...(t.bench || [])] : [];
+  const slots = men.filter((p) => p && p.started).map((p) => p.lineupSlotId);
+  if (!slots.length) return null;
+  return missedPoints({ ...t, players: men }, slots).missedPerfect;
+}
+/** playerId -> his season average: ESPN's, or of the dots here on the sample league. */
+function averages(base, held) {
+  const sums = new Map();
+  for (const p of base) {
+    const a = sums.get(String(p.playerId)) || [0, 0];
+    a[0] += p.y; a[1]++;
+    sums.set(String(p.playerId), a);
+  }
+  const week = state.sched && state.sched.key === scheduleKey() ? state.sched.week : null;
+  return new Map([...sums].map(([id, [t, n]]) => {
+    const espnAvg = state.stats.isDemo ? null : preNow.seasonAvgOf(id, held, week);
+    return [id, isNum(espnAvg) ? espnAvg : t / n];
+  }));
+}
+/** The touchdowns the held weeks lack, asked once per read of them. */
+function ensureTds(map, weeks) {
+  if (state.td && state.td.map === map) return;
+  if (typeof season.fillTouchdowns !== 'function') { state.td = { map, said: 'failed' }; return; }
+  const td = { map, said: '' };
+  state.td = td;
+  season.fillTouchdowns(map, weeks, state.sched && state.sched.scoringItems).catch(() => 'failed').then((said) => {
+    td.said = said;
+    if (state.td === td) renderFit();
+  });
+}
+const TEAM_WORDS = { opp: 'the opponent&rsquo;s score', margin: 'the score less the opponent&rsquo;s',
+  miss: 'the score less its projection', bench: 'the best legal lineup&rsquo;s score less the one started' };
+const PLAYER_WORDS = { miss: 'the score less its projection', avg: 'the player&rsquo;s season average' };
+function otherAxes(names, v, n, each, words) {
+  const say = (k) => `${names[k]}${words[k] ? ` (${words[k]})` : ''}`;
+  return `<strong>Each of the ${n.toLocaleString('en-US')} dots is ${each}.</strong> Across is ${say(v.x)}; up is ${say(v.y)}. ` +
+    'The dotted line is where the two are equal, drawn only when both are points on one scale. There is no solid ' +
+    'line or R² where one is worked out from the other. Weeks and TDs are whole numbers: their dots are spread a ' +
+    'little so they can be seen.';
 }
 
 function renderFit() {
@@ -2574,8 +2728,6 @@ function renderFit() {
   show('panelFitTeams', !none);
   show('panelFitPlayers', !none);
   if (none) return;
-  paintFitBy();
-
   const weeks = s.weekNumbers;
   const span = weeks.length === 1
     ? `week ${weeks[0]}`
@@ -2583,37 +2735,52 @@ function renderFit() {
   const fitN = (svg) => ((svg && svg.__ffFitPoints) || []).length;
 
   // ---- teams ----
-  const teamPts = teamFitPoints(s).map((p) => ({
+  const tv = dg.teams;
+  const tRules = dv.lineRules('teams', tv.x, tv.y);
+  const tDefault = tv.x === 'proj' && tv.y === 'actual';
+  const weekMap = state.weekTeams && state.weekTeams.key === scheduleKey() ? state.weekTeams.map : null;
+  const rowOf = new Map(s.teams.flatMap((t) => t.weekly.map((r) => [`${t.id}:${r.week}`, r])));
+  const teamPts = (tDefault ? teamFitPoints(s) : s.teams.flatMap((t) => t.weekly.map((r) => {
+    const bench = tv.x === 'bench' || tv.y === 'bench' ? benchMiss(weekMap, t.id, r.week) : null;
+    return { teamId: t.id, name: t.name, week: r.week, x: dv.teamAxis(tv.x, r, bench), y: dv.teamAxis(tv.y, r, bench) };
+  })).filter((p) => isNum(p.x) && isNum(p.y))).map((p) => ({
     x: p.x,
     y: p.y,
+    ...nudges(tv, `${p.teamId}:${p.week}`),
     name: p.name,
     week: p.week,
     key: p.teamId,
     teamId: p.teamId,
+    r: rowOf.get(`${p.teamId}:${p.week}`) || null,
+    tip: gameTip(dv.VIEWS.teams.axes, tv, p, rowOf.get(`${p.teamId}:${p.week}`)),
     // Rule 9: the link carries the team id, never its label.
     href: `analysis.html?team=${encodeURIComponent(p.teamId)}&week=${encodeURIComponent(p.week)}#rosterDetail`,
   }));
   const teamCount = new Set(teamPts.map((p) => p.key)).size;
   drawFit('teams', teamsBox, teamPts, {
-    xLabel: 'Projected',
-    yLabel: 'Actual',
+    xLabel: dv.VIEWS.teams.axes[tv.x],
+    yLabel: dv.VIEWS.teams.axes[tv.y],
     height: 320,
     zoom: true,
+    ...lineOpts(tRules),
     highlight: state.highlight ?? undefined,
-    empty: 'No finished week has a projection yet',
+    empty: (tv.x === 'bench' || tv.y === 'bench') && !weekMap
+      ? 'Reading each week’s rosters…' : 'No finished week has a projection yet',
   }, (svg, only) => {
-    paintFitStats('fitTeams', svg);
+    paintFitStats('fitTeams', svg, tRules.off);
     $('fitTeamsNote').innerHTML = teamPts.length
       ? paras([
-        '<strong>Each dot is one team in one finished week.</strong> Across is ESPN&rsquo;s ' +
+        tDefault ? '' : otherAxes(dv.VIEWS.teams.axes, tv, teamPts.length, 'one team in one finished week', TEAM_WORDS),
+        !tDefault ? '' : '<strong>Each dot is one team in one finished week.</strong> Across is ESPN&rsquo;s ' +
           'projection for the lineup it started; up is what that lineup scored. These are the ' +
           'numbers behind Proj, Avg and Weekly luck, so the graphs cannot disagree. ' +
           `${teamPts.length.toLocaleString('en-US')} dots: ${plural(teamCount, 'team')}, ${span}. ` +
           'Your team&rsquo;s dots are ringed when My team is set.',
-        FIT_PERFECT_ZOOMED,
-        fitWords(svg && svg.__ffFit, fitN(svg), only),
+        tDefault ? FIT_PERFECT_ZOOMED : '',
+        tDefault ? fitWords(svg && svg.__ffFit, fitN(svg), only) : '',
         FIT_NUMBERS,
         FIT_GROUPS,
+        DG_WORDS,
         'Hover or tap a dot for the team and week; a click or tap anywhere on the graph then ' +
           'opens that roster on Analysis.',
       ])
@@ -2629,6 +2796,7 @@ function renderFit() {
     scatterChart(playersBox, {
       points: [],
       height: 320,
+      reserveLegend: true,
       empty: state.oppPending || !state.oppProj
         ? 'Reading each week’s rosters…'
         : 'No weekly rosters could be read',
@@ -2657,9 +2825,44 @@ function renderFit() {
     }))]))
     : held;
 
-  const playerPts = playerFitPoints(settled, playerWeeks).map((p) => ({
+  // THE OTHER VIEWS' NUMBERS, off the same men: touchdowns (kept on the man by
+  // js/season.js, or read when a touchdown view is first chosen), his place in
+  // the lineup, his average.
+  const pv = dg.players;
+  const pRules = dv.lineRules('players', pv.x, pv.y);
+  const pDefault = pv.x === 'proj' && pv.y === 'actual';
+  const wantTds = dv.needsTds(pv);
+  if (wantTds && !s.isDemo) ensureTds(held, playerWeeks);
+  const manOf = new Map();
+  for (const w of playerWeeks) {
+    for (const t of settled.get(w) || []) {
+      for (const p of t.players || [...(t.starters || []), ...(t.bench || [])]) if (p) manOf.set(`${p.playerId}:${w}`, p);
+    }
+  }
+  const base = playerFitPoints(settled, playerWeeks);
+  const avgs = pv.x === 'avg' || pv.y === 'avg' ? averages(base, held) : null;
+  const tdAsked = state.td && state.td.map === held;
+  let noTd = 0;
+  const playerPts = base.map((p) => {
+    const man = manOf.get(`${p.playerId}:${p.week}`) || {};
+    const td = s.isDemo ? dv.sampleTds(p.position, p.y) : isNum(man.td) ? man.td : null;
+    if (td === null) noTd++;
+    return {
+      ...p, proj: p.x, actual: p.y, td, started: man.started === true,
+      tdPts: td === null ? null : s.isDemo ? td * (p.position === 'QB' ? 4 : 6) : isNum(man.tdPts) ? man.tdPts : td ? null : 0,
+      avg: avgs ? avgs.get(String(p.playerId)) ?? null : null,
+    };
+  }).map((p) => ({ ...p, x: dv.playerAxis(pv.x, p), y: dv.playerAxis(pv.y, p) }))
+    .filter((p) => isNum(p.x) && isNum(p.y)).map((p) => ({
     x: p.x,
     y: p.y,
+    ...nudges(pv, `${p.playerId}:${p.week}`),
+    proj: p.proj,
+    actual: p.actual,
+    td: p.td,
+    tdPts: p.tdPts,
+    started: p.started,
+    r: rowOf.get(`${p.teamId}:${p.week}`) || null,
     name: p.name,
     detail: [p.position, p.proTeam].filter(Boolean).join(' · '),
     week: p.week,
@@ -2697,16 +2900,30 @@ function renderFit() {
   const going = inPlay.filter((w) => (held.get(w) || [])
     .some((t) => (t.players || []).some((p) => p.done === false)));
   drawFit('players', playersBox, playerPts, {
-    xLabel: 'Projected',
-    yLabel: 'Actual',
+    xLabel: dv.VIEWS.players.axes[pv.x],
+    yLabel: dv.VIEWS.players.axes[pv.y],
     height: 320,
-    empty: 'No player has both a projection and a score yet',
+    zoom: !pDefault,
+    ...lineOpts(pRules),
+    empty: !wantTds ? 'No player has both a projection and a score yet'
+      : tdAsked && !state.td.said ? 'Reading touchdowns…' : 'No touchdown data yet',
     card: playerDotCard,
   }, (svg, only) => {
-    paintFitStats('fitPlayers', svg);
-    $('fitPlayersNote').innerHTML = playerPts.length
-      ? paras([
-        '<strong>Each dot is one player in one finished week</strong> — everyone on a league ' +
+    paintFitStats('fitPlayers', svg, pRules.off);
+    const tdNote = wantTds
+      ? '<strong>TDs</strong> = touchdowns the player scored or threw that week, off ESPN&rsquo;s stats; ' +
+        '<strong>No-TD pts</strong> = points less what those touchdowns scored; <strong>TD share</strong> = ' +
+        'the part of the score that came from them.' +
+        (s.isDemo ? ' Invented on the sample league.' : '') +
+        (noTd ? ` ${noTd.toLocaleString('en-US')} have no touchdown data.` : '') +
+        (tdAsked && state.td.said === 'copy' ? ' The synced copy does not hold them.' : '') +
+        (tdAsked && state.td.said === 'failed' ? ' They could not be read.' : '')
+      : '';
+    $('fitPlayersNote').innerHTML = !playerPts.length ? (tdNote ? paras([tdNote]) : '')
+      : paras([
+        tdNote,
+        pDefault ? '' : otherAxes(dv.VIEWS.players.axes, pv, playerPts.length, 'one player in one finished week', PLAYER_WORDS),
+        !pDefault ? '' : '<strong>Each dot is one player in one finished week</strong> — everyone on a league ' +
           'roster that week, starters and bench. Across is ESPN&rsquo;s projection for them that ' +
           'week; up is what they scored. ' +
           `${playerPts.length.toLocaleString('en-US')} dots over ${plural(readWeeks.length, 'week')} ` +
@@ -2722,14 +2939,14 @@ function renderFit() {
             ? ` ${plural(missing.length, 'week')} could not be read (${missing.join(', ')}) and ` +
               `${missing.length === 1 ? 'is' : 'are'} missing from the graph.`
             : ''),
-        FIT_PERFECT,
-        fitWords(svg && svg.__ffFit, fitN(svg), only),
+        pDefault ? FIT_PERFECT : '',
+        pDefault ? fitWords(svg && svg.__ffFit, fitN(svg), only) : '',
         FIT_NUMBERS,
         FIT_GROUPS,
+        DG_WORDS,
         'Hover or tap a dot for the player and week; a click or tap anywhere on the graph then ' +
           'opens them on Players.',
-      ])
-      : '';
+      ]);
     tuckIfEmpty('fitPlayersNote');
   });
 }
@@ -2766,7 +2983,6 @@ const PRE_NOW_VIEWS = ['chart', 'list'];
 const pvn = {
   view: 'chart',
   filters: preNow.defaultFilters(),
-  focus: null,          // the position chip pressed under the graph
   wire: null,           // { key, week, players, said } - the answer, kept
   wirePending: null,    // `${key}:${week}` of a read in flight
   free: null,           // { key, valueKey, values } - every man's Value, free agents too
@@ -2874,6 +3090,11 @@ function paintPreNowControls() {
   seg('preNowPos', 'pos', pvn.filters.position);
   seg('preNowRos', 'ros', pvn.filters.rostered);
   seg('preNowView', 'view', pvn.view);
+  const ctl = $('preNowDots');
+  if (ctl) {
+    if (pvn.view === 'chart') { ctl.removeAttribute('aria-hidden'); ctl.removeAttribute('inert'); }
+    else { ctl.setAttribute('aria-hidden', 'true'); ctl.setAttribute('inert', ''); }
+  }
 
   // The team list is rebuilt only when the league's teams change, so a repaint
   // behind an open picker never shuts it.
@@ -2905,7 +3126,7 @@ function changePreNowFilter(name, value) {
   if (next.team !== 'all' && !(state.stats && state.stats.teams.some((t) => String(t.id) === String(next.team)))) {
     next.team = 'all';
   }
-  if (next.position !== pvn.filters.position) pvn.focus = null;
+  if (next.position !== pvn.filters.position) dg.focus.preNow = null;
   pvn.filters = next;
   renderPreNow();
 }
@@ -3027,29 +3248,39 @@ function renderPreNow() {
   // Every position at once: coloured by position, with the chips under it.
   // One position: its dots keep that position's colour.
   const every = pvn.filters.position === 'all';
-  const groups = every
-    ? preNow.POSITIONS.map((k) => ({ key: k, label: posLabel(k), color: posColor(k) }))
-    : undefined;
+  const nv = dg.preNow;
+  const nRules = dv.lineRules('preNow', nv.x, nv.y);
+  const byPos = nv.colour === 'position';
+  const groups = nv.colour === 'team'
+    ? [...s.teams.map((t, i) => ({ key: t.id, label: t.name, color: SERIES_COLORS[i % SERIES_COLORS.length] })),
+      { key: 'free', label: 'Free agent', color: '#8b93a1', hollow: true }]
+    : nv.colour === 'change' ? dv.GROUPS.change
+      : every ? preNow.POSITIONS.map((k) => ({ key: k, label: posLabel(k), color: posColor(k) })) : undefined;
+  const groupOf = (r) => (nv.colour === 'team' ? (r.rostered ? r.teamId : 'free')
+    : nv.colour === 'change' ? dv.changeOf(r.diff) : every ? r.position : undefined);
+  const nValue = (k, r) => (k === 'diff' ? r.diffRaw : r[k]);
+  const nName = { pre: 'Preseason avg', avg: 'Season avg', rest: 'Rest of season avg', diff: 'Change' };
   scatterChart(box, {
-    points: shown.map((r) => ({
-      x: r.pre,
-      y: r.avg,
+    points: shown.filter((r) => isNum(nValue(nv.x, r)) && isNum(nValue(nv.y, r))).map((r) => ({
+      x: nValue(nv.x, r),
+      y: nValue(nv.y, r),
       name: r.name,
       detail: [posLabel(r.position), r.proTeam].filter(Boolean).join(' · '),
       key: `p${r.playerId}`,
-      group: every ? r.position : undefined,
-      color: every ? undefined : posColor(r.position),
+      group: groupOf(r),
+      color: !byPos || every ? undefined : posColor(r.position),
       href: playerHref(r.playerId),
       card: 'player',
       row: r,
     })),
     groups,
-    groupLabel: 'Position',
-    focus: every ? pvn.focus ?? undefined : undefined,
-    onFocus: (k) => { pvn.focus = k; },
-    xLabel: 'Preseason avg',
-    yLabel: 'Season avg',
-    perfectLabel: 'No change',
+    groupLabel: dv.VIEWS.preNow.colours[nv.colour],
+    focus: groups ? dg.focus.preNow ?? undefined : undefined,
+    onFocus: (k) => { dg.focus.preNow = k; },
+    xLabel: nName[nv.x],
+    yLabel: nName[nv.y],
+    zoom: nv.x === 'diff' || nv.y === 'diff',
+    ...lineOpts(nRules),
     height: 320,
     empty: reading ? 'Reading free agents…' : 'No player matches',
     card: { show: (k, el, p) => showCard(cardOf(p.row), el), hide: hideTip },
@@ -3325,7 +3556,7 @@ function renderWeeklyTable() {
     'this grid whichever button is pressed.',
     '<strong>Luck</strong> is the week’s share of the Luck score: <strong>Opp scoring</strong> ' +
     '(the league’s season average minus what your opponent scored), <strong>Act−Proj</strong> ' +
-    '(your score minus your projection) and <strong>Close game</strong> (near ±50 for a ' +
+    '(your score minus your projection) and <strong>Close</strong> (near ±50 for a ' +
     'one-point result, near zero for a blowout), added up. Its Avg is the Luck score, ' +
     `where one week counts ±${WEEK_LUCK_LIMIT} at most. ` +
     'Hover or tap a Luck cell for the three.',

@@ -135,6 +135,7 @@ const SUITES = [
   ['stats-order.mjs', 'the stats page’s panels, in the order Tim asked for'],
   ['opp-check.mjs', 'opponent strength on the stats page'],
   ['future-check.mjs', 'roster strength and future proj diff beside schedule luck: worked on paper, and week for week against the Analysis page'],
+  ['test-dot-graphs.mjs', 'the dot graphs’ ways of analyzing: the 50% line by hand, won/lost/luck, touchdowns off ESPN’s stats, which lines an axis pair may have'],
   ['stats-fit.mjs', 'the stats page’s two projected-vs-actual graphs: which team-weeks and player-weeks are dots, and where a tapped dot links'],
   ['test-pre-vs-now.mjs', 'preseason vs now: which players are rows, and the position, rostered and user filters'],
   ['pre-now-check.mjs', 'the stats page’s preseason-vs-now panel: both views, the three filters, the sort, and when it stays hidden'],

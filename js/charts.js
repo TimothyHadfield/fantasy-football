@@ -952,6 +952,12 @@ export function histogram(container, opts) {
  *                             space. A row with no points keeps its box.
  * @param {Function} [opts.tipRows] (row, point|null) -> [{ name, value, color? }]
  *                             the tooltip's rows, in the page's own words
+ * @param {{at:number,label:string}} [opts.vline]  a dotted vertical line, named
+ * @param {Array}   [opts.groups]  [{ key, label, color, hollow? }]: in 'dots' a
+ *                             point takes its `group`'s colour (a ring when
+ *                             `hollow`), with the scatter's chips under the plot
+ * @param {string}  [opts.focus]  the group picked out; `onFocus(key|null)`
+ * @param {boolean} [opts.reserveLegend]  keep the chips' strip with no groups too
  * @param {string}  opts.xLabel
  * @param {number}  [opts.height]     overrides the row-derived height
  * @param {string|number} [opts.highlight] row id (or name, for a row with
@@ -992,6 +998,8 @@ export function boxPlot(container, opts) {
           value: p.value,
           label: p.label == null ? '' : String(p.label),
           href: p.href ? String(p.href) : null,
+          group: p.group == null ? null : String(p.group),
+          row: p.row || null,
         })),
     });
   });
@@ -999,6 +1007,11 @@ export function boxPlot(container, opts) {
   const rowH = 30;
   if (!rows.length) return emptyState(container, 'No data to chart', o.height || 200);
   const dotMode = o.mode === 'dots';
+  const seenGroups = new Set(rows.flatMap((r) => r.points.map((p) => p.group)));
+  const groups = dotMode ? (o.groups || []).filter((g) => seenGroups.has(String(g.key))) : [];
+  const groupOf = new Map(groups.map((g) => [String(g.key), g]));
+  const focusGroup = o.focus != null && groupOf.has(String(o.focus)) ? String(o.focus) : null;
+  const dimmed = (p) => focusGroup !== null && p.group !== focusGroup;
 
   resetContainer(container);
   const W = measureWidth(container);
@@ -1054,6 +1067,19 @@ export function boxPlot(container, opts) {
   const want = o.highlight == null || o.highlight === '' ? null : String(o.highlight);
   const highlight = want !== null && rows.some((r) => r.key === want) ? want : null;
 
+  // THE DOTTED LINE (Tim, 2026-11-30), under the dots, its number above the plot.
+  const vline = o.vline && isNum(o.vline.at) && o.vline.at >= xS.lo && o.vline.at <= xS.hi ? o.vline : null;
+  if (vline) {
+    const vx = x(vline.at);
+    const half = textWidth(String(vline.label), TICK_SIZE) / 2;
+    parts.push(
+      `<line class="ff-vline" x1="${vx.toFixed(1)}" y1="${M.top}" x2="${vx.toFixed(1)}" y2="${M.top + scaleH}" ` +
+      `stroke="${C.text}" stroke-width="2" stroke-dasharray="1 6" stroke-linecap="round" pointer-events="none"/>`,
+      `<text class="ff-vline-label" x="${Math.min(W - half - 2, Math.max(half, vx)).toFixed(1)}" y="${M.top - 2}" ` +
+      `text-anchor="middle" fill="${C.text}" font-size="${TICK_SIZE}">${esc(vline.label)}</text>`
+    );
+  }
+
   rows.forEach((r, i) => {
     const cy = M.top + actualRowH * (i + 0.5);
     const isDim = Boolean(highlight) && r.key !== highlight;
@@ -1080,10 +1106,15 @@ export function boxPlot(container, opts) {
         `<g opacity="${rowOp}"><title>${esc(summary)}</title>` +
         `<line x1="${Math.min(...xs).toFixed(1)}" y1="${cy.toFixed(1)}" x2="${Math.max(...xs).toFixed(1)}" ` +
         `y2="${cy.toFixed(1)}" stroke="${esc(r.color)}" stroke-width="1.5" opacity="0.35"/>` +
-        r.points.map((p, k) =>
-          `<circle class="ff-week-dot" data-row="${i}" data-k="${k}" cx="${xs[k].toFixed(1)}" ` +
-          `cy="${cy.toFixed(1)}" r="4.5" fill="${esc(r.color)}" stroke="${C.surface}" stroke-width="1.5"/>`
-        ).join('') +
+        r.points.map((p, k) => {
+          const g = groupOf.get(p.group);
+          const color = esc(g ? g.color : r.color);
+          const ink = g && g.hollow
+            ? `r="4" fill="${C.surface}" stroke="${color}" stroke-width="2"`
+            : `r="4.5" fill="${color}" stroke="${C.surface}" stroke-width="1.5"`;
+          return `<circle class="ff-week-dot" data-row="${i}" data-k="${k}" cx="${xs[k].toFixed(1)}" ` +
+            `cy="${cy.toFixed(1)}" ${ink}${dimmed(p) ? ' opacity="0.15"' : ''}/>`;
+        }).join('') +
         `</g>`
       );
     } else parts.push(
@@ -1211,6 +1242,15 @@ export function boxPlot(container, opts) {
     }
   }
 
+  if (o.reserveLegend || groups.length) {
+    groupLegend(container, groups, focusGroup, o.groupLabel, o.reserveLegend, (key, pressed) => {
+      o.focus = key;
+      boxPlot(container, o);
+      refocusChip(container, pressed);
+      if (typeof o.onFocus === 'function') o.onFocus(key);
+    });
+  }
+
   observeWidth(container, () => boxPlot(container, o));
   return svg;
 }
@@ -1218,6 +1258,59 @@ export function boxPlot(container, opts) {
 /* ================================================================== *
  * 4. Scatter: projected against actual
  * ================================================================== */
+
+/** The chips under a dot graph; `pick(key|null, pressed)` on a press. `reserve`
+ *  keeps a strip of one fixed height whatever is in it, so nothing below moves. */
+function groupLegend(container, groups, focusKey, label, reserve, pick) {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function' ||
+      typeof container.appendChild !== 'function') return;
+  const legend = document.createElement('div');
+  legend.setAttribute('class', 'ff-scatter-legend' +
+    (reserve ? ' ff-legend-fixed' + (groups.length > 5 ? ' ff-legend-two' : '') : ''));
+  if (groups.length) {
+    legend.setAttribute('role', 'group');
+    legend.setAttribute('aria-label', label || 'Groups');
+  }
+  for (const g of groups) {
+    const color = String(g.color || SERIES_COLORS[0]);
+    const b = document.createElement('button');
+    b.setAttribute('type', 'button');
+    b.setAttribute('class', 'ff-chip');
+    b.setAttribute('data-group', String(g.key));
+    b.setAttribute('aria-pressed', focusKey === String(g.key) ? 'true' : 'false');
+    const sw = document.createElement('span');
+    sw.setAttribute('class', 'ff-chip-sw');
+    sw.setAttribute('style', g.hollow ? 'border:2px solid ' + color : 'background:' + color);
+    b.appendChild(sw);
+    const lb = document.createElement('span');
+    lb.setAttribute('class', 'ff-chip-label');
+    lb.textContent = g.label == null ? String(g.key) : String(g.label);
+    b.appendChild(lb);
+    legend.appendChild(b);
+  }
+  legend.addEventListener('click', (evt) => {
+    const t = evt.target;
+    const b = t && typeof t.closest === 'function' ? t.closest('button[data-group]') : null;
+    if (!b) return;
+    const k = b.getAttribute('data-group');
+    const g = groups.find((it) => String(it.key) === k);
+    const scrolled = legend.scrollLeft;
+    pick(!g || String(focusKey) === k ? null : g.key, k);
+    const now = typeof container.querySelector === 'function' ? container.querySelector('.ff-legend-fixed') : null;
+    if (now) now.scrollLeft = scrolled;
+  });
+  container.appendChild(legend);
+}
+
+/** The chip pressed was replaced by the redraw: hand the keyboard back. */
+function refocusChip(container, key) {
+  if (typeof container.querySelectorAll !== 'function') return;
+  for (const nb of container.querySelectorAll('button[data-group]')) {
+    if (nb.getAttribute('data-group') === String(key) && typeof nb.focus === 'function') {
+      try { nb.focus({ preventScroll: true }); } catch (_) { /* not focusable here */ }
+    }
+  }
+}
 
 /**
  * The least-squares regression line (LSRL) through a set of points.
@@ -1363,6 +1456,12 @@ const tenth = (v) => (Math.round(v * 10) / 10).toFixed(1);
  * @param {string}  [opts.empty]   what to say when there is nothing to plot
  * @param {boolean} [opts.zoom]    fit each axis to its own values instead of
  *                                 one scale for both (see "ZOOM TO FIT" below)
+ * @param {boolean} [opts.perfect=true]  draw the y = x line
+ * @param {boolean} [opts.fitted=true]   draw the fitted line (none = no `__ffFit`)
+ * @param {boolean} [opts.reserveLegend] keep the chips' strip with no groups too
+ *                                 (a point may also carry `dx`/`dy`, a nudge in
+ *                                 axis units for the drawing only, and `tip`,
+ *                                 the preview's own lines)
  * @param {string}  [opts.perfectLabel='Perfect projection']
  * @param {string}  [opts.fitLabel='Best-fit line']
  * @param {Array}   [opts.groups]  [{ key, label, color }] in legend order; a
@@ -1400,7 +1499,11 @@ export function scatterChart(container, opts) {
 
   const pts = (Array.isArray(o.points) ? o.points : [])
     .filter((p) => p && isNum(p.x) && isNum(p.y));
-  if (!pts.length) return emptyState(container, o.empty || 'No data to chart', height);
+  if (!pts.length) {
+    const none = emptyState(container, o.empty || 'No data to chart', height);
+    if (o.reserveLegend) groupLegend(container, [], null, '', true, () => {});
+    return none;
+  }
 
   resetContainer(container);
   const W = measureWidth(container);
@@ -1492,6 +1595,7 @@ export function scatterChart(container, opts) {
   const groups = (Array.isArray(o.groups) ? o.groups : [])
     .filter((g) => g && g.key != null && seen.has(String(g.key)));
   const colorOf = new Map(groups.map((g) => [String(g.key), g.color]));
+  const ringOf = new Set(groups.filter((g) => g.hollow).map((g) => String(g.key)));
   const grouped = groups.length > 0;
   const focusKey = grouped && o.focus != null && colorOf.has(String(o.focus)) ? String(o.focus) : null;
   // The dots a pointer can find and the line is fitted to.
@@ -1507,7 +1611,7 @@ export function scatterChart(container, opts) {
   const px = new Array(n), py = new Array(n);
   const dim = [], back = [], front = [];
   pts.forEach((p, i) => {
-    px[i] = x(p.x); py[i] = y(p.y);
+    px[i] = x(p.x + (p.dx || 0)); py[i] = y(p.y + (p.dy || 0));
     const at = `data-i="${i}" cx="${px[i].toFixed(1)}" cy="${py[i].toFixed(1)}"`;
     if (isLive && !isLive.has(i)) {
       dim.push(`<circle class="ff-dot ff-dot-dim" ${at} r="${r}" fill="${C.dim}" ` +
@@ -1522,7 +1626,9 @@ export function scatterChart(container, opts) {
         `stroke="${C.text}" stroke-width="1.5"/>`
       );
     } else {
-      back.push(`<circle class="ff-dot" ${at} r="${r}"${fill}/>`);
+      back.push(own && ringOf.has(gkey(p))
+        ? `<circle class="ff-dot" ${at} r="${Math.max(1.5, r - 0.5)}" fill="none" stroke="${esc(own)}" stroke-width="1.5" stroke-opacity="${alpha}"/>`
+        : `<circle class="ff-dot" ${at} r="${r}"${fill}/>`);
     }
   });
   parts.push(`<g class="ff-dots" fill="${base}" fill-opacity="${alpha}">${dim.join('')}${back.join('')}${front.join('')}</g>`);
@@ -1530,7 +1636,7 @@ export function scatterChart(container, opts) {
   // --- the two lines, over the dots so neither is buried ------------------
   // Zoomed, y = x is clipped to the window like any other line - and left out
   // when it does not cross it at all.
-  const perfect = zoom
+  const perfect = o.perfect === false ? null : zoom
     ? clipToRect(1, 0, SX.lo, SX.hi, SY.lo, SY.hi)
     : { x1: S.lo, y1: S.lo, x2: S.hi, y2: S.hi };
   if (perfect) {
@@ -1542,7 +1648,7 @@ export function scatterChart(container, opts) {
   }
   // Fitted to what is highlighted: every dot, or the focused group alone.
   const fitPts = isLive ? live.map((i) => pts[i]) : pts;
-  const fit = leastSquares(fitPts);
+  const fit = o.fitted === false ? null : leastSquares(fitPts);
   const seg = !fit ? null : zoom
     ? clipToRect(fit.slope, fit.intercept, SX.lo, SX.hi, SY.lo, SY.hi)
     : clipToSquare(fit.slope, fit.intercept, S.lo, S.hi);
@@ -1571,7 +1677,7 @@ export function scatterChart(container, opts) {
     kx += 26 + textWidth(label, LABEL_SIZE) + 18;
     return out;
   };
-  parts.push(keyItem(o.perfectLabel || 'Perfect projection', true));
+  if (o.perfect !== false) parts.push(keyItem(o.perfectLabel || 'Perfect projection', true));
   if (seg) parts.push(keyItem(o.fitLabel || 'Best-fit line', false));
 
   const totalH = height + 22;
@@ -1609,44 +1715,13 @@ export function scatterChart(container, opts) {
   // HTML under the svg (css/app.css `.ff-scatter-legend`), built from text
   // nodes. One listener on the row. A press redraws this chart with the new
   // focus and then tells the caller, whose numbers follow the solid line.
-  if (grouped) {
-    const legend = document.createElement('div');
-    legend.setAttribute('class', 'ff-scatter-legend');
-    legend.setAttribute('role', 'group');
-    legend.setAttribute('aria-label', o.groupLabel || 'Groups');
-    for (const g of groups) {
-      const b = document.createElement('button');
-      b.setAttribute('type', 'button');
-      b.setAttribute('class', 'ff-chip');
-      b.setAttribute('data-group', String(g.key));
-      b.setAttribute('aria-pressed', focusKey === String(g.key) ? 'true' : 'false');
-      const sw = document.createElement('span');
-      sw.setAttribute('class', 'ff-chip-sw');
-      sw.setAttribute('style', 'background:' + String(g.color || base));
-      b.appendChild(sw);
-      const lb = document.createElement('span');
-      lb.setAttribute('class', 'ff-chip-label');
-      lb.textContent = g.label == null ? String(g.key) : String(g.label);
-      b.appendChild(lb);
-      legend.appendChild(b);
-    }
-    legend.addEventListener('click', (evt) => {
-      const t = evt.target;
-      const b = t && typeof t.closest === 'function' ? t.closest('button[data-group]') : null;
-      if (!b) return;
-      const k = b.getAttribute('data-group');
-      const g = groups.find((it) => String(it.key) === k);
-      o.focus = !g || focusKey === k ? null : g.key;
+  if (grouped || o.reserveLegend) {
+    groupLegend(container, groups, focusKey, o.groupLabel, o.reserveLegend, (key, pressed) => {
+      o.focus = key;
       const next = scatterChart(container, o);
-      // The chip pressed was replaced by the redraw: hand the keyboard back.
-      for (const nb of container.querySelectorAll('button[data-group]')) {
-        if (nb.getAttribute('data-group') === k && typeof nb.focus === 'function') {
-          try { nb.focus({ preventScroll: true }); } catch (_) { /* not focusable here */ }
-        }
-      }
+      refocusChip(container, pressed);
       if (typeof o.onFocus === 'function') o.onFocus(o.focus, next);
     });
-    container.appendChild(legend);
   }
 
   const cardHook = o.card && typeof o.card.show === 'function' ? o.card : null;
@@ -1710,7 +1785,7 @@ export function scatterChart(container, opts) {
     }
     tip.appendChild(head);
     if (p.week != null) tip.appendChild(line(`Week ${p.week}`, true));
-    tip.appendChild(line(`Proj ${tenth(p.x)} · Actual ${tenth(p.y)}`, false));
+    for (const t of Array.isArray(p.tip) ? p.tip : [p.tip || `Proj ${tenth(p.x)} · Actual ${tenth(p.y)}`]) tip.appendChild(line(t, false));
     if (p.href) tip.setAttribute('href', String(p.href));
     else tip.removeAttribute('href');
     // A dot that carries a card opens the card, and the text preview stays shut.

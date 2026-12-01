@@ -1288,6 +1288,65 @@ async function counted(job) {
   }
 }
 
+/** `td` / `tdPts` off a stat line; nothing at all when it says nothing. */
+function tdFields(line, rules) {
+  const got = typeof espn.touchdownsOf === 'function' ? espn.touchdownsOf(line, rules) : null;
+  if (!got) return {};
+  if (!got.td && !got.tdPts) return { td: 0 };
+  return typeof got.tdPts === 'number' ? { td: got.td, tdPts: Math.round(got.tdPts * 100) / 100 } : { td: got.td };
+}
+
+/**
+ * THE TOUCHDOWNS OF WEEKS READ BEFORE THEY WERE KEPT (docs/dot-graphs-plan.md).
+ * Fills `td` / `tdPts` in on the men of `weekTeams` who scored in `weeks` and
+ * have none, off one read per hundred men, and into this browser's stored
+ * played weeks, so it is asked once. The synced copy asks for nothing (rule
+ * 20): its men stay without. Never throws.
+ *
+ * @returns {Promise<'ok'|'copy'|'failed'>}
+ */
+export async function fillTouchdowns(weekTeams, weeks, scoringItems = null) {
+  const { leagueId, season } = espn.getConfig();
+  // `players`, `starters` and `bench` are separate objects once stored.
+  const men = (teams) => (teams || []).flatMap((t) => [...((t && t.players) || []), ...((t && t.starters) || []), ...((t && t.bench) || [])]);
+  const bare = (p) => p && typeof p.actual === 'number' && typeof p.td !== 'number';
+  const need = new Set();
+  for (const w of weeks) for (const p of men(weekTeams.get(w))) if (bare(p)) need.add(p.playerId);
+  if (!need.size) return 'ok';
+  try {
+    if (await cloudDown()) return 'copy';
+    const entries = await espn.fetchPlayersLines([...need]);
+    const found = new Map();
+    for (const e of entries) {
+      const p = (e && e.player) || {};
+      for (const s of p.stats || []) {
+        if (s.statSourceId !== 0 || s.statSplitTypeId !== 1 || s.seasonId !== season) continue;
+        const f = tdFields(s, { items: scoringItems, pos: p.defaultPositionId });
+        if ('td' in f) found.set(`${p.id ?? e.id}:${s.scoringPeriodId}`, f);
+      }
+    }
+    const fill = (teams, w) => {
+      let n = 0;
+      for (const p of men(teams)) {
+        const f = bare(p) ? found.get(`${p.playerId}:${w}`) : null;
+        if (f) { Object.assign(p, f); n++; }
+      }
+      return n;
+    };
+    for (const w of weeks) {
+      fill(weekTeams.get(w), w);
+      const held = store.peekWeek(leagueId, season, w);
+      if (held && held.final && fill(held.teams, w)) {
+        store.writeWeek(leagueId, season, w, held.teams,
+          { final: true, byesKnown: held.byesKnown, at: held.at, rechecked: held.rechecked });
+      }
+    }
+    return 'ok';
+  } catch {
+    return 'failed';
+  }
+}
+
 const readWeekRosters = (week, opts) => counted(() => readWeekRostersNow(week, opts));
 
 async function readWeekRostersNow(week, { byes, fresh = false } = {}) {
@@ -1451,6 +1510,8 @@ async function readWeekRostersNow(week, { byes, fresh = false } = {}) {
         // reader treats a missing one as null.
         seasonAvg: espn.seasonAverageOf(stats, season),
         posRank: espn.positionRankOf(e.playerPoolEntry),
+        // His touchdowns that week and their points; absent when not known.
+        ...tdFields(weekActual),
       };
     });
 

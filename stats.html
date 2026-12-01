@@ -491,14 +491,11 @@ div.panel-note > p:last-child { margin-bottom: 0; }
     <section class="panel" id="panelFitTeams">
       <h2>Projected vs actual &mdash; teams</h2>
       <div class="row spread fit-head">
-        <div class="ctl">
-          <span class="ctl-label" id="fitTeamsByLabel">Colour by</span>
-          <div class="segmented seg-sm" id="fitTeamsBy" role="group" aria-labelledby="fitTeamsByLabel">
-            <button type="button" data-by="none" class="on" aria-pressed="true">None</button>
-            <button type="button" data-by="team" aria-pressed="false">Team</button>
-            <button type="button" data-by="week" aria-pressed="false">Week</button>
-          </div>
-        </div>
+      <div class="dg-ctl">
+        <div class="ctl"><label class="ctl-label" for="fitTeamsX">X</label><select id="fitTeamsX"><option value="proj" selected>Projected</option><option value="actual">Actual</option><option value="opp">Opponent</option><option value="margin">Margin</option><option value="miss">Proj miss</option><option value="bench">Bench pts</option><option value="week">Week</option></select></div>
+        <div class="ctl"><label class="ctl-label" for="fitTeamsY">Y</label><select id="fitTeamsY"><option value="proj">Projected</option><option value="actual" selected>Actual</option><option value="opp">Opponent</option><option value="margin">Margin</option><option value="miss">Proj miss</option><option value="bench">Bench pts</option><option value="week">Week</option></select></div>
+        <div class="ctl"><label class="ctl-label" for="fitTeamsBy">Colour</label><select id="fitTeamsBy"><option value="none" selected>None</option><option value="team">Team</option><option value="week">Week</option><option value="result">Result</option><option value="luck">Luck</option><option value="proj">vs proj</option><option value="close">Close</option></select></div>
+      </div>
         <div class="stat-row fit-stats">
           <div class="stat" tabindex="0"><div class="k">R&sup2;</div><div class="v" id="fitTeamsR2">&mdash;</div></div>
           <div class="stat" tabindex="0"><div class="k">Off perfect</div><div class="v" id="fitTeamsGap">&mdash;</div></div>
@@ -513,15 +510,11 @@ div.panel-note > p:last-child { margin-bottom: 0; }
     <section class="panel" id="panelFitPlayers">
       <h2>Projected vs actual &mdash; players</h2>
       <div class="row spread fit-head">
-        <div class="ctl">
-          <span class="ctl-label" id="fitPlayersByLabel">Colour by</span>
-          <div class="segmented seg-sm" id="fitPlayersBy" role="group" aria-labelledby="fitPlayersByLabel">
-            <button type="button" data-by="none" class="on" aria-pressed="true">None</button>
-            <button type="button" data-by="position" aria-pressed="false">Position</button>
-            <button type="button" data-by="team" aria-pressed="false">Team</button>
-            <button type="button" data-by="week" aria-pressed="false">Week</button>
-          </div>
-        </div>
+      <div class="dg-ctl">
+        <div class="ctl"><label class="ctl-label" for="fitPlayersX">X</label><select id="fitPlayersX"><option value="proj" selected>Projected</option><option value="actual">Actual</option><option value="td">TDs</option><option value="notd">No-TD pts</option><option value="miss">Proj miss</option><option value="avg">Average</option><option value="week">Week</option></select></div>
+        <div class="ctl"><label class="ctl-label" for="fitPlayersY">Y</label><select id="fitPlayersY"><option value="proj">Projected</option><option value="actual" selected>Actual</option><option value="td">TDs</option><option value="notd">No-TD pts</option><option value="miss">Proj miss</option><option value="avg">Average</option><option value="week">Week</option></select></div>
+        <div class="ctl"><label class="ctl-label" for="fitPlayersBy">Colour</label><select id="fitPlayersBy"><option value="none" selected>None</option><option value="position">Position</option><option value="team">Team</option><option value="week">Week</option><option value="td">TDs</option><option value="share">TD share</option><option value="proj">vs proj</option><option value="lineup">Lineup</option><option value="result">Result</option></select></div>
+      </div>
         <div class="stat-row fit-stats">
           <div class="stat" tabindex="0"><div class="k">R&sup2;</div><div class="v" id="fitPlayersR2">&mdash;</div></div>
           <div class="stat" tabindex="0"><div class="k">Off perfect</div><div class="v" id="fitPlayersGap">&mdash;</div></div>
@@ -583,6 +576,11 @@ div.panel-note > p:last-child { margin-bottom: 0; }
       </div>
     </div>
     <p class="panel-note pvn-msg" id="preNowMsg" hidden></p>
+      <div class="dg-ctl" id="preNowDots">
+        <div class="ctl"><label class="ctl-label" for="preNowX">X</label><select id="preNowX"><option value="pre" selected>Preseason</option><option value="avg">Season</option><option value="rest">Rest</option><option value="diff">Change</option></select></div>
+        <div class="ctl"><label class="ctl-label" for="preNowY">Y</label><select id="preNowY"><option value="pre">Preseason</option><option value="avg" selected>Season</option><option value="rest">Rest</option><option value="diff">Change</option></select></div>
+        <div class="ctl"><label class="ctl-label" for="preNowBy">Colour</label><select id="preNowBy"><option value="position" selected>Position</option><option value="team">Team</option><option value="change">Change</option></select></div>
+      </div>
     <div class="pvn-swap">
       <div class="chart pvn-chart" id="chartPreNow"></div>
       <div class="table-scroll pvn-list" id="preNowList" aria-hidden="true" inert>
@@ -606,15 +604,16 @@ div.panel-note > p:last-child { margin-bottom: 0; }
     <h2>Score spread by team</h2>
     <p class="lede">How much each team&rsquo;s score moves week to week. The box is its middle half of weeks; the line is its median.</p>
     <p class="panel-note warn-line" id="boxEarly" hidden></p>
-    <div class="row mb-12">
-      <div class="segmented seg-sm" id="spreadView" role="group" aria-label="Score spread, shown as">
-        <button type="button" data-view="boxes" class="on" aria-pressed="true">Boxes</button>
-        <button type="button" data-view="dots" aria-pressed="false">Every week as a dot</button>
+      <div class="dg-ctl">
+        <div class="ctl"><label class="ctl-label" for="spreadView">Show</label><select id="spreadView"><option value="boxes" selected>Boxes</option><option value="dots">Dots</option></select></div>
+        <div class="ctl"><label class="ctl-label" for="spreadScores">Scores</label><select id="spreadScores"><option value="own" selected>Own</option><option value="opp">Opponent</option></select></div>
+        <div class="ctl"><label class="ctl-label" for="spreadBy">Colour</label><select id="spreadBy"><option value="team" selected>Team</option><option value="result">Result</option><option value="luck">Luck</option><option value="proj">vs proj</option><option value="week">Week</option></select></div>
+        <div class="ctl"><label class="ctl-label" for="spreadSort">Sort</label><select id="spreadSort"><option value="median" selected>Median</option><option value="average">Mean</option><option value="steady">Steady</option><option value="wins">Wins</option></select></div>
       </div>
-    </div>
     <div class="chart" id="chartBox"></div>
     <details class="explain">
       <summary>How to read it</summary>
+      <div class="panel-note" id="spreadNote"></div>
       <p class="panel-note">
         Dots are outlier weeks beyond 1.5&times; the interquartile range (the width
         of the box).
