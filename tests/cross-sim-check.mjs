@@ -162,7 +162,7 @@ ok('the Schedule page boots on the stub', !sched.boot, sched.boot);
 ok('the Summary page boots on the stub', !summ.boot, summ.boot);
 
 if (!sched.boot && !summ.boot) {
-  const a = sched.calls[sched.calls.length - 1];
+  const a = sched.calls[0];
   const b = summ.calls[summ.calls.length - 1];
   ok('the Schedule page simulated', Boolean(a), JSON.stringify(sched.calls.length));
   ok('the Summary page simulated', Boolean(b), summ.status);
@@ -215,7 +215,7 @@ if (!sched.boot && !summ.boot) {
     Number.isFinite(pw) && Math.abs(Number(f.expected) - pw) < 0.15, `${f.expected} vs ${pw}`);
 
   const bare = child('schedule', { wire: false });
-  const c = bare.calls ? bare.calls[bare.calls.length - 1] : null;
+  const c = bare.calls ? bare.calls[0] : null;
   ok('the floor really reaches the simulation: without the wire the remaining games project differently',
     Boolean(a && c) && !same(a.games, c.games), bare.boot || '');
   ok('the Schedule simulation note states the floor, for that week (rule 7)',
@@ -249,7 +249,7 @@ if (!sched.boot && !summ.boot) {
   const full = child('schedule', { runs: 100000 });
   ok('the Schedule page boots at 100,000 runs', !full.boot, full.boot);
   if (!full.boot) {
-    const c100 = full.calls[full.calls.length - 1];
+    const c100 = [...full.calls].reverse().find((c) => c.runs === 100000) || full.calls[full.calls.length - 1]; // the Rest of season box simulates after it, at 10,000
     ok('and really ran 100,000', Boolean(c100) && c100.runs === 100000, String(c100 && c100.runs));
     ok('AT THE SAME RUN COUNT every manager’s title % is IDENTICAL on the two pages',
       names.length === 10 && names.every((n) => full.title[n] === summ.title[n]),
