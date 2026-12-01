@@ -30,9 +30,7 @@ The three 2026-10-08 entries: `docs/archive/chat-2026-11-30.md` (moved verbatim 
 
 ## 2026-10-15 (evening) — Trade audit Phase 4 + phone cards
 - **Asked:** "what's next?" → question box on plan questions d/e/f. Answers: d "Rest of season (Recommended)"; e "Free cut first, Value breaks ties"; f "whatever you reccommend" (took it as: cards on phone, laptop table unchanged). Then "prepare md files for chat reset".
-- **Built (5 builders, one wave, live by 20c51a7):** free cut first e8af732; K/DST floor by ROS ÷ games left 7f37424 (touches `js/season.js` `fetchFloors` for byes); 💎/🪙 gap max(2, 6.7/√games) + injury-shortened games dropped + Trade chances whole % 3255389 (also `js/espn.js`, `js/season.js` games-played, `waivers.html` key); phone cards CSS-only in trade.html 2a7255f. 2-for-1 fill built (5c81f32) but NOT merged — measured 0 change (floor already prices the slot). Manager fixes: tr-test chance checks at whole %, pop-up points back to tenths (95cb3ae); Suggested-order failure root-caused by a 6th builder — the code was right ("Don't finish last": the two −6.4 rows raise last-place chance), test now guard-aware, goal cell `data-gain` (1649e39).
-- **Verified how:** each builder fail-first; tr-test 1288/0 on 1649e39 (local, ~20 min); test-trade-cut 3254, test-floor-ros 26, test-floor 113, test-outlook-mark 92, test-list-order 129, test-cloud-wiring 356; phone card screenshot 393 (WebKit, demo) looked at; laptop finder pixel-diff 0; live files checked by fetch (trade.js cut text, floor.js, `data-gain`). Measured on 1241838: K floor 10.85→10.09, kicker slots floored 87%→66%, players marked 43%→21%.
-- **Trouble:** every second push within minutes cancels the gated `tests` run → hook says "deploy FAILED (cancelled)"; `deploy-now` had published; confirmed by fetching live files. Worktree removal "Permission denied" (OneDrive) — left for the weekly sweep.
+- **Built, verified, trouble:** in full in `docs/archive/chat-2026-12-01.md` (this file before the 12-01 trim).
 - **Open (Tim's):** first trade card still ~2.6 screens down (controls above it); Schedule/Decisions chances still to the tenth; card look + Phase 4 wording are Claude's; per-player week lock and availability discount need his go; question g.
 
 ## 2026-10-16 — Playoffs page, name → trade, suggestion rules, projection recheck
@@ -228,3 +226,10 @@ The three 2026-10-08 entries: `docs/archive/chat-2026-11-30.md` (moved verbatim 
 - **Built:** commits 2fb9015 (extension 0.6.0, guards, shared cores), 22c654d (Notifications switches + lines, bridge calls); `docs/autopilot-plan.md` (his words, what was not built).
 - **Verified how:** suites in the Status line (broken on purpose and caught: 39 workers, 14 site copies, 8 bridges); no test reaches ESPN's write host. Headless 393 + 1440 (demo; a made-up extension on 1241838); popup in headless Chrome.
 - **Open:** every label and line is Claude's wording; nothing was ever sent to ESPN; Tim must reload the extension and turn the switches on. Full: 11-30 progress archive, "Tenth trim".
+
+## 2026-11-30 → 12-01 — December wave + Start avg (manager chat, builders)
+- **Asked:** "build all the improvements you genuenily think should be built."; a Start avg plan, then "alright go ahead and build it as recommended. Also implement it somehow into the draft room though …"; "you're only having 1 agent right now … I think we can handle a lot more, right?" (one at a time lifted: cap 5 builders).
+- **Built + live:** Playoff race 812c9a9, playoff stash Gain d0cec4d, Autopilot practice + History 65bd435 (extension 0.7.0). Running: Start avg (ff-start-avg), Since you last looked (ff-since), Where wins come from (ff-wins). To do: ESPN's projections (F; after Start avg, shares Stats).
+- **Told wrong, then corrected:** rule 21 (K, D/ST, Value < 1) is about trades; the stash table drops its Value < 1 bar, K and D/ST stay out. A played flag exists (stat 210).
+- **Verified how:** practice on merged main: autopilot 250, worker 338, practice 119, extension 384, bridge-lineup 99, auto-lineup 91, notify 225, text-audit 12; manager read `background.js` + `practice.js` and found no write path; live files curl-equal.
+- **Trouble:** force-removing `wt/fantasy-football-base` followed a node_modules junction and emptied the main checkout's `tests/node_modules`; `npm ci` restored it, no tracked file lost.
