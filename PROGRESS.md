@@ -95,7 +95,7 @@ Choices Claude made and Tim hasn't confirmed, in full: `docs/archive/progress-20
 - Earlier: Trade audit question g; phone first trade card ~2.6 screens down; Schedule/Decisions sim chances still to the tenth; per-player current-week lock (reverses D12); availability discount. Held ideas: D/ST streaming by sportsbook line, laptop-free weekly save, Trade finder on the phone, league-wide best/worst moves.
 
 ## Authorized next steps
-- **Nothing open is authorized (2026-10-28).** Every ask was built.
+- **2026-12-01 · Tim: "build all the improvements you genuenily think should be built."** → `docs/december-wave-plan.md` A–G, one builder at a time.
 - Not authorized: 5a, the rest of 5b, Phase 6, the 2026-10-09 cross-page ideas.
 - Pages Source = GitHub Actions: the gated `tests` run publishes only when green; `deploy-now.yml` publishes at once (used after every push).
 
