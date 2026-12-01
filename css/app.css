@@ -2558,3 +2558,20 @@ details.nt-hist { flex: none; margin: 0 0 8px; padding-top: 0; border-top: none;
 .pw-table td.pw-on { font-weight: 650; }
 .pw-table td.pw-on span { border-bottom: 1px solid var(--accent); }
 .pw-table td.pw-off { color: var(--dim); }
+
+/* SYNERGY (Players page, 2026-12-01, js/synergy-page.js). Ten rows, whichever
+ * ten the sort puts first: the box never scrolls. */
+#synPanel [hidden] { display: none; }
+#synPanel .ctl select { width: 100%; }
+.syn-table { width: auto; min-width: min(100%, 460px); }
+.syn-table tbody tr:nth-child(n + 11) { display: none; }
+table.syn-table .syn-own { text-align: left; }
+table.syn-table.syn-free .syn-own { display: none; }
+.syn-table td[data-syn] { cursor: help; }
+.syn-back { margin: 0 0 10px; font-size: 13px; color: var(--dim); }
+.syn-back b { color: var(--text); font-weight: 600; }
+.syn-card td small { display: block; font-size: 10px; color: var(--dim); line-height: 1.1; }
+table.syn-card tfoot td.name { border-right: none; }
+.syn-card td.syn-on { font-weight: 650; }
+.syn-card td.syn-on span { border-bottom: 1px solid var(--accent); }
+@media (max-width: 760px) { .syn-table { width: 100%; min-width: 0; } }

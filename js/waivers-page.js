@@ -135,6 +135,8 @@ import { byePastOf, byePastHtml } from './bye-past.js';
 import * as projHistory from './proj-history.js';
 import * as playerHistory from './player-history.js';
 import { searchPlayers } from './value-measure.js';
+// The Synergy box (Tim, 2026-12-01), drawn off what this page holds.
+import * as synergy from './synergy-page.js';
 import { weekRun, runHtml } from './player-card.js';
 
 const $ = (id) => document.getElementById(id);
@@ -3486,6 +3488,7 @@ function render() {
   // An open row shows the man's own Value: ask for them once (no-op otherwise).
   ensurePlayerValues();
   renderAnalysis();
+  synergy.draw({ state, weeks: allWeeks(), isPlayoff, team: myTeamId(), proj: paProj, past: pastOf, underWay: weekUnderWay });
 }
 
 // ------------------------------------------------------- player analysis
