@@ -124,9 +124,9 @@ const C = man(103, 'C', 'WR', [30, 30, 6, 6]);
   eq(stash({ players: inIr }).of(A).drop?.name, 'Te', 'a man in an IR slot is never the drop');
   setIrSlots(null);
 }
-// Rule 21.
-eq([['K', 9], ['DST', 9], ['WR', 0.9], ['WR', 1], ['WR', null], ['QB', 4]].map(([position, v]) => stashBarred({ position }, v)),
-  [true, true, true, false, false, false], 'RULE 21: no K, no D/ST, no Value under 1 (an unknown Value is not under 1)');
+// K and D/ST stay out; a low Value does not bar a man here (Tim's Value rule is about trades).
+eq(['K', 'DST', 'WR', 'QB', 'RB', 'TE'].map((position) => stashBarred({ position }, 0)),
+  [true, true, false, false, false, false], 'no K and no D/ST is suggested; a Value under 1 is');
 
 // ===========================================================================
 // 2. Random squads at the real size, against trying every drop by hand
@@ -244,7 +244,8 @@ eq([['K', 9], ['DST', 9], ['WR', 0.9], ['WR', 1], ['WR', null], ['QB', 4]].map((
   ok(/Weeks 13–14 without Te0$/.test(card(101)), 'page: the regular weeks without him', card(101));
   eq(text(107), `+${(2 * n).toFixed(1)}`, 'page: the OUT arrival gains the same');
   ok(/Open IR slot/.test(card(107)), 'page: and takes the open IR slot', card(107));
-  eq([text(108), text(109), text(1), text(501)], ['—', '—', '—', '—'], 'page: a dash for a Value under 1, a K, a man of yours and a taken one');
+  eq(text(108), `+${(2 * n).toFixed(1)}`, 'page: A FREE AGENT WITH A VALUE UNDER 1 IS PRICED');
+  eq([text(109), text(1), text(501)], ['—', '—', '—'], 'page: a dash for a K, a man of yours and a taken one');
   eq(asked, [floorWeek(normalizeSchedule(schedule, { isDemo: false }))], 'page: the floors are asked for once, for the week the page itself reads them for');
 }
 console.log(`\ntest-playoff-stash: ${pass} passed, ${fail} failed`);

@@ -146,7 +146,7 @@ const SUITES = [
   ['cross-sim-check.mjs', 'Summary and Schedule simulate with identical inputs'],
   ['home-winpct-check.mjs', 'Home and Schedule quote the same win chance for the same game'],
   ['test-waiver-gain.mjs', 'Gain on the Players page: an add-and-drop priced by the Trade engine, against a brute force, and the prune proved'],
-  ['test-playoff-stash.mjs', 'Gain on the Playoffs page: the playoff weeks only, over the floor, an open spot, the drop and its regular-season cost, rule 21'],
+  ['test-playoff-stash.mjs', 'Gain on the Playoffs page: the playoff weeks only, over the floor, an open spot, the drop and its regular-season cost, no K or D/ST'],
   ['wv-test.mjs', 'the waiver-wire page'],
   ['cmp-check.mjs', 'the waiver page compared against your own roster'],
   ['wv-start-check.mjs', 'Players: the Analysis page’s Who to start box above the free agents, for the position picked — the shared renderer’s rows, and nothing asked of ESPN'],

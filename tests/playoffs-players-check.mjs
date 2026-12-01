@@ -492,13 +492,13 @@ click('#poShowToggle button[data-show="value"]');
     const p = pool.find((q) => q.playerId === id);
     const byWeek = Object.fromEntries((values.weeks || []).map((w) => [w, at(p, w)]));
     const v = values.lookup(id) ?? valueMod.playerValue(BASE, p.position, byWeek, values.weeks || [], null);
-    if (p.position === 'K' || p.position === 'DST' || (v !== null && v < 1)) {
+    if (p.position === 'K' || p.position === 'DST') {
       barred++;
-      if (p.position !== 'K' && p.position !== 'DST') low++;
       if (txt !== '—') wrong ||= `${p.name} barred (${p.position}, ${v}) but prints ${txt}`;
       continue;
     }
     seen++;
+    if (v !== null && v < 1) low++;
     const all = mine.concat([p]);
     const want = r1(Math.max(0, Math.max(...all.map((o) => total(all.filter((q) => q !== o), PO))) - now));
     if (want > 0) pos++; else zero++;
@@ -507,8 +507,8 @@ click('#poShowToggle button[data-show="value"]');
   }
   eq(dashed, rostered.size, 'Gain: a dash for every taken man, yours included');
   eq(same, seen, `Gain: every available man prints the best any drop could give ${wrong}`);
-  eq(wrong, '', 'Gain: RULE 21: K, D/ST and a Value under 1 print a dash');
-  ok(barred > 10 && low > 0, 'Gain: the sample wire has men rule 21 bars, some on Value alone', `${barred}/${low}`);
+  eq(wrong, '', 'Gain: K and D/ST print a dash, a Value under 1 does not');
+  ok(barred > 10 && low > 0, 'Gain: the sample wire has kickers and defenses to bar, and men under 1 to price', `${barred}/${low}`);
   ok(seen > 0 && pos > 0, 'Gain: and men who gain', `seen ${seen} pos ${pos} zero ${zero}`);
   console.log(`  Gain: ${seen} priced, ${pos} above 0, ${zero} at 0, ${barred} barred`);
 

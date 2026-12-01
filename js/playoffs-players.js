@@ -405,7 +405,7 @@ async function mount(host, opts = {}) {
   /** His Value at the top of the card, looked up when it opens (as on Home). */
   let valueFor = null;
   function wireValue(demo) {
-    // Gain waits for the Values (who may be suggested, who is cut) and goes on without them.
+    // Gain waits for the Values (who is cut) and goes on without them.
     const token = state.token;
     const settled = (lookup) => {
       if (token !== state.token) return;
@@ -612,7 +612,7 @@ async function mount(host, opts = {}) {
   });
   /** A week with a finished game in it is locked (the Players page's rule). */
   const underWay = (w) => (state.held.get(w) || []).some((t) => (t.players || []).some((p) => p.done === true));
-  const gainable = (man) => man.ownerId === null && !stashBarred(man.p, state.values ? state.values(man.p.playerId) : null);
+  const gainable = (man) => man.ownerId === null && !stashBarred(man.p);
 
   /** Decide what Gain is about now; when that has changed, queue the free agents again. */
   function prepareGain() {
@@ -675,7 +675,7 @@ async function mount(host, opts = {}) {
     if (r.man.ownerId !== null) return `<td class="grouped gain">${dash}</td>`;
     if (g.why === 'wait') return '<td class="grouped gain wait">·</td>';
     if (!g.key) return `<td class="grouped gain">${dash}</td>`;
-    if (!gainable(r.man)) return `<td class="grouped gain" title="K, D/ST and players with a Value under 1 are not suggested.">${dash}</td>`;
+    if (!gainable(r.man)) return `<td class="grouped gain" title="K and D/ST are not suggested.">${dash}</td>`;
     const got = g.by.get(r.id);
     if (!got || g.queue.length) return '<td class="grouped gain wait">·</td>';
     if (!(got.total > 0)) {
@@ -1184,7 +1184,7 @@ async function mount(host, opts = {}) {
         'whose loss costs those weeks least (an open roster or IR spot is used first; the fullest squad in the league is taken as the ' +
         'roster size). Never below 0, and always points. No slot counts below the third-best free agent at its position. ' +
         'The preview names the drop and what your lineup loses without them in the regular weeks left. ' +
-        'K, D/ST and players with a Value under 1 are not suggested.',
+        'K and D/ST are not suggested.',
       lead('Avg') + 'Their season average so far: ESPN’s own figure, the one on their player card.',
       lead('Future and Playoff') + 'Their average projection over the regular-season weeks left ' +
         `(${weekRange(state.futureWeeks)}) and over the playoff weeks (${weekRange(state.poWeeks)}). ` +

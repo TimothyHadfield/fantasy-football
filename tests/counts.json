@@ -364,7 +364,7 @@
       "assertions": 164
     },
     "test-playoff-stash.mjs": {
-      "assertions": 39
+      "assertions": 40
     },
     "test-draft-review.mjs": {
       "assertions": 242

@@ -173,10 +173,9 @@ export function openSpots(teams, team) {
   return Math.max(0, Math.max(0, ...(teams || []).map(activeMen)) - activeMen(team));
 }
 
-/** Rule 21: no K, no D/ST and no man whose Value is under 1 is suggested. */
-export function stashBarred(p, value) {
-  return p.position === 'K' || p.position === 'DST' ||
-    (typeof value === 'number' && Number.isFinite(value) && value < 1);
+/** No K and no D/ST is suggested. (Rule 21's Value bar is about trades, not this list.) */
+export function stashBarred(p) {
+  return p.position === 'K' || p.position === 'DST';
 }
 
 /**
