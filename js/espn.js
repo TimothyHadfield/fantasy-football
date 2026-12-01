@@ -291,6 +291,33 @@ export async function fetchPlayersWeek(ids, week) {
 }
 
 /**
+ * SEVERAL WEEKS of the players asked, in one request per hundred: the same raw
+ * entries as `fetchPlayersWeek`, with every week's projected and scored line.
+ * Measured on 1241838, 2026-12-01: `filterStatsForCurrentSeasonScoringPeriodId`
+ * is the filter that carries them (TopScoringPeriodIds and additionalValue do
+ * not); 100 men's 17 weeks, 527 KB compressed, every line equal to the weekly
+ * read's. The Ranks filters keep most of the unused expert rankings out.
+ */
+export async function fetchPlayersWeeks(ids, weeks) {
+  const want = [...new Set((ids || []).map(Number).filter(Number.isFinite))].sort((a, b) => a - b);
+  const { season } = config;
+  const out = [];
+  for (let i = 0; i < want.length; i += PLAYER_IDS_PER_READ) {
+    const filter = { players: {
+      filterIds: { value: want.slice(i, i + PLAYER_IDS_PER_READ) },
+      filterStatsForCurrentSeasonScoringPeriodId: { value: weeks },
+      filterStatsForSourceIds: { value: [0, 1] }, filterStatsForSplitTypeIds: { value: [1] },
+      filterRanksForScoringPeriodIds: { value: [18] }, filterRanksForRankTypes: { value: ['PPR'] }, filterRanksForSlotIds: { value: [23] },
+    } };
+    const data = await leagueRead(['kona_player_info'], { filter });
+    for (const e of data?.players || []) {
+      out.push({ ...e, player: { ...e.player, stats: ((e.player && e.player.stats) || []).filter((s) => Number(s.seasonId) === Number(season)) } });
+    }
+  }
+  return out;
+}
+
+/**
  * ESPN's own preseason draft rank for the players asked: `{ playerId: rank }`.
  *
  * `draftRanksByRankType` rides on every `kona_player_info` entry (measured

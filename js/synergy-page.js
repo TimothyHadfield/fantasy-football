@@ -347,7 +347,7 @@ function paint() {
   $('synBack').hidden = !back;
 
   askBack(all, me);
-  if (seen && page.load && (coming.length || page.draft)) page.load(coming);
+  if (seen && page.load && coming.length) page.load(coming);
 
   const words = [];
   const early = preseason(all);

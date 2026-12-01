@@ -336,6 +336,73 @@ is(BACKUP_POS, ['QB', 'RB', 'TE'], 'not WR (several play at once), K or D/ST');
     is(rows().find((r) => r[0] === 'Same Bye')[1], '19.6', 'the line does not move as players go');
     at([1]);
     is(rows().every((r) => r[3] === 'M. One'), true, 'one pick');
+
+    // WITHIN REACH: the first 40 of the board, and at a position of yours ten at least.
+    {
+      const wide = [p(1, 'Mine One', 'QB', 340, 7), p(2, 'Mine Two', 'TE', 170, 5),
+        ...Array.from({ length: 12 }, (_, i) => p(200 + i, `Arm ${i}`, 'QB', 323 - i, 7)),
+        ...Array.from({ length: 60 }, (_, i) => p(300 + i, `Runner ${i}`, 'RB', 250 - i, 9)),
+        ...Array.from({ length: 12 }, (_, i) => p(400 + i, `End ${i}`, 'TE', 150 - i, 5)),
+        p(500, 'Late Gem', 'QB', 340, 6)];
+      const go = (mine, taken = []) => drawRoom({ players: wide, mine, available: wide.filter((x) => !mine.includes(x.id) && !taken.includes(x.id)), teams: 10, live: false, league: null, weeksOf: null });
+      const names = () => rows().map((r) => r[0]);
+      go([1, 2]);
+      is(names().includes('Late Gem'), false, 'the bottom of the board is not listed, however well he fits');
+      is([names().filter((n) => n.startsWith('Arm')).length, names().filter((n) => n.startsWith('End')).length], [12, 10], 'the men of the first 40, or ten at a position of yours');
+      is(/10 of 22/.test(el('synKey').textContent), true, 'and "10 of N" counts them');
+      go([1, 2], [400, 401, ...wide.slice(2, 4).map((x) => x.id)]);
+      is([names().includes('End 11'), names().includes('Late Gem')], [true, false], 'picks made: the next ones come into reach');
+      go([1, 2], wide.filter((x) => x.name.startsWith('Runner') || (x.name.startsWith('Arm') && x.id < 203)).map((x) => x.id));
+      is(names()[0], 'Late Gem', 'in reach: listed, and first');
+    }
+
+    // THE LOAD: nothing before a pick; then one request a position, all its weeks, one at a time, never inside the render.
+    {
+      const was = globalThis.fetch;
+      const asked = []; let open = 0; let most = 0; let silent = false;
+      globalThis.fetch = async (url, o = {}) => {
+        const filter = JSON.parse((o.headers && (o.headers['x-fantasy-filter'] || o.headers['X-Fantasy-Filter'])) || 'null');
+        asked.push({ url: String(url), filter }); most = Math.max(most, ++open);
+        await new Promise((r) => setTimeout(r, 5));
+        open--;
+        const ids = (filter && filter.players.filterIds.value) || [];
+        const body = /kona_player_info/.test(url) ? { players: ids.map((id) => ({ id, player: { id, fullName: 'x', proTeamId: 1, defaultPositionId: 1,
+          stats: silent ? [] : ALL.map((w) => ({ seasonId: 2026, statSourceId: 1, statSplitTypeId: 1, scoringPeriodId: w, appliedTotal: w === (id === 600 ? 3 : 4) ? 2 : 20, proTeamId: 0 }))
+            .concat({ seasonId: 2025, statSourceId: 1, statSplitTypeId: 1, scoringPeriodId: 1, appliedTotal: 99, proTeamId: 0 }).reverse() } })) }
+          : { settings: { proTeams: [], scheduleSettings: {} }, schedule: [], teams: [], members: [], status: {} };
+        return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body), headers: { get: () => null } };
+      };
+      const real = [p(800, 'Foot', 'K', 150, null), ...Array.from({ length: 12 }, (_, i) => p(600 + i, `Arm ${i}`, 'QB', 340 - i, null)), p(700, 'End', 'TE', 170, 5), ...Array.from({ length: 3 }, (_, i) => p(701 + i, `End ${i}`, 'TE', 160 - i, 5))];
+      const go = (mine, n = 1) => drawRoom({ players: real, mine, available: real.filter((x) => !mine.includes(x.id)), teams: 10, live: true,
+        league: { leagueId: String(9000 + n), season: 2026 }, weeksOf: () => ({ weeks: ALL, poWeeks: [15, 16, 17], finished: [], currentWeek: 1 }) });
+      const pool = () => asked.filter((a) => /kona_player_info/.test(a.url));
+      const rest = async () => { for (let i = 0; i < 60; i++) await new Promise((r) => setTimeout(r, 10)); };
+      go([]); await rest();
+      is(asked.length, 0, 'no pick: nothing is asked');
+      go([600]);
+      is(asked.length, 0, 'the render itself asks nothing');
+      await rest();
+      is(pool().length, 1, 'one request for the position, all seventeen weeks');
+      is(pool()[0]?.filter.players.filterStatsForCurrentSeasonScoringPeriodId.value.length, 17, 'every week in it');
+      go([600]); await rest();
+      is(pool().length, 1, 'the next render asks nothing again');
+      go([600, 700]); await rest();
+      is([pool().length, asked.length < 12, most], [2, true, 1], 'a new position: one more, one at a time');
+      // week 1 last year was 99: never read. Arm 0 has his 2 in week 3, everybody else in week 4: Together 20 flat,
+      // Random (289 x 20 - 18) / 289 = 19.94 -> 19.9, Synergy +0.1. No bye, so no line.
+      is(rows().find((r) => r[0] === 'Arm 1')?.slice(1, 3), ['20.0', '+0.1'], 'the weeks read, by hand');
+      silent = true;
+      go([600, 700, 800]); await rest();
+      const failed = asked.length; (await import(moduleUrl('js/espn.js'))).clearReadCache();
+      go([600, 700, 800]); await rest();
+      is([failed > 3, asked.length === failed], [true, true], 'a position that cannot be read is not asked for again at every render');
+      go([600], 2); await rest();
+      is(/byes only/.test(el('synKey').textContent), true, 'ESPN sends no weeks: byes only, and said');
+      const n = asked.length;
+      go([600], 2); await rest();
+      is(asked.length, n, 'and it is not asked again at every render');
+      globalThis.fetch = was;
+    }
   }
 }
 console.log(fail ? `\n${fail} of ${pass + fail} failed` : `All ${pass} assertions passed`);

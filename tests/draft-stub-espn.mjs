@@ -100,6 +100,20 @@ export async function fetchPlayersWeek(ids, week) {
   return out;
 }
 
+// The Synergy box's read (js/synergy-draft.js), counted apart: it is not "Our draft"'s.
+export async function fetchPlayersWeeks(ids, weeks) {
+  const { players, playerIds } = calls;
+  const men = new Map();
+  for (const w of weeks) {
+    for (const e of await fetchPlayersWeek(ids, w)) {
+      if (men.has(e.id)) men.get(e.id).player.stats.push(...e.player.stats);
+      else men.set(e.id, e);
+    }
+  }
+  Object.assign(calls, { players, playerIds, synergy: (calls.synergy || 0) + 1 });
+  return [...men.values()];
+}
+
 // The connection bar's probe: no league answers in the harness.
 export async function fetchLeague() {
   throw new Error('no network in the harness');

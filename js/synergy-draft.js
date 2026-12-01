@@ -6,10 +6,15 @@
 // you have a pick. This file only finds the weekly projections.
 //
 // WHERE THEY COME FROM. The room's pool carries season totals, so the league
-// being followed, else the one connected, is read: one request a week for each
-// position you own (READ men at most), once the box is on screen, kept six
+// being followed, else the one connected, is read: one request for each position
+// you own (READ men, every week; the waiver line needs the depth), from your
+// first pick there on, one at a time and after the room has drawn, kept six
 // hours. On a synced copy, with no league, or if ESPN refuses, the season's
 // projection is spread evenly and only byes separate players.
+//
+// WHO IS LISTED: the players you could reasonably take now. The first RANGE of
+// the room's own board, and at each position you own the next on it until there
+// are DEEP. So a late-round player cannot top round 2.
 
 import * as espn from './espn.js';
 import * as season from './season.js';
@@ -21,6 +26,10 @@ import { draw } from './synergy-page.js';
 /** How deep each position is read, the best first. Under 100 with your picks: one request. */
 const READ = { QB: 40, RB: 84, WR: 90, TE: 40, K: 32, DST: 32 };
 const BASELINE_POSITIONS = { 1: 'QB', 2: 'RB', 3: 'WR', 4: 'TE', 5: 'K', 16: 'DST' };
+/** How far down the board the list reaches, and the fewest at a position you own. */
+const RANGE = 40;
+const DEEP = 10;
+const RETRY_MS = 60 * 1000;
 const KEEP = 'ff.syndraft.1';
 const FRESH_MS = 6 * 60 * 60 * 1000;
 const FLAT_WEEKS = Array.from({ length: 17 }, (_, i) => i + 1);
@@ -83,31 +92,33 @@ async function open(mineData, lg) {
 
 async function readPos(d, lg, ids) {
   const got = new Map(ids.map((id) => [id, { byWeek: {}, team: null }]));
-  const one = async (week) => {
-    espn.configure(lg);
-    for (const e of await espn.fetchPlayersWeek(ids, week)) {
+  espn.configure(lg);
+  let any = false;
+  for (const e of await espn.fetchPlayersWeeks(ids, d.weeks)) {
+    for (const week of d.weeks) {
       const l = espn.parsePlayerWeek(e, week);
       const m = got.get(Number(l.playerId));
       if (!m) continue;
       m.byWeek[week] = [num(l.projected), l.gameTeam ?? null];
       m.team = num(e.player && e.player.proTeamId);
+      if (num(l.projected) !== null) any = true;
       // Somebody has played in a week that is not over: it has begun.
       if (l.played === true && !d.finished.includes(week)) d.underWay = week;
     }
-  };
-  for (let i = 0; i < d.weeks.length; i += 2) await Promise.all(d.weeks.slice(i, i + 2).map(one));
+  }
+  if (!any) throw new Error('ESPN sent no weekly projections.');
   return got;
 }
 
 /** Read what my positions lack; one at a time. Drawn again as each lands. */
 async function load() {
   const d = data;
-  if (d.busy || d.flat) return;
   const lg = room.league;
+  if (d.busy || d.flat || !lg || !mine().length || Date.now() - (d.failed || 0) < RETRY_MS) return;
   if (d.ready && !positions().some((pos) => lacking(pos).length)) return;
   d.busy = true;
   try {
-    if (!lg || (typeof season.cloudSource === 'function' && await season.cloudSource())) { d.flat = true; return; }
+    if (typeof season.cloudSource === 'function' && await season.cloudSource()) { d.flat = true; return; }
     if (!d.ready) { await open(d, lg); d.ready = true; }
     for (let i = 0; i < 6 && d === data; i++) {
       const pos = positions().find((p) => lacking(p).length);
@@ -119,11 +130,24 @@ async function load() {
       paint();
     }
   } catch {
+    d.failed = Date.now();
     if (!d.lines.size) d.flat = true; // ESPN would not say: byes are still known
   } finally {
     d.busy = false;
     if (d === data) paint();
   }
+}
+
+/** The players within reach at my positions, in the board's own order. */
+function inRange(want) {
+  const left = {};
+  for (const p of room.available.slice(0, RANGE)) left[p.pos] = (left[p.pos] || 0) + 1;
+  const seen = {};
+  return room.available.filter((p) => {
+    if (!want.has(p.pos)) return false;
+    seen[p.pos] = (seen[p.pos] || 0) + 1;
+    return seen[p.pos] <= Math.max(left[p.pos] || 0, DEEP);
+  });
 }
 
 function paint() {
@@ -150,7 +174,7 @@ function paint() {
   const at = (m, w) => (m.line ? m.line.byWeek[w] || null : null);
   const squad = [{ id: 'me', name: 'You', players: own.map(man) }];
   const pool = room.players.filter((p) => want.has(p.pos));
-  const free = new Set(room.available.map((p) => p.id));
+  const near = inRange(want);
   draw({
     draft: true, teams: room.teams, flat, busy: d.busy || !ready, team: 'me',
     linePool: pool.map((p) => ({ p: man(p), wire: true })),
@@ -162,10 +186,9 @@ function paint() {
       const l = at(m, w);
       return l ? { pre: l[0], gameTeam: l[1] } : null;
     },
-    load,
     state: {
       token: d.token, currentWeek: flat ? 0 : d.currentWeek, playedWeeks: flat ? [] : d.finished, byes: flat ? {} : d.byes, value: { base: null },
-      pool: new Map(pool.filter((p) => free.has(p.id)).map((p) => [p.id, man(p)])),
+      pool: new Map(near.map((p) => [p.id, man(p)])),
       rosterWeeks: new Map(ready ? weeks.map((w) => [w, squad]) : [[weeks[weeks.length - 1], squad]]),
       weekData: new Map(ready ? weeks.map((w) => [w, true]) : []),
     },
@@ -187,4 +210,6 @@ export function drawRoom(r) {
     if (kept) Object.assign(data, kept, { lines: new Map(kept.lines), done: new Set(kept.done) });
   }
   paint();
+  // After this render and whatever the pick still has to do.
+  setTimeout(load, 0);
 }
