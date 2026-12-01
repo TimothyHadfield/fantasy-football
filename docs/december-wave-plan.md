@@ -2,6 +2,18 @@
 
 **Status: AUTHORIZED, NOT BUILT (2026-11-30).** One builder at a time (Tim, 2026-11-30: "lighten the load"). Each phase ships on its own.
 
+## AFTER REVIEW (2026-11-30): this section overrides everything below it
+**Order: B, C, A, D, F, E. G is cut.** B is useless after the last regular-season week (14), and C matters before the playoffs.
+
+- **B.** "Your week" and who to root for come from the existing `bracket.rootGuide` (`bracket.js:404`), never a second calculation. Games under way are shown locked. Simulate with `SIM_SEED`, unpooled, and compare at 10,000. Test: forced wins exact; 0/100 only where no tie crosses the cut line (forced scores stay random). Bye can stay random.
+- **C.** `gainOf` with the playoff weeks; zero is the FLOOR (recorded exception), so call `fetchFloors`, `setIrSlots`, `setCutValue`. An open roster spot must not force a drop. Show what the drop costs in the remaining regular-season weeks.
+- **A.** Separate pure practice choosers with separate stored state (added to `cleanState`); never the real `runAuto*` with a fake write, which corrupts memory and `seen`. The practice function holds no reference to `postTransaction` or `writeUrl`. Turning permission on clears practice drop readings; test a flip mid-run both ways. Notifications must let a site switch turn on without the popup permission (0.7.0 only), with the greyed-out text replaced. `apOn` and the `test-autopilot-worker` assertions that expect nothing become "zero writes"; neither side on stays nothing at all. Practice adds 30-minute ESPN reads. Log: one lineup row a week, superseded until lock, only the final one scored; the existing pickup/drop/IR lists are not printed twice.
+- **D.** Home runs no simulation and has no executed transactions. Store every roster's ids and diff: wire to team = added, team to wire = dropped, team to team = "moved" (not proven a trade). An add then drop in between is missed: say so behind the ?. Odds only if every needed week is already held. TWO records, baseline and latest: compare with the baseline, rotate only when latest is 6 h old.
+- **F.** No played flag exists: "projected, scored 0" is its own group with that name. Rostered players only, said so. Top ten needs n of 5 or more, with n shown. (The "projection-drift" line below is wrong: that was a different feature.)
+- **E.** There is no all-play in `js/`: build it, and don't call it Luck. Lineup = actual vs the team's PROJECTION-best lineup scored on real points (`lineup-reasonable`), since hindsight-best is mostly luck. Compute Players independently and then test that the three sum (handle byes). The acquisition preview is cut: it needs the full Decisions read.
+- **G cut:** cards ignore the mouse (`css/app.css:834`), a Stats dot click already opens a page, and `#highlightTeam` is saved as "My team" (`stats-page.js:3592`). Highlight already follows a team.
+- Boxes: four new plus History. Little prose; explanations behind the ?; word ceilings are Tim's call.
+
 ## Tim's words
 - "what clear improvements do you think we could make to the fantasy app based on what you've inferred from my preferences and where we've been going with the projecT?"
 - After a list of ten: "build all the improvements you genuenily think should be built."
