@@ -11,7 +11,7 @@
 // is proj 0 (either BYE or injured) in the avg calculations."
 //
 // What is pinned:
-//   - the columns: Player · Pos · Tm · Owner · Avg · Future · Playoff ·
+//   - the columns: Player · Pos · Tm · Owner · Gain · Avg · Future · Playoff ·
 //     PO − Avg · then the playoff weeks, and NO regular-season week column;
 //   - Owner is a first name (and two owners sharing one get an initial);
 //   - Playoff and Future are means over EVERY week of their span with a 0
@@ -117,7 +117,7 @@ const heads = [...table.querySelectorAll('thead th')].map((th) => {
   clone.querySelectorAll('.sr-only, .po-tag').forEach((n) => n.remove());
   return clone.textContent.replace(/\s+/g, ' ').trim();
 });
-const FIXED = ['Player', 'Pos', 'Tm', 'Owner', 'Avg', 'Future', 'Playoff', 'PO − Avg', 'PO − Fut'];
+const FIXED = ['Player', 'Pos', 'Tm', 'Owner', 'Gain', 'Avg', 'Future', 'Playoff', 'PO − Avg', 'PO − Fut'];
 eq(JSON.stringify(heads.slice(0, FIXED.length)), JSON.stringify(FIXED), 'the columns, in order');
 eq(JSON.stringify(heads.slice(FIXED.length)), JSON.stringify(PO.map(String)), 'then exactly the playoff weeks');
 ok(!heads.some((h) => /^\d+$/.test(h) && !PO.includes(Number(h))), 'no regular-season week column', heads.join('|'));
@@ -360,6 +360,8 @@ const sample = [...rostered].filter((id) => {
 }).slice(0, 12);
 if (poZeroMen[0] && !sample.includes(poZeroMen[0]) && BASE.lines[cellText(rowOf(poZeroMen[0]), col('Pos'))]) sample.push(poZeroMen[0]);
 ok(sample.length >= 5, 'enough men to sample on Value', String(sample.length));
+// Gain (Tim, 2026-11-30) fills in after the paint, in slices: wait for the column.
+ok(await waitFor(() => !table.querySelector('td.gain.wait'), 20000), 'the Gain column fills in');
 const projHtml = table.querySelector('tbody').innerHTML;
 const projHead = table.querySelector('thead').innerHTML;
 
@@ -459,6 +461,79 @@ click('#poShowToggle button[data-show="value"]');
   eq(td ? Number(td.getAttribute('colspan')) : null, nHeads, 'and that row spans every column of the head');
   await going;
   host4.remove();
+}
+
+// ---------------------------------------------------------------- Gain
+// Tim, 2026-11-30: "Playoff stash list (players by gain to HIS lineup in weeks
+// 15–17, with who to drop)." The expected figure is brute force here: every man
+// tried as the drop, every playoff week filled, the best kept.
+{
+  click('#poShowToggle button[data-show="proj"]');
+  const { optimalLineup } = await import(url('js/forecast.js'));
+  const { slotsForLeague } = await import(url('js/trade.js'));
+  const { slotCountsFromLineups } = await import(url('js/projection.js'));
+  const slots = slotsForLeague(slotCountsFromLineups(anchorTeams));
+  const mine = anchorTeams[0].players;
+  const wireWk = new Map([...FUTURE, ...PO].map((w) => [w, new Map(demo.generateDemoFreeAgents(w).map((p) => [p.playerId, p.projected]))]));
+  const squadWk = new Map([...FUTURE, ...PO].map((w) => [w, new Map(demo.generateDemoWeekRosters(w).teams.flatMap((t) => t.players.map((p) => [p.playerId, p.projected])))]));
+  const poolIds = new Set(pool.map((p) => p.playerId));
+  const at = (p, w) => squadWk.get(w).get(p.playerId) ?? (poolIds.has(p.playerId) ? wireWk.get(w).get(p.playerId) : null) ?? null;
+  const total = (men, ws) => ws.reduce((t, w) => t + optimalLineup(men.map((p) => ({ ...p, projected: at(p, w) })), slots).total, 0);
+  const now = total(mine, PO);
+  const values = (await seasonMod.fetchPlayerValues({ demo: true })) || {};
+  const valueMod = await import(url('js/value.js'));
+  const sizes = anchorTeams.map((t) => t.players.filter((p) => p.lineupSlotId !== 21).length);
+  eq(Math.max(...sizes), sizes[0], 'the sample squad is full, so a drop is forced (the brute force below assumes it)');
+  let same = 0, seen = 0, pos = 0, zero = 0, dashed = 0, barred = 0, low = 0, wrong = '';
+  for (const tr of table.querySelectorAll('tbody tr[data-player]')) {
+    const id = Number(tr.getAttribute('data-player'));
+    const txt = strip(cellText(tr, col('Gain')));
+    if (rostered.has(id)) { if (txt === '—') dashed++; continue; }
+    const p = pool.find((q) => q.playerId === id);
+    const byWeek = Object.fromEntries((values.weeks || []).map((w) => [w, at(p, w)]));
+    const v = values.lookup(id) ?? valueMod.playerValue(BASE, p.position, byWeek, values.weeks || [], null);
+    if (p.position === 'K' || p.position === 'DST' || (v !== null && v < 1)) {
+      barred++;
+      if (p.position !== 'K' && p.position !== 'DST') low++;
+      if (txt !== '—') wrong ||= `${p.name} barred (${p.position}, ${v}) but prints ${txt}`;
+      continue;
+    }
+    seen++;
+    const all = mine.concat([p]);
+    const want = r1(Math.max(0, Math.max(...all.map((o) => total(all.filter((q) => q !== o), PO))) - now));
+    if (want > 0) pos++; else zero++;
+    if (txt === (want > 0 ? `+${want.toFixed(1)}` : '0')) same++;
+    else wrong ||= `${p.name} ${p.position} value ${v}: prints ${txt}, want ${want}`;
+  }
+  eq(dashed, rostered.size, 'Gain: a dash for every taken man, yours included');
+  eq(same, seen, `Gain: every available man prints the best any drop could give ${wrong}`);
+  eq(wrong, '', 'Gain: RULE 21: K, D/ST and a Value under 1 print a dash');
+  ok(barred > 10 && low > 0, 'Gain: the sample wire has men rule 21 bars, some on Value alone', `${barred}/${low}`);
+  ok(seen > 0 && pos > 0, 'Gain: and men who gain', `seen ${seen} pos ${pos} zero ${zero}`);
+  console.log(`  Gain: ${seen} priced, ${pos} above 0, ${zero} at 0, ${barred} barred`);
+
+  const cell = table.querySelector('td.gain[data-c="gain"]');
+  ok(Boolean(cell), 'Gain: a figure opens its preview');
+  if (cell) {
+    cell.dispatchEvent(new window.Event('mouseover', { bubbles: true }));
+    const card = document.getElementById('statCard');
+    const txt = card.textContent.replace(/\s+/g, ' ');
+    const name = /Drop (.*?)Wk/.exec(txt)?.[1];
+    const man = mine.find((p) => p.name === name);
+    ok(Boolean(man), 'Gain preview: names the man of YOURS to drop', txt);
+    ok(PO.every((w) => txt.includes(String(w))) && txt.includes(strip(cell.textContent)), 'Gain preview: a row a playoff week, ending on the figure', txt);
+    if (man) {
+      const cost = r1(total(mine.filter((p) => p !== man), FUTURE) - total(mine, FUTURE));
+      ok(txt.endsWith(`Weeks ${FUTURE[0]}–${FUTURE[FUTURE.length - 1]} without ${name}${sign(cost)}`),
+        'Gain preview: what that drop costs in the regular weeks left', `${txt} want ${sign(cost)}`);
+    }
+  }
+  // Sorting by it puts the gains first and the dashes last.
+  [...table.querySelectorAll('thead th')][col('Gain')].dispatchEvent(new window.Event('click', { bubbles: true }));
+  const sorted = [...table.querySelectorAll('tbody tr[data-player]')].map((tr) => strip(cellText(tr, col('Gain'))));
+  const nums = sorted.filter((t) => t !== '—').map((t) => Number(t.replace('+', '')));
+  ok(nums.length > 1 && nums.every((v, i) => !i || v <= nums[i - 1]), 'Gain sorts, best first', nums.slice(0, 5).join(' '));
+  ok(sorted.slice(nums.length).every((t) => t === '—'), 'and the dashes sink');
 }
 
 eq(fetchCalls.length, 0, 'the sample league asks the network for nothing');

@@ -13,7 +13,7 @@
 // So this is the Players page's Taken table (js/waivers-page.js, waivers.html)
 // with the regular-season week columns taken out and three averages put in:
 //
-//   Player · Pos · Tm · Owner · Avg · Future · Playoff · PO − Avg · PO − Fut · one column
+//   Player · Pos · Tm · Owner · Gain · Avg · Future · Playoff · PO − Avg · PO − Fut · one column
 //   per playoff week.
 //
 // THE DATA is the Players page's own reads, and no more of them: every week
@@ -48,7 +48,13 @@ import * as espn from './espn.js';
 import { savedConfig, onConnection } from './connection.js';
 // The ONE definition of the playoff weeks (the league's last regular week plus
 // one per round), shared with the Players and Schedule pages.
-import { playoffWeeks as leaguePlayoffWeeks } from './capture.js';
+import { playoffWeeks as leaguePlayoffWeeks, normalizeSchedule, floorWeek } from './capture.js';
+// GAIN (Tim, 2026-11-30: "Playoff stash list (players by gain to HIS lineup in
+// weeks 15–17, with who to drop)"): the Players page's engine, over the playoff
+// weeks. Always points, on Proj and on Value alike.
+import { playoffStash, openSpots, stashBarred } from './waiver-gain.js';
+import { slotsForLeague, setIrSlots, setCutValue } from './trade.js';
+import { slotCountsFromLineups } from './projection.js';
 import { heatScale, heatOf, heatMarkHtml } from './heat.js';
 import { enableSort, resort } from './sortable.js';
 // The site's one zero rule — a 0.00 is a bye, a man ruled out, or a real zero.
@@ -83,6 +89,9 @@ const INJURY = {
   QUESTIONABLE: { tag: 'Q', cls: 'warn', dim: false, why: 'ESPN lists this player as questionable.' },
   DAY_TO_DAY: { tag: 'DTD', cls: 'warn', dim: false, why: 'ESPN lists this player as day to day.' },
 };
+
+/** How long one slice of the Gain work may hold the page, in milliseconds (the Players page's). */
+const GAIN_SLICE_MS = 8;
 
 /** The word in the Owner column for a man nobody holds (the Players page's "Available players"). */
 const AVAILABLE = 'Available';
@@ -279,6 +288,10 @@ async function mount(host, opts = {}) {
     // own, as Analysis, Players and Trade do), and the league's frozen lines.
     show: SHOW_CHOICE(prefs.get('show', 'proj')),
     base: null,
+    anchorTeams: [],          // this week's squads, whole: yours is priced off them
+    floors: undefined,        // the positional floor; undefined while it is being read
+    values: undefined,        // playerId -> Value; undefined while being read, null for none
+    gain: { key: '', why: 'wait', weeks: [], regular: [], open: 0, by: new Map(), queue: [], timer: null, scale: null },
   };
 
   /** Proj | Value is on Value, and there are lines to measure from. */
@@ -320,6 +333,13 @@ async function mount(host, opts = {}) {
     state.error = '';
     state.read = { done: 0, of: 0 };
     state.base = null;
+    state.anchorTeams = [];
+    state.floors = undefined;
+    state.values = undefined;
+    if (state.gain.timer !== null) clearTimeout(state.gain.timer);
+    state.gain = { key: '', why: 'wait', weeks: [], regular: [], open: 0, by: new Map(), queue: [], timer: null, scale: null };
+    setIrSlots(null);
+    setCutValue(null);
   }
 
   /** Every week a column or an average needs: the regular weeks left, then the playoffs. */
@@ -365,6 +385,7 @@ async function mount(host, opts = {}) {
 
   /** Who is listed, and whose: the anchor week's squads, then the wire's men nobody holds. */
   function settleMen(anchorTeams, wireWeeks, avgOf) {
+    state.anchorTeams = anchorTeams || [];
     state.teams = (anchorTeams || []).map((t) => ({ id: t.id, name: t.name }));
     state.owners = firstNames(state.teams);
     for (const t of anchorTeams || []) {
@@ -384,18 +405,27 @@ async function mount(host, opts = {}) {
   /** His Value at the top of the card, looked up when it opens (as on Home). */
   let valueFor = null;
   function wireValue(demo) {
-    if (typeof season.fetchPlayerValues !== 'function') return;
+    // Gain waits for the Values (who may be suggested, who is cut) and goes on without them.
+    const token = state.token;
+    const settled = (lookup) => {
+      if (token !== state.token) return;
+      state.values = lookup;
+      setCutValue(lookup);
+      if (!state.loading) render();
+    };
+    if (typeof season.fetchPlayerValues !== 'function') { settled(null); return; }
     const cfg = demo ? {} : espn.getConfig();
     const key = demo ? 'demo' : `${cfg.leagueId}::${cfg.season}`;
     if (key !== valueFor) setValueSource(null);
     valueFor = key;
     let asked;
-    try { asked = season.fetchPlayerValues({ demo: Boolean(demo) }); } catch { return; }
+    try { asked = season.fetchPlayerValues({ demo: Boolean(demo) }); } catch { settled(null); return; }
     Promise.resolve(asked).then((v) => {
       // A FREE AGENT'S CARD TOO (2026-10-22): the Players page's rule, off the
       // weeks this page already holds for him — no request.
       if (valueFor === key && v && typeof v.lookup === 'function') setValueSource(value.withFreeAgents(v, freeMan(v.weeks)));
-    }).catch(() => {});
+      settled(v && typeof v.lookup === 'function' ? value.withFreeAgents(v, freeMan(v.weeks)) : null);
+    }).catch(() => { settled(null); });
   }
 
   /** A free agent's weeks as js/value.js `withFreeAgents` takes them; null until every week is read. */
@@ -422,6 +452,7 @@ async function mount(host, opts = {}) {
     loadLines(true);
     state.loading = true;
     state.leagueId = null;
+    state.floors = null;      // the sample league has none, as on the Players page
     render();
     const mod = await import('./demo-rosters.js');
     if (token !== state.token) return;
@@ -497,6 +528,8 @@ async function mount(host, opts = {}) {
     state.currentWeek = currentWeekOf(schedule);
     state.futureWeeks = weeks.filter((w) => w >= state.currentWeek);
     state.poWeeks = leaguePlayoffWeeks(schedule);
+    setIrSlots(Number.isInteger(schedule.irSlots) ? schedule.irSlots : null);
+    loadFloors(schedule);
     const need = neededWeeks();
     state.read = { done: 0, of: need.length * 2 };
     render();
@@ -549,6 +582,141 @@ async function mount(host, opts = {}) {
     if (token !== state.token) return;
     state.loading = false;
     render();
+  }
+
+  // --------------------------------------------------------------- the Gain column
+
+  /**
+   * The positional floor, for the week the page itself already read it for
+   * (js/playoffs-page.js): season.js keeps one read a week, so this is none.
+   */
+  function loadFloors(schedule) {
+    const token = state.token;
+    Promise.resolve()
+      .then(() => {
+        const w = floorWeek(normalizeSchedule(schedule, { isDemo: false }));
+        return w && typeof season.fetchFloors === 'function' ? season.fetchFloors(w) : null;
+      })
+      .then((got) => (got && got.size ? got : null), () => null)
+      .then((floors) => {
+        if (token !== state.token) return;
+        state.floors = floors;
+        if (!state.loading) render();
+      });
+  }
+
+  /** A man as the engine needs him, with what its IR rule reads. */
+  const gainMan = (p) => ({
+    playerId: p.playerId, name: p.name, position: p.position,
+    lineupSlotId: p.lineupSlotId, injuryStatus: p.injuryStatus,
+  });
+  /** A week with a finished game in it is locked (the Players page's rule). */
+  const underWay = (w) => (state.held.get(w) || []).some((t) => (t.players || []).some((p) => p.done === true));
+  const gainable = (man) => man.ownerId === null && !stashBarred(man.p, state.values ? state.values(man.p.playerId) : null);
+
+  /** Decide what Gain is about now; when that has changed, queue the free agents again. */
+  function prepareGain() {
+    const me = myTeamId();
+    const team = me === null ? null : state.anchorTeams.find((t) => String(t.id) === me) || null;
+    const toPrice = (w) => w >= state.currentWeek && !state.failed.has(w) && state.proj.has(w) && !underWay(w);
+    const weeks = state.loading ? [] : state.poWeeks.filter(toPrice);
+    const regular = state.loading ? [] : state.futureWeeks.filter(toPrice);
+    const g = state.gain;
+    g.why = state.loading ? 'wait'
+      : !team || !(team.players || []).length ? 'team'
+        : !weeks.length ? 'weeks'
+          : state.floors === undefined || state.values === undefined ? 'wait' : '';
+    const key = g.why ? '' : `${state.token}|${me}|${weeks.join(',')}`;
+    if (key === g.key) return;
+    if (g.timer !== null) clearTimeout(g.timer);
+    Object.assign(g, { key, weeks, regular, open: 0, by: new Map(), queue: [], timer: null, scale: null, stash: null });
+    if (!key) return;
+    const seen = new Map();   // the engine asks for one man's week many times over
+    const projFor = (p, w) => {
+      const at = `${p.playerId}|${w}`;
+      if (!seen.has(at)) seen.set(at, num(projOf(p.playerId, w)));
+      return seen.get(at);
+    };
+    g.open = openSpots(state.anchorTeams, team);
+    g.stash = playoffStash({
+      players: team.players.filter((p) => p.playerId !== null && p.playerId !== undefined).map(gainMan),
+      slots: slotsForLeague(slotCountsFromLineups(state.anchorTeams)),
+      weeks, regular, projFor, floors: state.floors, open: g.open,
+    });
+    g.queue = [...state.men.values()].filter(gainable);
+    g.timer = setTimeout(runGain, 0);   // after this paint, never inside it
+  }
+
+  /** One slice; the column is drawn, coloured and sorted once it is whole. */
+  function runGain() {
+    const g = state.gain;
+    g.timer = null;
+    const started = Date.now();
+    while (g.queue.length && Date.now() - started < GAIN_SLICE_MS) {
+      const man = g.queue.shift();
+      g.by.set(man.p.playerId, g.stash.of(gainMan(man.p)));
+    }
+    if (g.queue.length) { g.timer = setTimeout(runGain, 0); return; }
+    // Anchored at zero, so a plus is never red (the Players page's `gainScale`).
+    const gains = [...g.by.values()].map((r) => r.total).filter((v) => v > 0);
+    g.scale = gains.length > 1 ? heatScale([...gains, ...gains.map((v) => -v)]) : null;
+    table.querySelectorAll('tbody td.gain').forEach((td) => {
+      const r = view.rows.get(String(td.parentNode.getAttribute('data-player')));
+      if (r) td.outerHTML = gainCell(r);
+    });
+    resort(table);
+  }
+
+  const signed = (n) => (Math.abs(n) < 1e-9 ? '0' : (n > 0 ? '+' : '−') + Math.abs(n).toFixed(1));
+
+  function gainCell(r) {
+    const g = state.gain;
+    // Taken, yours, or a man the site does not suggest: nothing to add.
+    if (r.man.ownerId !== null) return `<td class="grouped gain">${dash}</td>`;
+    if (g.why === 'wait') return '<td class="grouped gain wait">·</td>';
+    if (!g.key) return `<td class="grouped gain">${dash}</td>`;
+    if (!gainable(r.man)) return `<td class="grouped gain" title="K, D/ST and players with a Value under 1 are not suggested.">${dash}</td>`;
+    const got = g.by.get(r.id);
+    if (!got || g.queue.length) return '<td class="grouped gain wait">·</td>';
+    if (!(got.total > 0)) {
+      return `<td class="grouped gain muted" data-v="0" title="Adding ${esc(r.p.name)} would not raise your lineup in ${weekRange(g.weeks)}.">0</td>`;
+    }
+    const heat = heatOf(got.total, g.scale);
+    return `<td class="grouped gain${heat ? ` ${heat.cls}` : ''}" data-v="${got.total}" data-c="gain">${signed(got.total)}${heatMarkHtml(heat)}</td>`;
+  }
+
+  function gainTitle() {
+    const g = state.gain;
+    if (g.why === 'team') return 'Pick your team on the Players page to see what adding each player would gain your lineup.';
+    return `Points your best lineup gains${g.key ? ` over ${weekRange(g.weeks)}` : ' over the playoff weeks'} if you add them` +
+      `${g.key && g.open > 0 ? ' to your open roster spot.' : ' and drop the man it costs least.'}`;
+  }
+
+  /** Who goes, then week by week, then what losing him costs before the playoffs. */
+  function gainCard(r) {
+    const g = state.gain;
+    const got = g.by.get(r.id);
+    if (!got || !(got.total > 0)) return null;
+    const sum = (pick) => round1(got.weeks.reduce((a, w) => a + pick(w), 0));
+    const href = got.drop ? playerHref(got.drop.playerId) : null;
+    const who = !got.drop ? (g.open > 0 ? 'Open roster spot' : 'Open IR slot')
+      : `Drop ${href ? `<a class="pref" href="${esc(href)}">${esc(got.drop.name)}</a>` : esc(got.drop.name)}`;
+    return {
+      title: r.p.name,
+      sub: `Gain, ${weekRange(g.weeks)}`,
+      tableHtml: `<div class="op-drop">${who}</div>` +
+        '<table class="sc-rows"><thead><tr><th class="num">Wk</th><th class="num">Now</th>' +
+        '<th class="num">With them</th><th class="num">+</th></tr></thead><tbody>' +
+        got.weeks.map((w) => `<tr><td class="num">${w.week}</td><td class="num">${fmt(w.before)}</td>` +
+          `<td class="num">${fmt(w.after)}</td><td class="num">${signed(w.delta)}</td></tr>`).join('') +
+        `</tbody><tfoot><tr class="sc-total"><td class="lbl">Total</td><td class="num">${fmt(sum((w) => w.before))}</td>` +
+        `<td class="num">${fmt(sum((w) => w.after))}</td><td class="num">${signed(got.total)}</td></tr>` +
+        (got.cost === null ? '' : `<tr><td class="lbl" colspan="3">${weekRange(g.regular).replace('week', 'Week')} without ${esc(got.drop.name)}</td>` +
+          `<td class="num">${signed(got.cost)}</td></tr>`) +
+        '</tfoot></table>',
+      href,
+      hrefLabel: got.drop ? `Open ${got.drop.name}` : null,
+    };
   }
 
   // --------------------------------------------------------------- rows
@@ -653,6 +821,7 @@ async function mount(host, opts = {}) {
   function render() {
     try {
       clearRuns('po');
+      prepareGain();
       renderControls();
       renderTable();
       renderStatus();
@@ -714,8 +883,8 @@ async function mount(host, opts = {}) {
     view = { rows: new Map(all.map((r) => [String(r.id), r])) };
 
     table.querySelector('thead').innerHTML = headHtml(weeks);
-    // Nine fixed columns (Player … PO − Fut, `headHtml`), then one per week.
-    const cols = 9 + weeks.length;
+    // Ten fixed columns (Player … PO − Fut, `headHtml`), then one per week.
+    const cols = 10 + weeks.length;
     const tbody = table.querySelector('tbody');
     if (!shown.length) {
       const why = state.loading ? 'Reading the league’s players…'
@@ -776,7 +945,8 @@ async function mount(host, opts = {}) {
        <th class="left" data-sort title="Their position.">Pos</th>
        <th class="left" data-sort title="Their NFL team.">Tm</th>
        <th class="left" data-sort title="Whose roster they are on this week, by first name.">Owner</th>
-       <th class="grouped" data-sort title="${avgTitle}">Avg</th>
+       <th class="grouped" data-sort title="${esc(gainTitle())}">Gain</th>
+       <th data-sort title="${avgTitle}">Avg</th>
        <th data-sort title="${futTitle}">Future</th>
        <th data-sort title="${poTitle}">Playoff</th>
        <th data-sort title="Playoff minus Avg, as printed: green = projected above their average in the playoffs.">PO − Avg</th>
@@ -881,7 +1051,8 @@ async function mount(host, opts = {}) {
       <td class="left" data-v="${POS_ORDER.get(p.position) ?? 9}">${esc(p.position)}</td>
       <td class="left">${esc(p.proTeam || '')}</td>
       ${ownerCell}
-      ${meanCell(r.avg, heat.avg, 'avg', 'grouped')}
+      ${gainCell(r)}
+      ${meanCell(r.avg, heat.avg, 'avg')}
       ${meanCell(r.future, heat.future, 'fut')}
       ${meanCell(r.playoff, heat.playoff, 'po', 'avg')}
       ${diffCell}
@@ -945,6 +1116,8 @@ async function mount(host, opts = {}) {
     const r = tr ? view.rows.get(String(tr.getAttribute('data-player'))) : null;
     if (!r) return null;
     switch (el.getAttribute('data-c')) {
+      case 'gain':
+        return gainCard(r);
       case 'avg':
         if (valueOn()) {
           return {
@@ -1007,6 +1180,11 @@ async function mount(host, opts = {}) {
     const parts = [
       lead('Who is listed') + 'Everyone on a roster this week, under their owner’s first name, and the ' +
         `${POOL_LIMIT} most-owned free agents — the Players page’s list — as “${AVAILABLE}”.`,
+      lead('Gain') + 'Available players only: points your best lineup gains over the playoff weeks if you add them and drop the man ' +
+        'whose loss costs those weeks least (an open roster or IR spot is used first; the fullest squad in the league is taken as the ' +
+        'roster size). Never below 0, and always points. No slot counts below the third-best free agent at its position. ' +
+        'The preview names the drop and what your lineup loses without them in the regular weeks left. ' +
+        'K, D/ST and players with a Value under 1 are not suggested.',
       lead('Avg') + 'Their season average so far: ESPN’s own figure, the one on their player card.',
       lead('Future and Playoff') + 'Their average projection over the regular-season weeks left ' +
         `(${weekRange(state.futureWeeks)}) and over the playoff weeks (${weekRange(state.poWeeks)}). ` +
@@ -1058,7 +1236,7 @@ async function mount(host, opts = {}) {
     });
   }
   // Best playoff average first (the Playoff column).
-  enableSort(table, { defaultIndex: 6 });
+  enableSort(table, { defaultIndex: 7 });
   wirePops(table, { selector: 'td[data-c]', card: cardFor });
   wireTips(table);
 
