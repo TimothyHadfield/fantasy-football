@@ -96,7 +96,8 @@ Choices Claude made and Tim hasn't confirmed, in full: `docs/archive/progress-20
 
 ## Authorized next steps
 - **2026-11-30 · Tim: "build all the improvements you genuenily think should be built."** → `docs/december-wave-plan.md` B, C, A, D, F, E (G cut; read its AFTER REVIEW first), one builder at a time.
-- Not authorized: Start avg (`docs/start-avg-plan.md`, planned 11-30, "before you build"), 5a, the rest of 5b, Phase 6, the 2026-10-09 cross-page ideas.
+- **2026-12-01 · Tim: "go ahead and build it as recommended. Also implement it somehow into the draft room"** → `docs/start-avg-plan.md`: preview, Player analysis, Draft page (first in the queue).
+- Not authorized: 5a, the rest of 5b, Phase 6, the 2026-10-09 cross-page ideas.
 - Pages Source = GitHub Actions: the gated `tests` run publishes only when green; `deploy-now.yml` publishes at once (used after every push).
 
 ## Standing instructions

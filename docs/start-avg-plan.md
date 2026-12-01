@@ -1,6 +1,14 @@
 # Start avg: what a player scores when you'd actually start them
 
-**Status: NOTHING IS BUILT (2026-11-30). Not authorized. Before building: run the plan-reviewer.**
+**Status: AUTHORIZED, NOT BUILT (Tim, 2026-12-01): "alright go ahead and build it as recommended. Also implement it somehow into the draft room though because it helps me understand the "perfect draft" better."** Scope: phase 1 plus the Draft page; the Players column stays unbuilt. Run the plan-reviewer first. This section wins over what follows.
+
+## Draft page and settled checks (2026-12-01)
+- **"Draft room" = the Draft page**, where Perfect draft lives (`js/draft-page.js`). Why it helps: Season value counts every week played, also the weeks nobody would have started the player, while Best worst week and Best avg week only count weeks they make the lineup by projection. Start avg shows that gap. Caveat for the ?: the lineup there is relative to the team's own roster, Start avg is against the league's line, so the two won't match exactly.
+- **What:** one column **Start** in the team's panel (Drafted, Own now and Perfect draft), beside Season, and a row "Start avg 14.2 (8)" in the board cell's preview. The column always prints the figure when known (a table with holes is harder to read); the preview keeps the hide rule only on the normal player card. No change to the Perfect draft's goals, order, totals, colours, steals or misses. No column in the live drafting room: season-to-season is untested.
+- **Counts `act` only with a real result.** `assemble` files a missing score as 0 (`finite(g.actual) ?? 0`, `squadWeek`), so it needs the played flag too, carried as its own field; don't change `act`, which Season value reads.
+- **Didn't play: settled, measured.** In public league 1241838 week 12, 31 of 186 finished roster lines scored 0, and only 4 of those have stat 210 = 1. Weekly lines carry it. Keep it as `played` true/false on the roster read; null where a line has no stats map (an older copy or cache): a projected-above-the-line 0 with `played` null is counted and the ? says so. Never drop a real 0.
+- **The name is free as far as one search showed.** ESPN's consistency ratings use "Start" for a week whose SCORE was good enough to start, a count after the fact. Ours is by PROJECTION. The ? says "by projection".
+- Stored copies: check the snapshot/cloud/cache shapes before adding a field, and keep an old copy readable. No Firestore schema change; a copy without `played` uses null.
 
 ## Tim's words (2026-11-30)
 "I'm curious about a specific new stat which would count only their scoring when they are proj over a certain amount (maybe at value level, or a little above), basically telling you how much they score when you actually start them, because if they score a lot when they're proj very little (when you don't start them) and then score a little when they're proj a lot (when you start them), then that's much worse than the other way around. Think about this stat and give me a plan of implementation before you build. I'm thinking of displaying it on previews and maybe many other sections like draft room, trade, and many more."
@@ -51,7 +59,7 @@ What that says:
 | Value, trade finder order and gains, win chances, Autopilot | | **Never, on this evidence** |
 
 ## How others built it
-Not searched. The nearest ideas known to Claude are "start-worthy week" and consistency rates; check before phase 1 so the name doesn't clash with a known stat.
+One web search (2026-12-01): no site defines this stat under this name. The nearest is ESPN's consistency ratings, whose "Start" is a week with a start-worthy score.
 
 ## How to build it
 - Pure `js/start-avg.js`: `startAvg({ rows, line })` → `{ start, under, n, nUnder }`. One function for every place, as with One Value.
