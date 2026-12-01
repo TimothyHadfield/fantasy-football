@@ -26,6 +26,8 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
 const posName = (p) => (p === 'DST' ? 'D/ST' : p);
 const signed = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toFixed(1)}`;
 const range = (ws) => (ws.length === 1 ? `Week ${ws[0]}` : `Weeks ${ws[0]}–${ws[ws.length - 1]}`);
+/** "Travis Etienne Jr." -> "T. Etienne Jr.": a column the phone has no room for. */
+const short = (p) => (p.position === 'DST' ? p.name.replace(/ D\/ST$/, '') : p.name.replace(/^(\S)\S* (?=\S)/, '$1. '));
 const plural = (n) => `${n} week${n === 1 ? '' : 's'}`;
 
 let page = null;      // what the last render handed over
@@ -336,7 +338,7 @@ function paint() {
     return `<tr data-id="${esc(m.p.playerId)}"><td class="name" data-syn>${esc(m.p.name)}${r.weeks < have.length ? ` <small>${plural(r.weeks)}</small>` : ''}</td>` +
       `<td class="num avg" data-syn data-v="${r.together}" tabindex="0">${r.together.toFixed(1)}</td>` +
       `<td class="num${heat ? ` ${heat.cls}` : ''}" data-syn data-v="${r.synergy}">${signed(r.synergy)}${heatMarkHtml(heat)}</td>` +
-      `<td class="syn-own">${esc(page.draft ? with_.p.name : m.owner || 'Free agent')}</td></tr>`;
+      `<td class="syn-own">${esc(page.draft ? short(with_.p) : m.owner || 'Free agent')}</td></tr>`;
   }).join('');
   resort(table);
 
@@ -360,6 +362,7 @@ function paint() {
     if ((me || page.draft) && !rows.length) words.push(page.draft && page.busy ? 'reading weeks…' : 'nobody to show');
     if (rows.length > 10) words.push(`10 of ${rows.length}`);
     if (unread.length) words.push(`${range(unread).toLowerCase()} not read`);
+    if (page.busy && rows.length) words.push('still reading');
     if (early && rows.length) words.push('waiver line estimated');
   } else {
     // The waiver line (byes and 0.0 weeks) comes after the page: 15 s+ on a first connect.

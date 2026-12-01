@@ -319,7 +319,7 @@ is(BACKUP_POS, ['QB', 'RB', 'TE'], 'not WR (several play at once), K or D/ST');
     at([1, 2]);
     is(el('synPanel').hidden, false, 'a pick: there');
     const got = rows();
-    is([got.find((r) => r[0] === 'Other Bye')?.[3], got.find((r) => r[0] === 'End One')?.[3]], ['Mine One', 'Mine Two'], 'every available player with the pick they fit');
+    is([got.find((r) => r[0] === 'Other Bye')?.[3], got.find((r) => r[0] === 'End One')?.[3]], ['M. One', 'M. Two'], 'every available player with the pick they fit');
     is([got.some((r) => r[0] === 'Back'), got.some((r) => r[0].startsWith('Mine'))], [false, false], 'no position of yours, and none of your own');
     const s = (n) => Number(got.find((r) => r[0] === n)[2].replace('−', '-'));
     is(s('Other Bye') > s('Same Bye'), true, 'another bye fits better than the same one');
@@ -335,7 +335,7 @@ is(BACKUP_POS, ['QB', 'RB', 'TE'], 'not WR (several play at once), K or D/ST');
     at([1], players.filter((x) => x.name.startsWith('Deep')).map((x) => x.id));
     is(rows().find((r) => r[0] === 'Same Bye')[1], '19.6', 'the line does not move as players go');
     at([1]);
-    is(rows().every((r) => r[3] === 'Mine One'), true, 'one pick');
+    is(rows().every((r) => r[3] === 'M. One'), true, 'one pick');
   }
 }
 console.log(fail ? `\n${fail} of ${pass + fail} failed` : `All ${pass} assertions passed`);
