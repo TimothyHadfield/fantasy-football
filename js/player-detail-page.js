@@ -179,7 +179,7 @@ function projHtml(m) {
   const line = note ? `<p class="pd-note">${esc(note)}</p>` : '';
   if (!hist.points.length && !hist.lines.length) return line;
   // No week they project has a number (out, then a bye): no graph, so no heading for it.
-  const lines = linesSvg(hist.lines, { width: w, height: 210 });
+  const lines = hist.lines.some((l) => l.pts.some((x) => x.proj !== null)) ? linesSvg(hist.lines, { width: w, height: 210 }) : '';
   return `${line}<h3>Future proj by week</h3><div class="pd-chart">${trendSvg(hist.points, { width: w, height: 210, fromWeek: from, toWeek: to })}</div>` +
     (lines ? `<h3>Each week’s proj over time</h3><div class="pd-chart">${lines}</div>` +
     '<p class="panel-note pa-key"><span class="pa-ramp" aria-hidden="true"></span> red = oldest saved week, green = now</p>' : '');

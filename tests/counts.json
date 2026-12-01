@@ -150,7 +150,7 @@
       "scenarios": 4
     },
     "taken-check.mjs": {
-      "assertions": 448,
+      "assertions": 450,
       "scenarios": 12
     },
     "link-check.mjs": {
@@ -350,7 +350,7 @@
       "assertions": 156
     },
     "pa-check.mjs": {
-      "assertions": 49,
+      "assertions": 106,
       "scenarios": 3
     },
     "proj-changes-check.mjs": {
