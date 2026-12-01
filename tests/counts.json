@@ -292,7 +292,7 @@
       "assertions": 595
     },
     "test-proj-accuracy.mjs": {
-      "assertions": 65
+      "assertions": 76
     },
     "stats-fit.mjs": {
       "assertions": 170

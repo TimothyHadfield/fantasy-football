@@ -162,9 +162,10 @@ export function drawProjAccuracy({ held, weeks, reading, demo, byes = null }) {
     '<strong>Avg miss</strong> = scored minus projected before the game. Below zero, ESPN was too high. ' +
       '<strong>Avg size</strong> = the same, ignoring the sign. <strong>Beaten</strong> = scored more than projected; ' +
       'a few big games lift the average, so under half is normal.',
-    '<strong>Could be chance</strong> = the 95% range of the average miss includes 0. The range treats each week as ' +
+    '<strong>Could be chance</strong> = not far enough from 0 to rule out luck, with the positions judged together ' +
+      '(Holm, 5%) and All judged alone. The 95% range on each is its own, so it can miss 0 and still be chance. It treats each week as ' +
       'one observation (Student&rsquo;s t, week-clustered), because one odd Sunday moves a whole position. ' +
-      'Even so, about one position in twenty passes by luck.',
+      'Judged this way, about one season in twenty would show any position as more than luck when none is.',
     `<strong>Too high</strong> and <strong>Too low</strong> = the ${TOP} players projected furthest too high and too low, ` +
       `with ${MIN_GAMES} or more games. Among this many players, some land this far out by luck alone.`,
     '<strong>Didn&rsquo;t play</strong> = projected, and ESPN&rsquo;s stat line for the week is empty. ' +

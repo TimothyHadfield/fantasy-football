@@ -23,7 +23,8 @@
 // error is the week-clustered one (each week's summed deviations, squared, with
 // the W/(W-1) correction), and the multiplier is Student's t on W-1 weeks, not
 // 1.96. With the same number of games every week this is exactly the t interval
-// of the weekly averages.
+// of the weekly averages. The positions are judged together (`judge`): six looks
+// at .05 each would find something by luck in one season in four. All is alone.
 
 import { startWeek } from './start-avg.js';
 
@@ -45,6 +46,35 @@ const T95 = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.2
 /** Past the table, the last entry (a little wide, never a little narrow). */
 export const t95 = (df) => (df >= 1 ? T95[Math.min(df, T95.length) - 1] : null);
 
+/** Two-sided p of a Student's t on `df` whole degrees of freedom (the closed series). */
+export function tP(t, df) {
+  if (!Number.isFinite(t)) return 0;
+  const a = Math.atan(Math.abs(t) / Math.sqrt(df));
+  const s = Math.sin(a), c = Math.cos(a), c2 = c * c;
+  const odd = df % 2 === 1;
+  let term = odd ? c : 1;
+  let total = odd && df === 1 ? 0 : term;
+  for (let k = odd ? 3 : 2; k <= df - 2; k += 2) {
+    term *= c2 * ((k - 1) / k);
+    total += term;
+  }
+  return Math.max(0, 1 - (odd ? (2 / Math.PI) * (a + s * total) : s * total));
+}
+
+/**
+ * Which rows "could be chance", judged TOGETHER (Holm): smallest p first against
+ * .05 / rows left, stopping at the first that fails. A row with no interval
+ * counts in the family and never passes. Sets `chance` on each.
+ */
+function judge(rows) {
+  const left = rows.filter((r) => r.n).sort((x, y) => x.p - y.p);
+  let passing = true;
+  left.forEach((r, i) => {
+    passing = passing && r.p <= 0.05 / (left.length - i);
+    r.chance = !passing;
+  });
+}
+
 const men = (t) => (t ? t.players || [...(t.starters || []), ...(t.bench || [])] : []);
 
 /** One player-week of a finished week: which group, and its two numbers. */
@@ -60,7 +90,7 @@ export function groupOf(p) {
 /**
  * The 95% interval of the average miss, by week.
  * @param {Array<{week:number, miss:number}>} games
- * @returns {{lo:number, hi:number, weeks:number}|null} null on fewer than two weeks
+ * @returns {{lo:number, hi:number, weeks:number, p:number}|null} null on fewer than two weeks
  */
 export function weekInterval(games) {
   const byWeek = new Map();
@@ -70,13 +100,13 @@ export function weekInterval(games) {
   if (w < 2) return null;
   const se = Math.sqrt((w / (w - 1)) * sum([...byWeek.values()].map((e) => e * e))) / games.length;
   const half = t95(w - 1) * se;
-  return { lo: mean - half, hi: mean + half, weeks: w };
+  return { lo: mean - half, hi: mean + half, weeks: w, p: mean === 0 ? 1 : tP(mean / se, w - 1) };
 }
 
-/** Count, means, share beaten, interval. `chance`: the interval spans 0, or there isn't one. */
+/** Count, means, share beaten, interval. `chance`, alone: the interval spans 0, or there isn't one. */
 function summary(games) {
   const n = games.length;
-  if (!n) return { n: 0, proj: null, act: null, miss: null, size: null, beat: null, range: null, chance: true };
+  if (!n) return { n: 0, proj: null, act: null, miss: null, size: null, beat: null, range: null, p: 1, chance: true };
   const mean = (f) => sum(games.map(f)) / n;
   const range = weekInterval(games);
   return {
@@ -87,6 +117,7 @@ function summary(games) {
     size: mean((g) => Math.abs(g.miss)),
     beat: games.filter((g) => g.miss > SAME).length,
     range,
+    p: range ? range.p : 1,
     chance: !range || (range.lo <= 0 && range.hi >= 0),
   };
 }
@@ -141,6 +172,7 @@ export function projAccuracy({ weekTeams, weeks }) {
   const positions = [...at.keys()].sort((a, b) => rank(a) - rank(b))
     .map((position) => ({ position, ...total(at.get(position)) }))
     .filter((r) => r.n || r.out || r.zero);
+  judge(positions);
 
   const byMan = new Map();
   for (const r of rows) {

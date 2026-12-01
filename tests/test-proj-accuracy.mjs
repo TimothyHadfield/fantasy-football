@@ -8,7 +8,7 @@ import path from 'node:path';
 import { REPO } from './repo.mjs';
 
 const mod = (p) => import(pathToFileURL(path.join(REPO, p)).href);
-const { projAccuracy, groupOf, weekInterval, t95, printedRow, MIN_GAMES, TOP } = process.env.PA_MODULE
+const { projAccuracy, groupOf, weekInterval, t95, tP, printedRow, MIN_GAMES, TOP } = process.env.PA_MODULE
   ? await import(pathToFileURL(process.env.PA_MODULE).href) : await mod('js/proj-accuracy.js');
 const { generateDemoWeekRosters } = await mod('js/demo-rosters.js');
 
@@ -75,6 +75,28 @@ eq([t95(0), weekInterval([{ week: 1, miss: 5 }, { week: 1, miss: 6 }])], [null, 
   const low = run([1, 2, 3, 4].map((w) => [w, week(line(1, 10, 8 - w / 10))]));
   ok(!low.positions[0].chance, 'nor the same one below');
   ok(run([[1, week(line(1, 10, 12))]]).positions[0].chance, 'one week: could be chance');
+}
+
+// ---- the positions together (Holm) ----
+{
+  // Twelve weeks of m +/- 1: se = sqrt(1/11), so t = m * sqrt(11). t 2.5 on 11
+  // degrees is p .0295: passes alone, and .059 among two does not.
+  const fam = (...ms) => run(Array.from({ length: 12 }, (_, i) => [i + 1, week(...ms.map(([position, t], k) =>
+    line(k + 1, 10, 10 + t / Math.sqrt(11) + (i % 2 ? 1 : -1), { position })))]));
+  const marks = (o) => o.positions.map((r) => r.chance);
+  eq(marks(fam(['RB', 2.5])), [false], 'alone: passes');
+  eq(marks(fam(['RB', 2.5], ['WR', 0.1])), [true, true], 'passes alone, not among two');
+  eq(marks(fam(['QB', 0.1], ['RB', 0.2], ['WR', 2.85], ['TE', 1.9], ['K', 2.3], ['DST', 0.5])), Array(6).fill(true), 'six positions, two pass alone: none does together');
+  eq(marks(fam(['RB', 9], ['WR', 2.5])), [false, false], 'step down: the second is judged among what is left');
+  eq(marks(fam(['RB', 2.5], ['WR', 2.4])), [true, true], 'and stops at the first that could be chance');
+  eq(marks(fam(['RB', 2.5], ['WR', -9], ['TE', 0])), [true, false, true], 'below zero counts the same');
+  const two = fam(['RB', 2.5], ['WR', 2.5]);
+  eq([two.all.chance, two.all.range.lo > 0], [false, true], 'All is judged alone');
+  eq(marks(two), [true, true], 'while its two positions are not');
+  ok(!fam(['RB', 2.5], ['WR', 0.1]).positions[0].range.lo.toFixed(2).startsWith('-'), 'the printed range stays the position\u2019s own');
+  ok(Math.abs(tP(2.201, 11) - 0.05) < 1e-4 && Math.abs(tP(4.303, 2) - 0.05) < 1e-4 && Math.abs(tP(12.706, 1) - 0.05) < 1e-4 &&
+    Math.abs(tP(2.042, 30) - 0.05) < 1e-4, 'p against the printed t table');
+  eq([tP(0, 5), tP(Infinity, 5), tP(-2.5, 11) === tP(2.5, 11)], [1, 0, true], 'p: none, certain, either side');
 }
 
 // ---- which group ----
