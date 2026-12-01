@@ -77,20 +77,14 @@ One line each. Full paragraphs (Tim's words, method, suites, measurements): `doc
 
 ## Open for Tim (his to decide)
 Choices Claude made and Tim hasn't confirmed, in full: `docs/archive/progress-2026-10-28.md` "Open for Tim" (10-16 → 10-22 wording, labels, placements) and `docs/archive/progress-2026-10-15.md`.
-- 2026-11-30 · Autopilot: every label and line (site + popup); decision switches beside Autopilot, hidden on a phone; Autopilot comes on with the first decision; alarms at 10 + 2 min; "massive" = Value above a starter's; a drop needs two readings 24 h apart; into IR for Out or IR status; one league at a time. Suggested, not built: add the best free agent at a position nobody on the roster can start. 11-30 archive.
-- 2026-11-30 · Dot graphs: TD = scored or thrown; "Every week as a dot" is now "Dots"; a blank strip kept for the key. List in the plan's BUILT.
+- 2026-11-30 · Autopilot labels, alarms and thresholds; Dot graphs wording: `progress-2026-12-01b.md`.
 - 2026-12-01 · Since you last looked: top of Home, kept per device, every move listed. Synergy: sorted by Together, shared Playoffs switch; a Gain column (pair over the better one alone) proposed, not built.
 - 2026-11-30 · Summary Over time: wording, placement, Place by wins then points. In full: 11-30 archive.
 - 2026-11-30 · Bracket Proj: head word "Proj" before "Gets here"; coloured like the Teams table; bye row left empty; rounds two to a row at 761–1319 px; word ceiling 162 → 165. In full: 11-30 archive.
 - 2026-11-30 · Draft room weeks: title, tiles AVG / WK n, note; under Your roster; followed: your team from the connection, else your slot; Setup slot dimmed shut when ESPN's. 11-30 archive.
 - 2026-11-30 · Draft Perfect draft: goal labels and tiles; "Season value" / "Season" names; card keeps the site's Value; only drafted players taken. In full: 11-30 archive.
-- 2026-11-30 · Team value by week: placed after Weekly totals; title and lede; whole roster, not starters only; chips are the key and the picker; a trade = a dotted line between two weeks; a real past line for a league first opened now would need another source (not built, say if wanted). In full: 11-30 archive.
 - 2026-11-30 · Bracket + Team guide; Summary Before week: names, placement, picks not saved, week wording. In full: 11-30 archive and `progress-2026-12-01b.md`.
-- 2026-11-29 · Playoffs switch: label "Playoffs", its placement on Stats and Analysis, one choice for both pages; say if Analysis's week tables or Players Avg should count playoffs in their Avg as well. In full: 11-30 archive.
-- 2026-11-29 · Change in value: read as "remove it everywhere except Trade"; a saved "change" on the other pages opens on Value. In full: 11-30 archive.
-- 2026-11-10 · Summary Chance column: heading, tag, lede, the 90/10 thresholds, the text-copy line; Decisions review's chart left with Loser %. In full: 11-30 archive.
-- 2026-11-10 · Trade Chance cell: label "Them" and its card / pop-up wording; the other-goal preview is gone (say if he wants it back somewhere); they/them also applied to NFL players. In full: 11-30 archive.
-- 2026-10-28 · Player analysis (graph 2 = one line per saved copy), Custom trade past-trades table placement and status words, extension problem badge, This week column heading and labels: in full in the 11-30 archive.
+- 10-28 → 11-29 · Playoffs switch, Change in value, Summary Chance, Trade Chance cell, Player analysis, past-trades table: `progress-2026-12-01b.md` and the 11-30 archive.
 - trade.html prose ceiling (text-audit) is his call.
 - Earlier: Trade audit question g; phone first trade card ~2.6 screens down; Schedule/Decisions sim chances still to the tenth; per-player current-week lock (reverses D12); availability discount. Held ideas: D/ST streaming by sportsbook line, laptop-free weekly save, Trade finder on the phone, league-wide best/worst moves.
 
