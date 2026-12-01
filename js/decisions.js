@@ -437,9 +437,20 @@ function shiftIn(lineup, slotId, pool) {
 }
 
 /**
+ * A free agent good enough to pass over your own man for the slot: projected at
+ * least DOUBLE, and by 5 or more. Nobody starts a backup projected 2 with a man
+ * at 17 free; anything closer, the bench is the simple action.
+ */
+const farBetter = (free, p) => num(free.projected) >= 2 * num(p.projected) && num(free.projected) >= num(p.projected) + 5;
+
+/** No free agent was ever projected 20 (19.21 at most on 1241838), so a man above this can't be doubled. */
+const CLOSE_TO_STARTER = 10;
+
+/**
  * Rules 1-4 of "Automatic decisions": `minimalLineup`, where a man who cannot
  * play that week (0 projected) fills nothing, the fewest starters shift, and
- * `pickUp(slotId)` is asked for whoever is still missing.
+ * `pickUp(slotId)` is asked for whoever is still missing. `pickUp(slotId, p)`
+ * asks only for a man `farBetter` than `p`, who would come in otherwise.
  */
 function automaticLineup(real, kept, arrivals, slots, pickUp) {
   const keptSet = new Set(kept);
@@ -455,12 +466,16 @@ function automaticLineup(real, kept, arrivals, slots, pickUp) {
   const empty = [];
   for (const slotId of vacated) {
     const p = pool.find((x) => eligible(slotId, x.position));
-    if (p) { take(p); lineup.push(asStarter(p, slotId)); } else empty.push(slotId);
+    const free = p && pickUp(slotId, p);
+    if (free) lineup.push(asStarter(free, slotId));
+    else if (p) { take(p); lineup.push(asStarter(p, slotId)); } else empty.push(slotId);
   }
   const wanting = [];
   for (const slotId of empty) {
     const got = shiftIn(lineup, slotId, pool);
-    if (got) { take(got.p); lineup = got.lineup; } else wanting.push(slotId);
+    const free = got && pickUp(slotId, got.p);
+    if (free) lineup.push(asStarter(free, slotId));
+    else if (got) { take(got.p); lineup = got.lineup; } else wanting.push(slotId);
   }
   for (const slotId of wanting) {
     const p = pickUp(slotId);
@@ -609,7 +624,8 @@ function resolve(world, decision) {
  * @param {object} decision an entry from `listDecisions` or `lineupDecision`, or
  *        `{ kind:'whatif-trade', week, teamId, withTeamId, gives, gets }`
  * @returns {{teams:Map, games:Array, flips:Array, records:Map, skipped:Array,
- *            noise:Map, over:Array, pending:Array, pickups:Array}} `over` (not in the plan's
+ *            noise:Map, over:Array, pending:Array, pickups:Array, asks:Array}} `asks`: the
+ *            weeks whose free agents could change this. `over` (not in the plan's
  *            contract) lists the team-weeks left above `world.limits.roster`,
  *            for the note. `pending` is `[{ week, homeId, awayId }]`: the games
  *            of the week in play that are not final in both worlds yet (see
@@ -635,6 +651,7 @@ export function mirror(world, decision, { automatic = true } = {}) {
   const divergence = new Map();
   const limit = world.limits && world.limits.roster;
   const pickups = [];
+  const asks = new Set();
   let held = new Map();           // teamId -> the men it picked up last week
 
   for (const week of weeks) {
@@ -654,18 +671,31 @@ export function mirror(world, decision, { automatic = true } = {}) {
     const automated = new Map();  // teamId -> the lineup with its pickups
     const holds = new Map();
     if (automatic && reached.size) {
+      let pool;                   // the week's free agents, only once somebody asks
+      const freeNow = () => (pool === undefined ? (pool = freeAgents(world, week, div)) : pool);
       const needy = waiverOrder(world, week).filter((id) => {
         const r = reached.get(id);
         if (r.kept.length === r.real.length && !r.arrivals.length) return false;
-        automated.set(id, automaticLineup(r.real, r.kept, r.arrivals, slots, () => null));
+        let weak = false;         // a man of his would come in, and a far better one is free
+        automated.set(id, automaticLineup(r.real, r.kept, r.arrivals, slots, (slotId, p) => {
+          if (!p) return null;
+          if (num(p.projected) <= CLOSE_TO_STARTER) {
+            asks.add(week);
+            const x = (freeNow() || []).find((f) => eligible(slotId, f.position));
+            if (x && farBetter(x, p)) weak = true;
+          }
+          return null;
+        }));
         const plain = minimalLineup(r.real, r.kept, r.arrivals, slots);
         const gone = r.real.filter((p) => p.started && !r.kept.includes(p)).map((p) => p.lineupSlotId);
         // A hole: a touched slot with nobody in it, or filled by a man off the
         // bench or received who cannot play that week.
-        return gone.length > 0 && (plain.length < r.real.filter((p) => p.started).length ||
+        const hole = gone.length > 0 && (plain.length < r.real.filter((p) => p.started).length ||
           plain.some((s) => !canPlay(s.p) && !(s.p.started && r.kept.includes(s.p))));
+        if (hole) asks.add(week);
+        return hole || weak;
       });
-      const free = needy.length ? freeAgents(world, week, div) : null;
+      const free = needy.length ? freeNow() : null;
       const gone = new Set();     // men already picked up this week
       const asked = new Set();
       for (const teamId of [...needy.filter((id) => held.has(id)), ...needy.filter((id) => !held.has(id))]) {
@@ -675,7 +705,7 @@ export function mirror(world, decision, { automatic = true } = {}) {
         // A man another team still needing one holds is not to be had.
         const spoken = new Set(needy.filter((id) => !asked.has(id) && held.has(id)).flatMap((id) => [...held.get(id)]));
         const got = [];
-        const pickUp = (slotId) => {
+        const pickUp = (slotId, instead = null) => {
           let p = null;
           if (free) {
             for (const x of free) {
@@ -684,11 +714,11 @@ export function mirror(world, decision, { automatic = true } = {}) {
               else if (x.projected < p.projected) break;
               else if (mine.has(x.playerId) && !mine.has(p.playerId)) p = x;
             }
-          } else {
+          } else if (!instead) {
             const f = slotFloor(slotId, world.floors);
             if (f && f.value > 0) p = { playerId: `floor:${slotId}:${got.length}`, name: 'Pickup', position: f.position, projected: f.value, actual: f.value, estimated: true };
           }
-          if (!p) return null;
+          if (!p || (instead && !farBetter(p, instead))) return null;
           const man = {
             ...p, slot: SLOT_LABELS[BENCH_SLOT], lineupSlotId: BENCH_SLOT, started: false, pickup: true,
             ...(week === partial ? { done: p.done === true } : {}),
@@ -845,7 +875,7 @@ export function mirror(world, decision, { automatic = true } = {}) {
     }
   }
 
-  return { teams, games, flips, records, skipped, noise, over, pending, pickups };
+  return { teams, games, flips, records, skipped, noise, over, pending, pickups, asks: [...asks] };
 }
 
 /** The men on a team's mirror roster that week who were not on its real one. */

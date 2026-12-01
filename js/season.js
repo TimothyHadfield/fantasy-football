@@ -3306,7 +3306,15 @@ export async function buildCloudPayload({ onProgress } = {}) {
   // sync is still a sync.
   let decisions = null;
   try {
-    decisions = (await gatherDecisions()).copy;
+    const got = await gatherDecisions();
+    decisions = got.copy;
+    // The phone cannot read the free agents itself: a decided week's, once.
+    if (decisions) {
+      const lacking = [...decisions.keys()].filter((w) => w !== got.world.partialWeek && !decisions.get(w).wire);
+      const x = wireLater.get(got.world);
+      if (x) x.floorsAsked = true; // the sync has no use for the floors
+      try { await fetchDecisionWire(got.world, lacking); } catch { /* the weeks go up without */ }
+    }
   } catch { /* ESPN refused a week: nothing of it goes up this time */ }
 
   const payload = {
@@ -3801,7 +3809,7 @@ async function gatherDecisions({ onProgress, demo = false } = {}) {
     for (const week of weeks) {
       const doc = got.get(week);
       records.set(week, {
-        moves: doc.moves, players: doc.players, draft: doc.draft || null, wire: doc.wire,
+        moves: doc.moves, players: doc.players, draft: doc.draft || null, wire: doc.wire, wireAt: doc.wireAt,
         closed: week !== partial, dirty: false, at: cloudAt(down),
       });
       for (const [proTeamId, at] of Object.entries(doc.kick || {})) {
@@ -3827,6 +3835,7 @@ async function gatherDecisions({ onProgress, demo = false } = {}) {
         records.set(partial, {
           moves: espn.parseTransactions(raw), players: {}, draft: espn.parseDraftRosters(raw),
           closed: false, dirty: true, at: Date.now(),
+          ...(held && held.wire ? { wire: held.wire, wireAt: held.wireAt } : {}), // its own age: see `fetchDecisionWire`
         });
       } catch {
         if (held) records.set(partial, { moves: held.moves, players: held.players, draft: held.draft, wire: held.wire, closed: false, dirty: false, at: held.at });
@@ -3898,15 +3907,6 @@ async function gatherDecisions({ onProgress, demo = false } = {}) {
 
   await inBatches(weeks, 3, async (week) => {
     const rec = records.get(week);
-    // The week's free agents: one read, once. A refusal is not an error here:
-    // the slots they would fill fall back to the floor, and the next visit asks.
-    if (!down && !Array.isArray(rec.wire)) {
-      try {
-        const got = await espn.fetchWeekProjected(week);
-        requests++;
-        if (got.length) { rec.wire = decisionWire(got, week, onRoster.get(week)); rec.dirty = true; }
-      } catch { /* no wire for this week */ }
-    }
     const need = [...ids].filter((id) => !onRoster.get(week).has(id) && !rec.players[id]);
     // A copy half-written by a sync that died names a man an older week's
     // document has no line for; scoring him 0 there would be an invention.
@@ -3944,7 +3944,7 @@ async function gatherDecisions({ onProgress, demo = false } = {}) {
     if (week === partial) {
       if (rec.dirty) {
         store.writeOpenDecisionWeek(cfg.leagueId, cfg.season, week,
-          { moves: rec.moves, players: rec.players, draft: rec.draft, at: rec.at, wire: rec.wire });
+          { moves: rec.moves, players: rec.players, draft: rec.draft, at: rec.at, wire: rec.wire, wireAt: rec.wireAt });
       }
     } else if (rec.dirty && rec.closed && weekIsFinal(week)) {
       store.writeDecisionWeek(cfg.leagueId, cfg.season, week,
@@ -3996,31 +3996,17 @@ async function gatherDecisions({ onProgress, demo = false } = {}) {
   }
 
   // ---- the men on nobody's roster, week by week ----
+  // Only what is already held; `fetchDecisionWire` reads the rest, later.
   const wire = new Map();
+  const wireOf = (week, rec) => rec.wire.map(({ proTeamId, ...p }) => ({
+    ...p,
+    projected: num(espn.byeAdjustedProjection(p.projected, proTeamId, week, byes)),
+    actual: num(p.actual),
+    done: week === partial ? looseDone({ name: p.name, proTeamId }, week, rec.wireAt || rec.at) : true,
+  }));
   for (const week of weeks) {
     const rec = records.get(week);
-    if (!Array.isArray(rec.wire)) continue;
-    wire.set(week, rec.wire.map(({ proTeamId, ...p }) => ({
-      ...p,
-      projected: num(espn.byeAdjustedProjection(p.projected, proTeamId, week, byes)),
-      actual: num(p.actual),
-      done: week === partial ? looseDone({ name: p.name, proTeamId }, week, rec.at) : true,
-    })));
-  }
-  // Only a week without its wire needs the floor, and the page has usually read
-  // it already (the same week's wire, cached).
-  let floors = null;
-  if (weeks.some((w) => !wire.has(w))) {
-    const at = capture.floorWeek(schedule);
-    if (at && !down) floors = await fetchFloors(at);
-    // The synced copy: its own wire or nothing, never ESPN (rule 20).
-    else if (at) {
-      try {
-        const res = await cloud.readDown(cfg.leagueId, cfg.season, { shapes: ['wire'], weeks: [at], metaMaxAgeMs: 60000 });
-        const men = res && res.ok && res.wire instanceof Map ? res.wire.get(at) : null;
-        if (men && men.length) floors = floor.positionFloors(men, { week: at, fromWeek: at, byes });
-      } catch { floors = null; }
-    }
+    if (Array.isArray(rec.wire)) wire.set(week, wireOf(week, rec));
   }
 
   // ---- the results, in `computeLeagueStats`' shape ----
@@ -4063,8 +4049,22 @@ async function gatherDecisions({ onProgress, demo = false } = {}) {
     roster: settings && settings.rosterSize ? settings.rosterSize : biggest,
     requests,
     partialWeek: partial,
-    wire, floors,
+    wire, floors: null,
   });
+  const later = {
+    cfg, down: Boolean(down), partial, records, onRoster, wireOf, copy: null,
+    floorsAsked: false,
+    readFloors: async () => {
+      const at = capture.floorWeek(schedule);
+      if (!at) return null;
+      if (!down) return fetchFloors(at);
+      // The synced copy: its own wire or nothing, never ESPN (rule 20).
+      const res = await cloud.readDown(cfg.leagueId, cfg.season, { shapes: ['wire'], weeks: [at], metaMaxAgeMs: 60000 });
+      const men = res && res.ok && res.wire instanceof Map ? res.wire.get(at) : null;
+      return men && men.length ? floor.positionFloors(men, { week: at, fromWeek: at, byes }) : null;
+    },
+  };
+  wireLater.set(world, later);
   if (down) return { world, copy: null };
 
   // What the sync sends so a phone can build this same world: see "THE WORLD,
@@ -4082,11 +4082,78 @@ async function gatherDecisions({ onProgress, demo = false } = {}) {
     }
     copy.set(week, {
       week, moves: rec.moves, players: rec.players, draft: rec.draft || null, kick, league,
-      ...(Array.isArray(rec.wire) ? { wire: rec.wire } : {}),
+      ...(Array.isArray(rec.wire) ? { wire: rec.wire, ...(week === partial && rec.wireAt ? { wireAt: rec.wireAt } : {}) } : {}),
       ...(week === partial ? { open: true } : {}),
     });
   }
+  later.copy = copy;
   return { world, copy };
+}
+
+// ------------------------------------------------- the free agents, afterwards
+//
+// THE PAGE'S FIRST RESULT NEVER WAITS FOR THESE. `fetchDecisionWorld` hands over
+// the wires already held; the page draws, learns from the engine which weeks'
+// free agents could change anything (`mirror().asks`), and asks for those here,
+// ONE AT A TIME. The other callers of the world (the Trade page, the histories)
+// ask for none.
+
+const wireLater = new WeakMap(); // world -> what a later read needs
+const WIRE_AGAIN_MS = 6 * 60 * 60 * 1000;    // a decided week ESPN refused or had nothing for
+const WIRE_PLAY_MS = 30 * 60 * 1000;         // the week in play, at most this often
+
+/**
+ * Read the free agents `weeks` still lack into `world.wire`, and keep them with
+ * the week in this browser. When a week's cannot be had, the positional floors
+ * are read once into `world.floors`. On the synced copy ESPN is never asked.
+ *
+ * @returns {Promise<boolean>} whether the world changed
+ */
+export async function fetchDecisionWire(world, weeks) {
+  const x = wireLater.get(world);
+  if (!x || !weeks || !weeks.length) return false;
+  return counted(async () => {
+    const { leagueId, season: year } = x.cfg;
+    let changed = false;
+    for (const week of weeks) {
+      const rec = x.records.get(week);
+      if (!rec || x.down) continue;
+      const open = week === x.partial;
+      const lives = open ? WIRE_PLAY_MS : WIRE_AGAIN_MS;
+      if (Array.isArray(rec.wire) && !(open && Date.now() - (rec.wireAt || 0) > lives)) continue;
+      if (Date.now() - store.wireTriedAt(leagueId, year, week) < lives) continue;
+      store.markWireTried(leagueId, year, week);
+      let got = [];
+      try { got = await espn.fetchWeekProjected(week); } catch { /* asked again in a while */ }
+      world.requests++;
+      const men = decisionWire(got, week, x.onRoster.get(week));
+      if (!men.length) continue;
+      rec.wire = men;
+      if (open) rec.wireAt = Date.now();
+      world.wire.set(week, x.wireOf(week, rec));
+      const doc = x.copy && x.copy.get(week);
+      if (doc) { doc.wire = men; if (open) doc.wireAt = rec.wireAt; }
+      changed = true;
+      // Onto the record as it stands NOW: everything else in it stays.
+      let kept = false;
+      if (open) {
+        const h = store.readOpenDecisionWeek(leagueId, year, week);
+        kept = true;
+        if (h) store.writeOpenDecisionWeek(leagueId, year, week, { ...h, wire: men, wireAt: rec.wireAt });
+      } else {
+        const h = store.readDecisionWeek(leagueId, year, week);
+        kept = Boolean(h) && store.writeDecisionWeek(leagueId, year, week, { ...h, wire: men }, { final: true });
+      }
+      // Read but nowhere to keep it (not frozen yet, storage full): half an hour.
+      if (!kept) store.markWireTried(leagueId, year, week, Date.now() - WIRE_AGAIN_MS + WIRE_PLAY_MS);
+    }
+    if (!x.floorsAsked && weeks.some((w) => !world.wire.has(w))) {
+      x.floorsAsked = true;
+      try { world.floors = await x.readFloors(); } catch { world.floors = null; }
+      if (world.floors) changed = true;
+    }
+    return changed;
+  });
 }
 
 // ------------------------------------------------- the sample league's world

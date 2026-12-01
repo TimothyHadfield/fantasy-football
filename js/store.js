@@ -696,7 +696,7 @@ export function readOpenDecisionWeek(leagueId, season, week) {
   if (!s) return null;
   const e = decisionAt(s, openDecisionKeyOf(leagueId, season));
   if (!e || e.week !== Number(week) || !Number.isFinite(e.at)) return null;
-  return { moves: e.moves, players: e.players, draft: e.draft || null, at: e.at, ageMs: Math.max(0, Date.now() - e.at), ...(Array.isArray(e.wire) ? { wire: e.wire } : {}) };
+  return { moves: e.moves, players: e.players, draft: e.draft || null, at: e.at, ageMs: Math.max(0, Date.now() - e.at), ...(Array.isArray(e.wire) ? { wire: e.wire, wireAt: e.wireAt || e.at } : {}) };
 }
 
 /**
@@ -705,18 +705,40 @@ export function readOpenDecisionWeek(leagueId, season, week) {
  *
  * @returns {boolean} whether it landed
  */
-export function writeOpenDecisionWeek(leagueId, season, week, { moves, players, draft = null, at = null, wire = null } = {}) {
+export function writeOpenDecisionWeek(leagueId, season, week, { moves, players, draft = null, at = null, wire = null, wireAt = null } = {}) {
   const s = store();
   if (!s || !Array.isArray(moves) || !players || typeof players !== 'object') return false;
   try {
     s.setItem(openDecisionKeyOf(leagueId, season), JSON.stringify({
       v: DECISIONS_SCHEMA, week: Number(week), at: Number.isFinite(at) ? at : Date.now(),
-      moves, players, draft: draft || null, ...(Array.isArray(wire) ? { wire } : {}),
+      moves, players, draft: draft || null, ...(Array.isArray(wire) ? { wire, wireAt: Number.isFinite(wireAt) ? wireAt : Date.now() } : {}),
     }));
     return true;
   } catch {
     return false;
   }
+}
+
+// When each week's free agents were last ASKED FOR, so a refusal or an empty
+// answer is not asked again on every visit. ONE small key a league-season.
+const triedKeyOf = (leagueId, season) => `ff.wire-tried.1.${leagueId}.${season}`;
+const triedHere = new Map(); // where storage refuses: this page's own memory
+
+export function wireTriedAt(leagueId, season, week) {
+  const key = triedKeyOf(leagueId, season);
+  let at = triedHere.get(`${key}.${week}`) || 0;
+  try { at = Math.max(at, Number((JSON.parse(store()?.getItem(key) || '{}') || {})[week]) || 0); } catch { /* as never asked */ }
+  return at;
+}
+
+export function markWireTried(leagueId, season, week, at = Date.now()) {
+  const key = triedKeyOf(leagueId, season);
+  triedHere.delete(`${key}.${week}`);
+  try {
+    const all = JSON.parse(store()?.getItem(key) || '{}') || {};
+    all[week] = at;
+    store().setItem(key, JSON.stringify(all));
+  } catch { triedHere.set(`${key}.${week}`, at); }
 }
 
 // ---------------------------------------------------------------------------

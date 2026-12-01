@@ -342,15 +342,33 @@ export async function fetchWeekLeaders(week, limit = 200) {
  * free agents: sorted on ESPN's own PRE-GAME line of that week (stat set
  * `11<season><week>`), so nothing in the choice has seen a score. No status
  * filter: that would be today's ownership, not that week's. Measured on 1241838,
- * 2026-12-01, weeks past: strictly by projection, about 23 KB an entry before
- * compression, so the caller keeps a compact few.
+ * 2026-12-01, weeks past: strictly by projection.
+ *
+ * WHAT IT WEIGHS. Plain, 250 men are 6.0 MB (990 KB compressed), nearly all of
+ * it articles, rankings and other weeks' stats. ESPN's draft-room view carries
+ * the same men and lines in 0.41 MB (84 KB), without names (`players_wl` has
+ * them) or the period on a stat line, put back here. The extension lets only
+ * the views it lists through, so there it is the plain view with the stats and
+ * rankings filtered: 1.9 MB (510 KB). All three gave the same free agents, 12
+ * a position, in each of 1241838's 12 weeks.
  */
 export async function fetchWeekProjected(week, limit = 250) {
   const filter = {
-    players: { limit, sortAppliedStatTotal: { sortAsc: false, sortPriority: 1, value: `11${config.season}${Number(week)}` } },
+    players: {
+      limit,
+      sortAppliedStatTotal: { sortAsc: false, sortPriority: 1, value: `11${config.season}${Number(week)}` },
+      filterStatsForSourceIds: { value: [0, 1] },
+      filterStatsForSplitTypeIds: { value: [1] },
+      filterRanksForScoringPeriodIds: { value: [99] }, // no such week: no rankings
+    },
   };
-  const data = await leagueRead(['kona_player_info'], { filter, scoringPeriodId: Number(week) });
-  return data?.players || [];
+  await bridge.settled();
+  const views = bridge.isAvailable() ? ['kona_player_info'] : ['kona_player_info_edit_draft_strategy', 'players_wl'];
+  // Not shared: megabytes the caller keeps a few KB of, once a week.
+  const data = await leagueReadNow(views, { filter, scoringPeriodId: Number(week) });
+  const list = data?.players || [];
+  for (const e of list) for (const s of e?.player?.stats || []) if (s.scoringPeriodId === undefined) s.scoringPeriodId = Number(week);
+  return list;
 }
 
 /**

@@ -323,6 +323,7 @@ async function loadWorld(src) {
   state.leagueKey = demo ? 'demo' : `${cfg.leagueId}-${cfg.season}`;
   state.season = demo ? null : cfg.season;
   mirrors.clear();
+  wiresAsked.clear();
   sims.clear();
   simQueued = null;
   state.odds = null;
@@ -380,6 +381,52 @@ function whatIfDecision(w, teamId) {
   };
 }
 
+/** Weeks whose free agents were asked for in this world, so a refusal ends there. */
+const wiresAsked = new Set();
+let wireReading = false;
+
+/**
+ * The free agents the list's decisions could be changed by, read AFTER the page
+ * is drawn and one week at a time, the picked decision's weeks first. Redrawn
+ * when the picked decision's are in, and once more at the end for the rest.
+ */
+async function readWires() {
+  if (wireReading || typeof season.fetchDecisionWire !== 'function') return;
+  wireReading = true;
+  const asksOf = (list) => [...new Set(list.flatMap((d) => mirrorOf(d).asks || []))].filter((w) => !wiresAsked.has(w));
+  let dirty = false;
+  const redraw = () => {
+    if (!dirty) return;
+    dirty = false;
+    for (const [id, m] of [...mirrors]) if ((m.asks || []).length) mirrors.delete(id);
+    buildDecisions();
+    render();
+  };
+  try {
+    // A failed or empty read changes nothing, so it redraws nothing.
+    for (;;) {
+      await new Promise((done) => setTimeout(done, 0)); // the drawing first
+      const world = state.world;
+      if (!world || world.isDemo) return;
+      const d = selected();
+      const first = d ? asksOf([d])[0] : undefined;
+      const week = first !== undefined ? first : asksOf(state.decisions)[0];
+      if (week === undefined) return;
+      wiresAsked.add(week);
+      let changed = false;
+      try { changed = await season.fetchDecisionWire(world, [week]); } catch { /* the page stays as it is */ }
+      if (state.world !== world) { dirty = false; continue; }
+      if (changed) dirty = true;
+      const now = selected();
+      // The picked decision's last week is in, or the whole list's.
+      const picked = first !== undefined && !(now && asksOf([now]).length);
+      if (picked || !asksOf(state.decisions).length) redraw();
+    }
+  } finally {
+    wireReading = false;
+  }
+}
+
 function mirrorOf(decision) {
   if (!mirrors.has(decision.id)) mirrors.set(decision.id, mirror(state.world, decision));
   return mirrors.get(decision.id);
@@ -409,6 +456,7 @@ function setTeam(teamId) {
   buildDecisions();
   state.selectedId = firstId();
   render();
+  readWires();
 }
 
 /** "All users" on or off. The team picked stays picked underneath. */
@@ -2557,6 +2605,7 @@ function addWhatIf() {
   state.selectedId = entry.id;
   simDelay = SIM_DELAY_MS;
   render();
+  readWires();
   $('decisionList').scrollTop = 0;
 }
 

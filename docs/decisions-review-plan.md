@@ -196,6 +196,7 @@ A slot is TOUCHED when the man who really started in it is not on the mirror ros
 6. **His stay is one week at a time.** He is kept while the slot still needs him and no free agent is projected higher (a tie keeps him). The moment a real manager owns him he is that manager's, and the next best is picked up. So no real later pickup is ever undone and no knock-on is invented.
 7. **Two teams, one man:** a team that already holds its pickup goes first and nobody can take him from it; then worst real record before that week, fewer points, lower id (waiver order). Equal projections: the man already held, then the lower id.
 8. **Roster size:** with no open spot the drop is the bench man not in IR with the lowest AVERAGE projection so far (that week's own projection named bye-week stars: 40 of 52 later started, against 18 of 52). He cannot change that week (he was not starting) and comes back when the pickup goes, so it never changes a score; the engine only names him (`mirror.pickups`).
+   - **Except (same day, coordinator):** for rules 1 and 2 the bench stays first unless the best free agent is projected at least DOUBLE the man who would come in, and 5 or more above him. Never by an estimate.
 9. **Past wire not held:** the slot counts the positional floor (`floor.slotFloor`, third-best free agent today), marked an estimate. No floor either: as rule 3's last line. Never invented.
 10. Same in the week in play (a pickup still playing counts his projection) and in every week held. Lineup decisions (Reasonable, Perfect) are untouched: they change no roster.
 
@@ -223,7 +224,14 @@ Held before: rosters, moves and the lines of men named in a move. Those are only
 - **Reads:** 12 more requests on a cold 1241838 load (48 against 36), 0 on the second; about 7 KB more stored per week; the phone asks ESPN nothing.
 - **Hand case 1 matches** (96.58). Tests: 19 new assertions in `test-decisions.mjs` fail on the old engine; the unrelated-mistake, no-hindsight, tie, waiver-order and late-drop ones were each also seen failing with their rule broken.
 - **On the page:** a small `picked up` (or `estimate`) after the man's name in the Diff's swap list.
-- **Not covered:** weeks stored before this build have no wire until a computer re-reads them; until then the slot is an estimate.
+- **Weeks stored before this build:** a laptop visit reads their wire afterwards (tested: nothing else stored changes); until then the slot is an estimate.
+
+### LIGHTER READS AND "BENCH UNLESS DOUBLE", same day (supersedes the Reads lines above)
+- **When:** never with the first result. The page draws, then asks (one week at a time) for the weeks whose free agents can change a listed decision: `mirror().asks` = a hole, or an incoming man projected 10 or less (no free agent was projected over 19.21). A refused or empty decided week waits 6 hours; the week in play is read at most every 30 minutes. The Trade page and the histories read none. The sync reads a missing decided week's once.
+- **Size, 12 weeks of 1241838, compressed / parsed:** 11.87 / 71.7 MB before; 6.13 / 22.8 MB through the extension; 1.01 / 4.93 MB direct (two light views the extension's `ALLOWED_VIEWS` does not pass; adding them there would give it the small size too). The frozen 12 a position are identical in all 12 weeks for all three.
+- **250 men hold fewer than 12** for RB in weeks 1-4 and 12 (8-10), QB in weeks 10-11 (11, 8) and D/ST every week (5-11). The same before the trim.
+- **Bench rule, why:** undone moves, 269 filled touched slots: best free agent more than 5 better in 6 (2.2%). What-ifs, 72,003: 2,545 (3.5%).
+- **Bench rule, what changed:** 5 undone moves, 5 slots, +29.9 points, nothing else. Hand case: week 5, Cowboys D/ST 7.45 (scored -2) over Ravens D/ST 2.43 (scored 5). A fixture has a backup at 2 who scored 60: 18 is picked up.
 
 ## Sources
 - Measured reads, 2026-10-05: `lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/2026/segments/0/leagues/1241838?view=mTransactions2&scoringPeriodId=1..4` and `?view=kona_playercard` with `X-Fantasy-Filter: {"players":{"filterIds":{"value":[…]}}}`.

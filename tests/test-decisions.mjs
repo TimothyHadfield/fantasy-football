@@ -889,9 +889,22 @@ ok(weeksRead > 500 && wrong.length === 0, `the swaps add up to the difference in
   // A BYE is not a QB; and his own bench comes before the wire.
   const bye = league((w, t, men) => (t === TIM ? [...men, man(109, 'QB', BE, 0, 0)] : null));
   eq(at(run(bye, swap([101], [208])), TIM, 1, QB), 901, 'a bench QB projected 0 (bye, out) is no QB');
-  const own = league((w, t, men) => (t === TIM ? [...men, man(109, 'QB', BE, 5, 1)] : null));
-  m = run(own, swap([101], [208]));
-  eq([at(m, TIM, 1, QB), m.pickups.length], [109, 0], 'OWN BENCH FIRST: the 5-point QB he has, not the 18 on the wire');
+  const backup = (projected, actual = 1) => league((w, t, men) => (t === TIM ? [...men, man(109, 'QB', BE, projected, actual)] : null));
+  m = run(backup(10), swap([101], [208]));
+  eq([at(m, TIM, 1, QB), m.pickups.filter((p) => p.week === 1).length], [109, 0], 'OWN BENCH FIRST: 10 against 18 free is close enough');
+  // Hand case: backup 2, Ace 18 free (9x, 16 more): nobody starts the backup. 53 - 20 + 3.
+  m = run(backup(2, 60), swap([101], [208]));
+  eq([at(m, TIM, 1, QB), tot(m, TIM, 1)], [901, 36], 'A BACKUP at 2 with 18 free: the pickup, though the backup scored 60');
+  eq([at(run(backup(9), swap([101], [208])), TIM, 1, QB), at(run(backup(9.01), swap([101], [208])), TIM, 1, QB)], [901, 109], 'exactly double is the pickup, a hair under is not');
+  // Double but not 5 more: kicker 8.5 free; his own second kicker at 4 (4.5 less), then at 3.5.
+  const kick2 = (v) => run(league((w, t, men) => (t === MITCH ? [...men, man(209, 'K', BE, v, 0)] : null)), swap([101], [205]));
+  eq([at(kick2(4), MITCH, 1, K), at(kick2(3.5), MITCH, 1, K)], [209, 903], 'and it must be 5 more as well');
+  const noWire = backup(2); noWire.wire.delete(1); noWire.floors = { QB: 14 };
+  m = run(noWire, swap([101], [208]));
+  eq([at(m, TIM, 1, QB), m.asks.includes(1)], [109, true], 'no wire held: never by an estimate, and the week is asked for');
+  eq(run(backup(12), swap([101], [208])).asks.includes(1), false, 'a man nobody free could double asks for nothing');
+  eq(run(league(), swap([107], [207])).asks, [], 'and neither does a decision that touches no starter');
+  eq(run(league(), swap([101], [208])).asks, [1, 2], 'a hole asks for its weeks');
 
   // ONLY HOLES THE DECISION MADE.
   const hole = league((w, t, men) => (t === TIM ? men.filter((p) => p.lineupSlotId !== K) : null));
@@ -920,13 +933,18 @@ ok(weeksRead > 500 && wrong.length === 0, `the swaps add up to the difference in
   // FEWEST MOVES. The WR slot's man leaves and the only usable bench man is a
   // back: the FLEX WR slides to WR and the back takes the FLEX, no pickup.
   const thin = league((w, t, men) => (t === TIM ? men.filter((p) => p.playerId !== 106) : null));
-  thin.wire.get(1).push({ playerId: 904, name: 'Wes', position: 'WR', projected: 17, actual: 17 });
+  // (Wes at 12: more than the back's 8, and not double.)
+  thin.wire.get(1).push({ playerId: 904, name: 'Wes', position: 'WR', projected: 12, actual: 17 });
   m = run(thin, swap([103], [208]));
   eq([at(m, TIM, 1, WR), at(m, TIM, 1, FLEX), at(m, TIM, 1, RB), m.pickups.length], [104, 108, 102, 0], 'FEWEST MOVES: one starter slides and his own bench fills the rest');
   // With another slot that does need a pickup, the slide still comes first: one pickup, not two.
   m = run(thin, swap([103, 101], [208, 207]));
   eq([at(m, TIM, 1, QB), at(m, TIM, 1, WR), at(m, TIM, 1, FLEX), m.pickups.filter((p) => p.teamId === TIM && p.week === 1).length],
     [901, 104, 108, 1], 'FEWEST MOVES: only the QB is picked up');
+  const thick = structuredClone(thin);
+  thick.wire.get(1).find((p) => p.playerId === 904).projected = 16;
+  m = run(thick, swap([103], [208]));
+  eq([at(m, TIM, 1, WR), at(m, TIM, 1, FLEX)], [904, 104], 'A SHIFT yields the same way: 16 free is double the 8 the slide would bring in');
   // ...and a back on his bye is not a man to slide for: then the wire.
   const thin2 = league((w, t, men) => (t === TIM ? men.filter((p) => p.playerId !== 106).map((p) => (p.started ? p : { ...p, projected: 0, actual: 0 }))
     : t === MITCH ? men.map((p) => (p.playerId === 208 ? { ...p, projected: 0, actual: 0 } : p)) : null));

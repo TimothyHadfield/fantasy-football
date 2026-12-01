@@ -180,7 +180,7 @@ function installFetch({ decidedThrough = 3, period = decidedThrough + 1, inPlay 
     let body;
     if (views.includes('proTeamSchedules_wl')) body = proPayload(inPlay);
     else if (views.includes('mTransactions2')) body = transactionsPayload(week, { period });
-    else if (views.includes('kona_player_info')) body = { players: (ids || (filter && filter.players && filter.players.sortAppliedStatTotal ? [802, 801] : [])).map((id) => playerEntry(id, week)) }; // no ids: the wire, empty — or a week's best projections
+    else if (views.some((v) => v.startsWith('kona_player_info'))) body = { players: (ids || (filter && filter.players && filter.players.sortAppliedStatTotal ? [802, 801] : [])).map((id) => playerEntry(id, week)) }; // no ids: the wire, empty — or a week's best projections
     else if (views.includes('mRoster')) body = rosterPayload(week);
     else body = schedulePayload(decidedThrough, inPlay);
     return { ok: true, status: 200, async json() { return JSON.parse(JSON.stringify(body)); } };
@@ -402,7 +402,7 @@ const SCENARIOS = {
     const payload = await L.season.buildCloudPayload();
     eq([...payload.decisions.keys()], [1, 2, 3], 'the sync carries the week in play after the decided ones');
     eq([1, 2, 3].map((w) => payload.decisions.get(w).open === true), [false, false, true], 'marked open, and only it');
-    eq(Object.keys(payload.decisions.get(3)).sort(), ['draft', 'kick', 'league', 'moves', 'open', 'players', 'week', 'wire'],
+    eq(Object.keys(payload.decisions.get(3)).sort(), ['draft', 'kick', 'league', 'moves', 'open', 'players', 'week'],
       'otherwise the document a decided week has');
     eq(Object.keys(payload.decisions.get(1)).sort(), ['draft', 'kick', 'league', 'moves', 'players', 'week', 'wire'],
       'and a decided week’s document has exactly the fields it always had');
@@ -494,7 +494,7 @@ const SCENARIOS = {
     const fake = makeFake();
     L.cloud.configure({ transport: fake, ownerUid: '' });
     ok('the sync went', (await L.cloud.syncUp(LEAGUE_ID, SEASON, payload, {})).ok);
-    eq(Object.keys(payload.decisions.get(3)).sort(), ['draft', 'kick', 'league', 'moves', 'open', 'players', 'week', 'wire'],
+    eq(Object.keys(payload.decisions.get(3)).sort(), ['draft', 'kick', 'league', 'moves', 'open', 'players', 'week'],
       'the open week’s document has the fields it had: nothing new rides the sync');
 
     const P = await phone(fake);
