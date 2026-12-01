@@ -465,7 +465,7 @@
       "assertions": 75
     },
     "recap-previews-check.mjs": {
-      "assertions": 23
+      "assertions": 33
     },
     "test-value-change.mjs": {
       "assertions": 36

@@ -1,0 +1,129 @@
+/* ------------------------------------------------------- the week recap
+   Home's Week recap (js/week-summary-page.js). Tim, 2026-12-01: "the weekly
+   recap section is insanely messy". In one order: Results, The week, Booms,
+   Busts, then four closed folds. Tables have fixed columns, so the figures of
+   neighbouring tables line up. On a phone a game and a boom or bust take two
+   lines, so nothing runs off the side. */
+.recap-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.recap-head .form-select { flex: 0 0 130px; width: 130px; }
+.recap-head .lede { margin: -6px 0 0; }
+.recap-head h2 {
+  font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--dim); margin: 0 0 14px; font-weight: 600;
+}
+#recapStatus:empty { display: none; }
+#recapBody {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr));
+  gap: 22px 28px;
+  margin-top: 16px;
+  align-items: start;
+}
+#recapBody > * { min-width: 0; }
+#recapBody .table-scroll { margin: 0; padding: 0; max-height: none; }
+.recap-block h3 {
+  font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.07em;
+  color: var(--text); font-weight: 600; margin: 0 0 6px;
+}
+
+/* tables */
+.recap-table { table-layout: fixed; }
+.recap-table th, .recap-table td { padding: 5px 7px; }
+.recap-table th:first-child, .recap-table td:first-child { padding-left: 0; }
+.recap-table th:last-child, .recap-table td:last-child { padding-right: 0; }
+.recap-table th { letter-spacing: 0.03em; }
+.recap-table td.txt, .recap-table th.txt { text-align: left; }
+/* Nothing scrolls sideways here, so no frozen column and no line beside it. */
+.recap-table td.name, .recap-table th.name {
+  position: static; border-right: 0; box-shadow: none; white-space: normal; overflow-wrap: anywhere;
+}
+#recapBody .recap-table tbody tr:nth-child(even) td { background-color: transparent; }
+.recap-table .tag {
+  font-size: 10px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--warn, #d9a441); margin-left: 4px;
+}
+.recap-table td.d-up { color: var(--accent); }
+.recap-table td.d-down { color: var(--err); }
+.recap-table td.d-zero { color: var(--dim); }
+.recap-table tr.rebuilt td.name { font-style: italic; }
+
+/* columns */
+.recap-games th:nth-child(1), .recap-games th:nth-child(3) { width: 32%; }
+.recap-games th:nth-child(5) { width: 112px; }
+.recap-who th:nth-child(1) { width: 34%; }
+.recap-who th:nth-child(2) { width: 52px; }
+.recap-who th:nth-child(n+4) { width: 60px; }
+.recap-standings th:nth-child(1) { width: 26px; }
+.recap-standings th:nth-child(3) { width: 72px; }
+.recap-standings th:nth-child(4) { width: 58px; }
+.recap-standings th:nth-child(5) { width: 64px; }
+.recap-missed th:nth-child(2) { width: 56px; }
+.recap-missed th:nth-child(3) { width: 98px; }
+.recap-missed th:nth-child(4) { width: 72px; }
+.recap-positions th:nth-child(1) { width: 44px; }
+.recap-positions th:nth-child(3), .recap-positions th:nth-child(4) { width: 74px; }
+.recap-positions th:nth-child(5) { width: 52px; }
+.recap-injuries th:nth-child(2) { width: 100px; }
+.recap-injuries th:nth-child(3) { width: 42%; }
+
+/* The week: a tile a fact, the figure first. */
+.recap-facts, .recap-facts tbody { display: block; }
+.recap-facts thead {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+}
+.recap-facts tbody { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 16px; padding-top: 4px; }
+.recap-facts tr { display: block; min-width: 0; }
+.recap-facts th, .recap-facts td { display: block; padding: 0; border: 0; }
+.recap-facts th.name, .recap-facts td.txt { background: none; white-space: normal; }
+.recap-facts th.name { font-weight: 600; }
+.recap-facts .v { display: block; font-size: 19px; font-weight: 600; line-height: 1.35; }
+.recap-facts .w { display: block; font-size: 13px; color: var(--dim); overflow-wrap: anywhere; }
+
+/* the folds */
+#recapBody details.recap-fold { margin-top: 0; }
+#recapBody details.recap-fold > summary { font-size: 13px; color: var(--text); }
+#recapBody details.recap-fold > .table-scroll { margin-top: 6px; }
+.recap-fold .n { color: var(--dim); font-weight: 400; }
+#recapFolds { grid-column: 1 / -1; display: grid; gap: 10px 28px;
+  grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr)); align-items: start; }
+#recapFolds > * { min-width: 0; }
+
+@media (max-width: 560px) {
+  .recap-facts tbody { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #recapFolds { gap: 2px; }
+
+  /* A game: winner over loser. A boom or bust: the man over his position and owner. */
+  .recap-games, .recap-games thead, .recap-games tbody,
+  .recap-who, .recap-who thead, .recap-who tbody { display: block; }
+  .recap-games tr, .recap-who tr {
+    display: grid; align-items: center; column-gap: 8px;
+    border-bottom: 1px solid var(--line); padding: 5px 0;
+  }
+  .recap-games tr { grid-template-columns: minmax(0, 1fr) 56px 56px; }
+  .recap-who tr { grid-template-columns: 34px minmax(0, 1fr) 46px 46px 52px; }
+  #recapBody .recap-games :is(th, td), #recapBody .recap-who :is(th, td) { border: 0; padding: 1px 0; width: auto; }
+  .recap-games thead tr :nth-child(3), .recap-games thead tr :nth-child(4),
+  .recap-who thead tr :nth-child(2), .recap-who thead tr :nth-child(3) { display: none; }
+
+  .recap-games td:nth-child(3), .recap-games td:nth-child(4) { grid-row: 2; color: var(--dim); }
+  .recap-games td:nth-child(5) { grid-row: 1 / 3; grid-column: 3; display: grid; }
+  .recap-games td .dash { display: none; }
+
+  .recap-who :is(th, td):nth-child(1) { grid-column: 1 / 3; grid-row: 1; }
+  .recap-who td:nth-child(2) { grid-column: 1; grid-row: 2; color: var(--dim); }
+  .recap-who td:nth-child(3) { grid-column: 2; grid-row: 2; color: var(--dim); overflow-wrap: anywhere; white-space: normal; }
+  .recap-who td:nth-child(4) { grid-column: 3; grid-row: 1 / 3; }
+  .recap-who td:nth-child(5) { grid-column: 4; grid-row: 1 / 3; }
+  .recap-who td:nth-child(6) { grid-column: 5; grid-row: 1 / 3; }
+  #recapBody td.name-less { grid-column: 1 / -1; grid-row: auto; }
+  .recap-standings th:nth-child(3) { width: 64px; }
+  .recap-standings th:nth-child(4) { width: 52px; }
+  .recap-missed th:nth-child(3) { width: 92px; }
+  .recap-missed th:nth-child(4) { width: 66px; }
+  .recap-positions :is(th, td) { padding-left: 4px; padding-right: 4px; }
+  .recap-positions th:nth-child(1) { width: 40px; }
+  .recap-positions th:nth-child(3), .recap-positions th:nth-child(4) { width: 62px; }
+  .recap-positions th:nth-child(5) { width: 42px; }
+  .recap-injuries th:nth-child(2) { width: 90px; }
+  .recap-injuries th:nth-child(3) { width: 34%; }
+}

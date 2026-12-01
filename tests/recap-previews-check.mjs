@@ -125,6 +125,27 @@ if (process.argv[2] === 'child') {
   }
   out.counts = count;
 
+  // THE LAYOUT (Tim, 2026-12-01: "the weekly recap section is insanely messy"):
+  // one order, and the long lists folded with every fact still in them.
+  out.order = [...document.querySelectorAll('#recapBody .recap-block')].map((b) => b.id);
+  const isFold = (id) => blk(id)?.localName === 'details' && blk(id).classList.contains('explain') && !blk(id).hasAttribute('open');
+  out.folded = out.order.filter(isFold);
+  out.foldRows = out.folded.map((id) => rows(id).length);
+  out.injuryCount = text(document.querySelector('#recapInjuries summary .n'));
+  out.figures = [...document.querySelectorAll('#recapFacts td .v')].length;
+  out.sheet = !!document.querySelector('link[rel="stylesheet"][href="css/recap.css"]');
+  blk('recapStandings')?.setAttribute('open', '');
+  const sel = document.getElementById('recapWeek');
+  const other = [...sel.options].find((o) => !o.selected).value;
+  const before = document.getElementById('recapFacts');
+  for (const o of sel.options) o.selected = o.value === other;
+  sel.value = other;
+  sel.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await waitFor(() => document.getElementById('recapFacts') !== before, 20000).catch(() => {});
+  await new Promise((r) => setTimeout(r, 50));
+  out.redrawn = document.getElementById('recapFacts') !== before;
+  out.keptOpen = [...document.querySelectorAll('#recapBody details[open]')].map((d) => d.id);
+
   // A MOUSE: hover on a boom's name opens the player card beside it.
   const fire = (el, type) => { const e = new window.Event(type, { bubbles: true, cancelable: true }); el.dispatchEvent(e); return e; };
   const isOpen = (id) => { const el = document.getElementById(id); return !!el && !el.hasAttribute('hidden'); };
@@ -186,6 +207,11 @@ if (process.argv[2] === 'child') {
     ok(!!r, `${source}: the child reported`);
     if (!r) continue;
     ok(r.blocks === 8, `${source}: all eight blocks drawn`, r.blocks);
+    ok(r.order.join() === 'recapGames,recapFacts,recapBooms,recapBusts,recapStandings,recapMissed,recapPositions,recapInjuries', `${source}: results, the week, players, then the folds`, r.order.join());
+    ok(r.folded.join() === 'recapStandings,recapMissed,recapPositions,recapInjuries' && r.foldRows.every((n) => n > 0), `${source}: the four long lists are closed folds, with their rows in them`, JSON.stringify([r.folded, r.foldRows]));
+    ok(r.injuryCount === String(r.foldRows[3]), `${source}: New injuries says how many`, r.injuryCount);
+    ok(r.figures >= 7 && r.sheet, `${source}: The week leads with its figures, on css/recap.css`, r.figures);
+    ok(r.redrawn && r.keptOpen.join() === 'recapStandings', `${source}: a fold left open stays open on another week`, JSON.stringify([r.redrawn, r.keptOpen]));
     ok(r.errors.length === 0, `${source}: no errors`, r.errors.join(' | '));
     ok(r.misses.length === 0, `${source}: every name and figure in the recap has its card (${r.misses.length} without)`, r.misses.slice(0, 8).join(' | '));
     ok(r.counts.tips >= 5 && r.counts.pops >= 4, `${source}: there were names to check`, JSON.stringify(r.counts));

@@ -512,22 +512,24 @@ function paint(s, inputs, L) {
   };
 
   const F = s.facts;
+  // A tile a fact: the figure, then who.
+  const tile = (v, ...lines) => [v === '' ? '' : `<span class="v">${v}</span>`, ...lines.map((w) => (w ? `<span class="w">${w}</span>` : ''))].filter(Boolean).join(' ');
   const facts = [
-    ['High score', F.high ? `${team(F.high.id, F.high.name)} ${score(F.high.id, F.high.pts)}` : '—'],
-    ['Low score', F.low ? `${team(F.low.id, F.low.name)} ${score(F.low.id, F.low.pts)}` : '—'],
-    ['Biggest win', F.biggest ? `${team(F.biggest.winnerId, F.biggest.winner)} by ${f1(F.biggest.margin)}` : '—'],
-    ['Closest', F.closest ? `${team(F.closest.winnerId, F.closest.winner)} by ${f1(F.closest.margin)}` : '—'],
-    ['League avg', F.avg === null ? '—' : `${f1(F.avg)}${F.avgProj === null ? '' : ` (proj ${f1(F.avgProj)})`}`],
-    ['Upsets', String(F.upsets)],
-    ['Best bench', s.bench ? `${who(s.bench)} ${f1(s.bench.actual)} · ${ownerOf(s.bench)}` : '—'],
-    ['Best pickup', s.pickup ? `${who(s.pickup)} ${f1(s.pickup.actual)} · ${ownerOf(s.pickup)}`
-      : s.pickupFrom ? 'None started' : '<span class="muted">Not known</span>'],
+    ['High score', F.high ? tile(score(F.high.id, F.high.pts), team(F.high.id, F.high.name)) : '—'],
+    ['Low score', F.low ? tile(score(F.low.id, F.low.pts), team(F.low.id, F.low.name)) : '—'],
+    ['Biggest win', F.biggest ? tile(f1(F.biggest.margin), team(F.biggest.winnerId, F.biggest.winner)) : '—'],
+    ['Closest', F.closest ? tile(f1(F.closest.margin), team(F.closest.winnerId, F.closest.winner)) : '—'],
+    ['League avg', F.avg === null ? '—' : tile(f1(F.avg), F.avgProj === null ? '' : `proj ${f1(F.avgProj)}`)],
+    ['Upsets', tile(String(F.upsets))],
+    ['Best bench', s.bench ? tile(f1(s.bench.actual), who(s.bench), ownerOf(s.bench)) : '—'],
+    ['Best pickup', s.pickup ? tile(f1(s.pickup.actual), who(s.pickup), ownerOf(s.pickup))
+      : tile('', s.pickupFrom ? 'None started' : 'Not known')],
   ].map(([k, v]) => `<tr><th scope="row" class="name">${k}</th><td class="txt">${v}</td></tr>`);
 
   const games = F.games.map((g) => `<tr${g.upset ? ' class="upset"' : ''}>
     <td class="name">${team(g.winnerId, g.winner)}${g.upset ? ' <span class="tag" title="Won though projected lower">Upset</span>' : ''}</td>
     <td>${score(g.winnerId, g.winnerPts)}</td><td class="txt">${team(g.loserId, g.loser)}</td><td>${score(g.loserId, g.loserPts)}</td>
-    <td class="muted">${f1(g.winnerProj)}–${f1(g.loserProj)}</td></tr>`);
+    <td class="muted"><span>${f1(g.winnerProj)}</span><span class="dash">–</span><span>${f1(g.loserProj)}</span></td></tr>`);
 
   const standings = s.standings.map((r) => {
     const mv = r.move === null ? '' : r.move > 0 ? `▲${r.move}` : r.move < 0 ? `▼${-r.move}` : '–';
@@ -557,21 +559,29 @@ function paint(s, inputs, L) {
 
   // A block is never left blank: an empty one says why in one line.
   const or = (rows, cols, why) => (rows.length ? rows : none(cols, why));
+  // One order (Tim, 2026-12-01: "insanely messy"): who won, the week in eight
+  // figures, the players; the season-long and long lists folded under them. A
+  // fold left open stays open when another week is picked.
+  const open = new Set([...document.querySelectorAll('#recapBody details[open]')].map((d) => d.id));
+  const fold = (title, n, inner, id) => `<details class="explain recap-block recap-fold" id="${id}"${open.has(id) ? ' open' : ''}>` +
+    `<summary>${title}${n === null ? '' : ` <span class="n">${n}</span>`}</summary>${inner}</details>`;
+  const savedLine = !L.demo && inputs.savedAt ? `<p class="panel-note">Injuries as saved ${dayOf(inputs.savedAt)}.</p>` : '';
   $('recapBody').innerHTML = [
+    block('Results', table('<th class="name">Winner</th><th>Pts</th><th class="txt">Loser</th><th>Pts</th><th title="Projected before kickoff, winner–loser">Proj</th>', or(games, 5, 'ESPN has no results for this week.'), 'recap-games'), 'recapGames'),
     block('The week', table('<th class="name">Fact</th><th class="txt">Who</th>', facts, 'recap-facts'), 'recapFacts'),
-    block('Results', table('<th class="name">Winner</th><th>Pts</th><th class="txt">Loser</th><th>Pts</th><th title="Projected before kickoff, winner–loser">Proj</th>', or(games, 5, 'ESPN has no results for this week.')), 'recapGames'),
-    block('Standings', table('<th>#</th><th class="name">Manager</th><th>Record</th><th title="Places moved this week">Move</th><th>PF</th>', or(standings, 5, 'No standings yet.')), 'recapStandings'),
-    block('Missed points', table('<th class="name">Manager</th><th>Pts</th><th title="Best lineup by ESPN\'s projections, minus what you scored">Reasonable</th><th title="Best possible lineup, minus what you scored">Perfect</th>', or(missed, 4, 'No lineups for this week.')), 'recapMissed'),
-    block('Booms', table(pHead, s.booms.length ? playerRows(s.booms) : none(6, 'None')), 'recapBooms'),
-    block('Busts', table(pHead, s.busts.length ? playerRows(s.busts) : none(6, 'None')), 'recapBusts'),
-    block('Positions', table('<th class="txt">Pos</th><th class="name">Top scorer</th><th title="Average of the top scorers league-wide">Top avg</th><th title="This league\'s starters">Started</th><th title="What ESPN projected those starters">Proj</th>', or(positions, 5, 'No scores for this week.')), 'recapPositions'),
-    block('New injuries', table(INJURY_HEAD, injuries.length ? injuries : none(3, 'Nobody new was hurt.')), 'recapInjuries'),
+    block('Booms', table(pHead, s.booms.length ? playerRows(s.booms) : none(6, 'None'), 'recap-who'), 'recapBooms'),
+    block('Busts', table(pHead, s.busts.length ? playerRows(s.busts) : none(6, 'None'), 'recap-who'), 'recapBusts'),
+    `<div id="recapFolds">${[
+      fold('Standings', null, table('<th>#</th><th class="name">Manager</th><th>Record</th><th title="Places moved this week">Move</th><th>PF</th>', or(standings, 5, 'No standings yet.'), 'recap-standings'), 'recapStandings'),
+      fold('Missed points', null, table('<th class="name">Manager</th><th>Pts</th><th title="Best lineup by ESPN\'s projections, minus what you scored">Reasonable</th><th title="Best possible lineup, minus what you scored">Perfect</th>', or(missed, 4, 'No lineups for this week.'), 'recap-missed'), 'recapMissed'),
+      fold('Positions', null, table('<th class="txt">Pos</th><th class="name">Top scorer</th><th title="Average of the top scorers league-wide">Top avg</th><th title="This league\'s starters">Started</th><th title="What ESPN projected those starters">Proj</th>', or(positions, 5, 'No scores for this week.'), 'recap-positions'), 'recapPositions'),
+      fold('New injuries', s.injuries.length, table(INJURY_HEAD, injuries.length ? injuries : none(3, 'Nobody new was hurt.'), 'recap-injuries') + savedLine, 'recapInjuries'),
+    ].join('')}</div>`,
   ].join('');
 
   const bits = [];
   if (L.demo) { /* the Demo badge already says so */ }
   else if (!inputs.pool) bits.push(inputs.cloud ? 'Phone copy has no free agents for this week: rostered players only.' : 'League-wide players not read: rostered only.');
-  if (!L.demo && inputs.savedAt) bits.push(`Injuries as saved ${dayOf(inputs.savedAt)}.`);
   status(bits.join(' '));
   paintNote(s, inputs, L);
 }
