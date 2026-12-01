@@ -33,7 +33,7 @@ import { savedConfig, onConnection } from './connection.js';
 import * as espn from './espn.js';
 import * as prefs from './prefs.js';
 import * as capture from './capture.js';
-import { DEFAULT_SIGMA, MIN_GAMES_TO_CALIBRATE } from './forecast.js';
+import { DEFAULT_SIGMA, MIN_GAMES_TO_CALIBRATE, simulateSeason } from './forecast.js';
 import { enableSort } from './sortable.js';
 import { INJURY_RANK, healthy, injuryLabel, injuryClass } from './injury.js';
 // THE ONE RED/GREEN SCALE (HANDOFF rule 14, Tim 2026-09-19: "it needs to be
@@ -65,6 +65,11 @@ import { describeFloors } from './floor.js';
 import { startSit, hasPlayed } from './start-sit.js';
 // "O. Hampton": the site's one short form of a player's name.
 import { shortName } from './actual-season-table.js';
+// "Since you last looked": what is kept between visits and compared is in
+// js/since.js, which is pure; the weeks it is fed are the store's.
+import * as since from './since.js';
+import * as weekStore from './store.js';
+import * as assumedTrade from './assumed-trade.js';
 
 const $ = (id) => document.getElementById(id);
 const store = prefs.scope('home');
@@ -109,6 +114,8 @@ const state = {
   // The injury report's extra reads (readInjuryInputs): `{ week, teams: Map,
   // wires: Map, kickoffs, byes }`, or null until they are in.
   injuryInputs: null,
+  // since.changes() for the league on screen, or null: no box (readSince).
+  since: null,
 };
 
 // ------------------------------------------------------------------ formatting
@@ -971,9 +978,11 @@ async function loadLiveNow(cfg, wanted) {
     state.waiverRead = null;
     state.byes = null;
     state.rosters = rosters;
+    state.since = null;
     // The moves waiting on ESPN: their own read, beside the rest.
     readPending(wanted);
     const odds = startOdds();
+    readSince(wanted, odds);
     await loadBench();
     if (!wanted()) return;
     await paintWhenOdds(odds);
@@ -1398,6 +1407,7 @@ export function render(m) {
   renderHeader(m);
   renderWeekPicker(m);
   renderDeadlines(m);
+  renderSince();
   renderMatchups(m);
   renderInjuries(m);
   renderBench(m);
@@ -1702,6 +1712,181 @@ async function readPending(wanted) {
     state.pendingMoves = null;
   }
   renderPending();
+}
+
+// ----------------------------------------------------- since you last looked
+
+const SINCE_SEED = 20260901;   // the Schedule and Playoffs pages' seed and runs:
+const SINCE_RUNS = 10000;      // the same inputs print the same odds
+
+/**
+ * THIS VISIT'S RECORD AND WHAT IT CHANGED (js/since.js), then the box.
+ *
+ * IT READS NOTHING. The weeks are the ones the page's own reads (the win
+ * chance, Value) have just put in this browser's store, or the synced copy's
+ * on a phone (rule 20): taken as ESPN sent them, so an assumed trade is never
+ * recorded as a move. A week that is not held is unknown. Never throws: with
+ * storage blocked, or anything else wrong, the box is simply not there.
+ */
+async function readSince(wanted, odds) {
+  try {
+    if (!weekStore.available() || typeof season.valueWeeks !== 'function') return;
+    await odds;
+    // Value reads every week still to come; its answer is shared, not asked again.
+    const values = typeof season.fetchPlayerValues === 'function' ? await season.fetchPlayerValues({}) : null;
+    if (!wanted() || state.isDemo || !state.schedule) return;
+    const { schedule, teamId } = state;
+    const { leagueId, season: year } = espn.getConfig();
+    const down = typeof season.cloudSource === 'function' ? await season.cloudSource() : null;
+    const open = season.valueWeeks(schedule);
+    if (!open.length) return;             // the season is over
+
+    const heldWeek = (w) => {
+      if (down) {
+        const teams = down.rosters instanceof Map ? down.rosters.get(w) : null;
+        const s = down.syncedAt;
+        const at = Date.parse(typeof s === 'string' ? s : (s && s.rosters) || '');
+        return teams?.length ? { teams, at, ageMs: 0, byesKnown: true } : null;
+      }
+      return weekStore.readWeek(leagueId, year, w);
+    };
+    const held = new Map(open.map((w) => [w, heldWeek(w)]).filter(([, h]) => h));
+    const now = held.get(open[0]);
+    if (!now) return;
+
+    // A week is still to come until its first kickoff; unknown is not to come.
+    const ahead = new Map([...held].map(([w, h]) => [w, h.teams]));
+    if (!(firstKickoff(open[0], down) > Date.now())) ahead.delete(open[0]);
+
+    const chance = await sinceOdds({ open, held, down, leagueId, year, teamId });
+    if (!wanted() || state.isDemo || state.schedule !== schedule) return;
+    const rec = since.makeRecord({
+      at: Date.now(), readAt: now.at, teamId, teamCount: schedule.teams.length,
+      teams: now.teams, weeks: ahead, odds: chance,
+    });
+    if (!rec) return;
+    const key = since.keyOf({ leagueId, season: year, teamId });
+    const got = since.step(since.readPair(localStorage, key), rec);
+    if (!since.writePair(localStorage, key, got.pair)) return;
+    const fill = values && values.lookup && values.lookup.fill ? values.lookup.fill : undefined;
+    state.since = since.changes(got.then, got.now, { fill });
+    state.sinceTeam = teamId;
+    if (cur && !cur.isDemo) renderSince();
+  } catch {
+    /* no box */
+  }
+}
+
+/** The week's first NFL kickoff (epoch ms) off what is already held, or NaN. */
+function firstKickoff(week, down) {
+  const games = espn.heldProGames?.() || (down && down.schedule && down.schedule.proKickoffs) || {};
+  const at = Object.values(games).map((g) => g && g[week])
+    .map((g) => (isNum(g) ? g : g && g.at)).filter(isNum);
+  return at.length ? Math.min(...at) : NaN;
+}
+
+/**
+ * Your Playoff % and Title %, as Schedule and Playoffs work them out, or null:
+ * every week they need must already be held. The weeks are handed out by
+ * js/season.js from the store or the synced copy, and it is asked only when
+ * nothing in it could go to ESPN: a current week near its five-minute re-read,
+ * a week stored without its byes or the NFL's games unread is "not held". None
+ * with an assumed trade (the squads would not be the real ones) or once the
+ * regular season is over.
+ */
+async function sinceOdds({ open, held, down, leagueId, year, teamId }) {
+  try {
+    if (teamId == null || !state.odds || assumedTrade.movesFor(leagueId, year)) return null;
+    const data = capture.normalizeSchedule(state.schedule, { isDemo: false });
+    if (!capture.openWeeks(data).length) return null;
+    const plan = capture.rosterPlan(data);
+    const games = espn.heldProGames?.() || {};
+    const gamesKnown = Object.keys(games).length > 0;
+    const started = held.get(open[0]).teams.some((t) => (t.players || []).some((p) => isNum(p.actual)));
+    if (!gamesKnown && (!down || started)) return null;
+    if (!plan.project.every((w) => held.get(w)?.byesKnown)) return null;
+    if (!plan.decided.every((w) => state.oddsTeams.get(w)?.length || held.has(w))) return null;
+    if (!down && !(held.get(open[0]).ageMs < 4 * 60 * 1000)) return null;
+
+    const weekTeams = await readWeeks(plan.project);
+    if (!plan.project.every((w) => weekTeams.get(w)?.length)) return null;
+    const floors = state.odds.floors || null;
+    const built = capture.buildProjection(data, capture.pickWeeks(weekTeams, plan.project), floors);
+    if (!built) return null;
+    const decided = new Map(plan.decided.map((w) => [w, state.oddsTeams.get(w) || held.get(w)?.teams]));
+    const final = (g) => capture.gameState(g) === 'final';
+    const spread = capture.leagueSpread(data, final, capture.startedProjections(decided, plan.decided));
+    const live = gamesKnown ? capture.liveWeek({
+      data, weekTeams, slots: built.slots, floors, proGames: games, asOf: season.weekReadAt?.(open[0]) ?? null,
+    }) : null;
+    const inputs = capture.simulationInputs({
+      data, isRemaining: (g) => !final(g), proj: built.proj, sigma: spread.sigma, live,
+    });
+    if (!inputs) return null;
+    await new Promise((r) => setTimeout(r, 0));    // let the page paint first
+    const sim = simulateSeason({ ...inputs, runs: SINCE_RUNS, seed: SINCE_SEED });
+    const row = sim && !sim.skipped ? sim.teams.find((t) => t.teamId === teamId) : null;
+    return row && isNum(row.pPlayoffs) && isNum(row.pTitle) ? { playoffs: row.pPlayoffs, title: row.pTitle } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** "Mon 4:10 PM" this week, "Nov 12" before that. */
+function sinceWhen(at) {
+  const d = new Date(at);
+  return Date.now() - at < 6 * 24 * 60 * 60 * 1000
+    ? d.toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+    : d.toLocaleString('en-US', { month: 'short', day: 'numeric' });
+}
+
+/** The box: your odds, your players' biggest moves, who changed hands. Hidden with nothing to compare. */
+function renderSince() {
+  const box = $('sincePanel');
+  if (!box) return;
+  const c = state.isDemo || state.sinceTeam !== state.teamId ? null : state.since;
+  // A league half read cannot be said to have changed nothing.
+  if (!c || (c.nothing && !c.complete)) {
+    box.setAttribute('hidden', '');
+    $('sinceBody').innerHTML = '';
+    return;
+  }
+  $('sinceLede').textContent = `${c.nothing ? 'Nothing changed since' : 'Since'} ${sinceWhen(c.since)}.`;
+
+  const people = new Map();
+  for (const teams of [...(cur?.held?.values() || [])]) {
+    for (const t of teams || []) for (const p of t.players || []) people.set(String(p.playerId), p);
+  }
+  const man = (x) => {
+    const p = people.get(String(x.id)) || { playerId: x.id, name: x.name, position: x.position };
+    return pref(p, esc(shortName(p)));
+  };
+  const nameOf = (id) => esc((state.schedule?.teams || []).find((t) => String(t.id) === id)?.name || 'another team');
+  const signed = (n) => `<td class="${n > 0 ? 'pos' : 'neg'}">${n > 0 ? '+' : '−'}${fmt(Math.abs(n))}</td>`;
+  const blocks = [];
+  if (c.odds) {
+    blocks.push(`<table class="since-table"><thead><tr><th class="name">Your odds</th><th>Then</th><th>Now</th></tr></thead><tbody>${
+      c.odds.map((r) => `<tr><td class="name">${r.k === 'title' ? 'Title' : 'Playoffs'}</td><td>${pctText(r.from)}</td><td>${pctText(r.to)}</td></tr>`).join('')
+    }</tbody></table>`);
+  }
+  if (c.proj.length) {
+    const span = since.weekSpan(c.proj.flatMap((r) => r.weeks));
+    blocks.push(`<table class="since-table"><thead><tr><th class="name">Proj, wk ${span}</th><th>Then</th><th>Now</th><th>+/−</th></tr></thead><tbody>${
+      c.proj.map((r) => `<tr><td class="name">${man(r)}</td><td>${fmt(r.from)}</td><td>${fmt(r.to)}</td>${signed(r.diff)}</tr>`).join('')
+    }</tbody></table>`);
+  }
+  if (c.moves.length) {
+    const line = (word, list, cls) => (list.length
+      ? `<span class="since-set"><span class="${cls}">${word}</span> ${list.map(man).join(', ')}</span>` : '');
+    blocks.push(`<table class="since-table since-moves"><thead><tr><th class="name">Rosters</th><th></th></tr></thead><tbody>${
+      since.byTeam(c.moves, state.teamId).map((r) => `<tr${r.team === String(state.teamId) ? ' class="me"' : ''}><td class="name">${nameOf(r.team)}</td><td class="left wrap">${
+        line('Added', r.added, 'pos')}${line('Dropped', r.dropped, 'neg')}${
+        r.moved.map((m) => `<span class="since-set"><span class="muted">Moved</span> ${man(m)} <span class="muted">from ${nameOf(m.from)}</span></span>`).join('')
+      }</td></tr>`).join('')
+    }</tbody></table>`);
+  }
+  $('sinceBody').innerHTML = blocks.join('');
+  box.removeAttribute('hidden');
 }
 
 function renderWeekPicker(m) {
@@ -2212,10 +2397,16 @@ $('weekSelect').addEventListener('change', (e) => {
 onConnection((conn) => {
   if (!conn) return;
   const stillDemo = state.isDemo;
+  const teamWas = state.teamId;
   if (conn.teamId != null) state.teamId = conn.teamId;
   if (stillDemo && state.source === 'live') loadLive();
   else {
     draw();
+    // Another team has records of its own.
+    if (state.teamId !== teamWas && !state.isDemo) {
+      const run = liveRun;
+      readSince(() => run === liveRun, Promise.resolve());
+    }
     // A newly chosen team may have a swap on offer, and so need the kickoffs.
     const had = state.kickoffs;
     readKickoffs().then(() => { if (state.kickoffs !== had) draw(); });
@@ -2231,7 +2422,7 @@ document.addEventListener('ff:refresh', (e) => {
 // The cards, wired once on the three panels' own boxes: each is re-rendered
 // freely afterwards. Every player card here is opt-out of the click connector
 // because its element already is the link (an `a.pref`).
-for (const box of [$('matchups')?.closest('section'), $('injuries'), $('bench')]) {
+for (const box of [$('sinceBody'), $('matchups')?.closest('section'), $('injuries'), $('bench')]) {
   if (!box) continue;
   wireTips(box);
   wirePops(box);

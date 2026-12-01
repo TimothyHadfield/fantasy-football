@@ -222,6 +222,24 @@ a.pref:focus-visible {
   <h1>Season dashboard <span id="modeBadge" class="badge demo">Demo</span></h1>
   <p class="sub" id="pageSub">Showing a generated sample season so you can see the layout with real-looking numbers in it.</p>
 
+  <!-- What changed between two visits: js/home-page.js readSince, js/since.js. -->
+  <section class="panel" id="sincePanel" hidden>
+    <h2>Since you last looked</h2>
+    <p class="lede" id="sinceLede"></p>
+    <div id="sinceBody"></div>
+    <details class="explain">
+      <summary>How this works</summary>
+      <p class="panel-note">The comparison is with your last visit, kept in this browser; visits
+        less than six hours apart count as one. Rosters are compared as they stood, so a player
+        added and dropped in between is missed, and <em>moved</em> may be a trade or a drop and a
+        claim. Your players’ three biggest projection moves cover only the weeks still to
+        come in both visits, with a 0 counted as his position’s waiver line. Odds are our
+        model’s, not ESPN’s, and show only when every week they need was already read
+        on both visits; not with an assumed trade or after the regular season. A roster that
+        could not be read counts as unknown.</p>
+    </details>
+  </section>
+
   <section class="panel">
     <h2>Data source &amp; week</h2>
     <div class="row spread">

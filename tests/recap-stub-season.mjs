@@ -127,4 +127,6 @@ export async function fetchByeWeeks() { return Object.keys(COPY.byes).length ? {
 // The real two never throw ({} is "unknown"), so these record and answer {}.
 export async function fetchProGames() { asks.push('NFL games'); return {}; }
 export async function fetchProKickoffs() { asks.push('NFL kickoffs'); return {}; }
+/** "Since you last looked" asks which weeks are to come; the copy's own games say. */
+export function valueWeeks() { return [...COPY.rosters.keys()].filter((w) => w > PLAYED); }
 export function weekReadAt() { return null; }
