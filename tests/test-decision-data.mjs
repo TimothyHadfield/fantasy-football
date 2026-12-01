@@ -435,7 +435,7 @@ const SCENARIOS = {
     // ESPN's own answer for three men in week 2 (captured 2026-10-05).
     const kona = fixture('players-week-1241838-2026-wk2.json');
     const byId = new Map(kona.players.map((e) => [e.player.id, espn.parsePlayerWeek(e, 2)]));
-    eq(byId.get(3924327), { playerId: 3924327, name: 'Drew Lock', position: 'QB', proTeamId: 26, projected: 15.70639184, actual: 21.4 },
+    eq(byId.get(3924327), { playerId: 3924327, name: 'Drew Lock', position: 'QB', proTeamId: 26, projected: 15.70639184, actual: 21.4, gameTeam: 26 },
       'Drew Lock, on nobody’s roster, week 2: scored 21.4 against a projection of 15.7');
     eq([byId.get(4678008).name, byId.get(4678008).position, byId.get(4678008).actual, byId.get(4678008).projected],
       ['Jonathon Brooks', 'RB', 1.6, 7.84475601], 'Jonathon Brooks: 1.6 against 7.8');
