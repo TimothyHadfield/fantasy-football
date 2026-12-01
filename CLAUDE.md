@@ -21,7 +21,7 @@ Tim's global rules (`~/.claude/CLAUDE.md`) and `Code Projects/PROCEDURE.md` appl
 - Confirm live by curling a changed file (strip CRs before comparing); tell Tim to hard-refresh. Pages caches js for 10 min.
 
 ## Builders
-- Worktrees go in this repo: `git -C "<this folder>" worktree add .claude/worktrees/<name> -b <branch>`. Never the Agent `isolation: "worktree"` option (it lands in the Code Projects root repo).
+- Worktrees go in this repo: `git -C "<this folder>" worktree add C:/Users/timha/AppData/Local/Temp/claude/wt/fantasy-football-<name> -b <branch>` (never under `.claude`: it prompts Tim). Never the Agent `isolation: "worktree"` option (it lands in the Code Projects root repo).
 - Headless checks: `node ~/.claude/tools/phone-view.mjs <url> [--desktop]`. Public test league 1241838; demo data otherwise. Never read Tim's private league 476225250.
 
 ## Fantasy exceptions to design-taste
