@@ -1,0 +1,136 @@
+# Nightly usage file: snaps, target share, air yards, red-zone work (ESPN has none).
+#
+# tools/build-usage.py downloads nflverse's public release files (CC-BY 4.0, no
+# key, $0) and writes data/usage-2026.json keyed by ESPN player id. Details and
+# the reasoning below: docs/usage-file-notes.md.
+#
+# WHY THIS WORKFLOW PUBLISHES THE SITE ITSELF. The site is deployed by the
+# `deploy` job in test.yml, which runs on a push. A push made with this run's
+# GITHUB_TOKEN starts NO other workflow (GitHub's rule against loops), so the
+# data commit never starts tests.yml, never loops, and on its own would never
+# reach Pages. So when the file changed, the `publish` job below uploads main
+# exactly like deploy-now.yml, but only if everything except the data file is
+# what the last green test run on main checked (`git diff` against that run's
+# commit lists only data/usage-*.json). Otherwise it publishes nothing and the
+# file goes out with the next normal push, which tests and deploys as usual.
+#
+# Run by hand:  gh workflow run usage-data.yml -R TimothyHadfield/fantasy-football
+#               (add -f publish=true to publish even when the file did not change)
+
+name: usage data
+
+on:
+  schedule:
+    # 13:00 UTC (6-7 am Mountain) every day, September to January: after
+    # nflverse's nightly stats run and its 12:00 UTC snap-count run.
+    - cron: '0 13 * 1,9-12 *'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish to Pages even if the file did not change'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: usage-data
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write     # commit the data file
+      actions: read       # find the last green test run
+    outputs:
+      publish: ${{ steps.gate.outputs.publish }}
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Build data/usage-2026.json
+        run: python -I tools/build-usage.py --season 2026
+
+      - name: Commit if it changed
+        id: commit
+        run: |
+          if git diff --quiet -- data/usage-2026.json && git ls-files --error-unmatch data/usage-2026.json >/dev/null 2>&1; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No change in the data: nothing to commit."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/usage-2026.json
+            git commit -m "Usage data: nflverse $(date -u +%F)"
+            # Someone may have pushed meanwhile; the data file is ours alone, so a rebase is safe.
+            pushed=0
+            for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && pushed=1 && break; sleep 5; done
+            [ "$pushed" = 1 ] || { echo "Push failed three times."; exit 1; }
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Gate on the last green test run
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANT: ${{ steps.commit.outputs.changed == 'true' || inputs.publish == true }}
+        run: |
+          if [ "$WANT" != "true" ]; then echo "publish=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          green=$(gh run list -R "$GITHUB_REPOSITORY" --workflow test.yml --branch main --status success --limit 1 --json headSha -q '.[0].headSha')
+          other=$(git diff --name-only "$green" HEAD | grep -v '^data/usage-[0-9]*\.json$' || true)
+          if [ -n "$green" ] && [ -z "$other" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "Main = last green test run ($green) + the data file: publishing."
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "Not publishing: main has untested changes since $green:"; echo "$other"
+            echo "The data file goes out with the next tested deploy."
+          fi
+
+  publish:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # The same group as test.yml's deploy and deploy-now.yml: deploys never overlap.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.build.outputs.sha }}
+
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          name: github-pages-${{ github.run_attempt }}
+          path: .
+
+      - run: sleep 15
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
