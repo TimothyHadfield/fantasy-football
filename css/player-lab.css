@@ -1,42 +1,47 @@
 /* Player lab (player.html). Everything else comes from css/app.css.
  *
- * Two layouts: a phone is one column of boxes; a laptop puts the graphs side by
- * side as half-width boxes. The drawings are sized to their box by
- * js/player-lab-page.js, so nothing here scales type. Nothing moves or resizes
- * on a tap: every box has its height from its content alone. */
+ * On the shell (2026-12-01): sizes and gaps are the shell's tokens (--fs-*,
+ * --sp-*); the page uses its shared pieces: the search in .page-bar, the boxes
+ * in .grid-2 (side by side from 1100px, stacked below), the stat tiles as
+ * .stat, the panel switches in .controls, keys as .key-line, and
+ * Demo / live with the credit line in .page-foot. What is left here is the
+ * lab's own drawings. Literal px below are column widths, mark sizes and
+ * hairlines, never type or spacing. The drawings are sized to their box by
+ * js/player-lab-page.js. Nothing moves or resizes on a tap. */
 
 /* ---------------------------------------------------------------- the top */
-.lab-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 4px; }
-.lab-top h1 { margin: 0; }
-.lab-find { flex: 0 1 300px; margin-bottom: 0; }
+.lab-top h1 { margin: 0 0 var(--sp-1); }
+.page-bar .lab-find { flex: 0 1 360px; margin-bottom: 0; }
 
-.lab-hero { padding-top: 14px; }
-.lab-name { font-size: 32px; line-height: 1.1; letter-spacing: -0.02em; margin: 0 0 2px; }
-.lab-meta { color: var(--dim); font-size: 14px; margin: 0 0 12px; min-height: 1.3em; }
-.lab-quiet { color: var(--dim); font-size: 14px; margin: 0; }
+.lab-hero { padding-top: var(--sp-3); }
+.lab-name { font-size: var(--fs-6); line-height: 1.15; letter-spacing: -0.01em; margin: 0 0 2px; }
+.lab-meta { color: var(--dim); font-size: var(--fs-3); margin: 0 0 var(--sp-3); min-height: 1.3em; }
+.lab-quiet { color: var(--dim); font-size: var(--fs-3); margin: 0; }
 
-.lab-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+/* Stat tiles: the shell's .stat (label .k over figure .v) with the same box as
+ * its .tiles > .stat, in fixed counts a row so the rows line up. Not inside
+ * .tiles itself: its `background` shorthand would wipe the heat tint
+ * (.heat-up-* / .heat-dn-* are a background-image) the tiles carry. */
+.lab-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-2); }
 .lab-tile {
-  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
-  background-color: var(--panel-2); min-width: 0;
+  background-color: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r-3);
+  padding: var(--sp-2) var(--sp-3); min-width: 0;
 }
-.lab-tile > span { display: block; font-size: 11.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lab-tile b { display: block; font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.lab-tile small { display: block; font-size: 11.5px; color: var(--dim); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lab-tile .k, .lab-tile small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lab-tile .v { display: block; font-size: var(--fs-5); line-height: 1.3; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lab-tile small { font-size: var(--fs-1); color: var(--dim); font-weight: 400; }
 .lab-tile[data-lab-k] { cursor: default; }
 
 /* ------------------------------------------------------------- the boxes */
-.lab-panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
-.lab-panels > .panel { margin-bottom: 0; min-width: 0; }
-.lab-ctl { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 10px; }
-.lab-ctl .segmented button { padding: 6px 12px; }
-.lab-empty { color: var(--dim); font-size: 13px; margin: 0; }
+.lab-panels > .panel { min-width: 0; }
+.lab-ctl.controls .segmented { flex-wrap: wrap; }
+.lab-empty { color: var(--dim); font-size: var(--fs-3); margin: 0; }
 [data-lab-k]:focus { outline: none; }
 [data-lab-k]:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 
 /* -------------------------------------------- the two tables (1 and 2) */
-.lab-log, .lab-heat { width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.lab-log th, .lab-log td, .lab-heat th, .lab-heat td { padding: 4px 5px; height: 26px; box-sizing: border-box; white-space: nowrap; }
+.lab-log, .lab-heat { width: 100%; font-size: var(--fs-2); font-variant-numeric: tabular-nums; }
+.lab-log th, .lab-log td, .lab-heat th, .lab-heat td { padding: var(--sp-1); height: 26px; box-sizing: border-box; white-space: nowrap; }
 .lab-log th:not(.name), .lab-heat th:not(.name) { text-align: right; font-weight: 500; }
 .lab-log td.name, .lab-heat td.name { color: var(--dim); max-width: 132px; overflow: hidden; text-overflow: ellipsis; }
 .lab-out { text-align: center; }
@@ -58,8 +63,8 @@
 .lab-svg { display: block; max-width: 100%; height: auto; overflow: visible; }
 .lab-svg .lab-grid { stroke: var(--line); stroke-width: 1; fill: none; }
 .lab-svg .lab-zero { stroke: var(--line-2); }
-.lab-axis { fill: var(--dim); font-size: 10.5px; font-variant-numeric: tabular-nums; }
-.lab-axis-name { font-size: 11px; }
+.lab-axis { fill: var(--dim); font-size: var(--fs-mark); font-variant-numeric: tabular-nums; }
+.lab-axis-name { font-size: var(--fs-1); }
 .lab-axis-out { opacity: 0.45; }
 .lab-pt-hit, .lab-bar-hit { fill: transparent; }
 .lab-bar:hover .lab-bar-hit, .lab-wk:hover .lab-bar-hit { fill: rgba(255, 255, 255, 0.045); }
@@ -80,8 +85,9 @@
 :is(.lab-pt, .lab-web, .lab-node, .lab-chip).me { --who: #3987e5; }
 :is(.lab-pt, .lab-web, .lab-node, .lab-chip).c1 { --who: #d95926; }
 :is(.lab-pt, .lab-web, .lab-node, .lab-chip).c2 { --who: #a540bb; }
-.lab-chips { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--dim); }
-.lab-chip { display: inline-flex; align-items: center; gap: 6px; }
+/* Colour keys: the shell's .key-line, or this on its own under the web. */
+.lab-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-2); color: var(--dim); }
+.lab-chip { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .lab-chip i { width: 10px; height: 10px; border-radius: 2px; background: var(--who, var(--dim)); }
 
 /* 3. Usage vs points */
@@ -90,20 +96,20 @@
 .lab-pt .lab-pt-dot { fill: var(--who, #8b93a1); opacity: 0.5; }
 .lab-pt:hover .lab-pt-dot { opacity: 1; }
 .lab-pt.me .lab-pt-dot, .lab-pt.c1 .lab-pt-dot, .lab-pt.c2 .lab-pt-dot { opacity: 1; stroke: var(--panel); stroke-width: 1.5; }
-.lab-pt-name { fill: var(--text); font-size: 11.5px; font-weight: 600; }
+.lab-pt-name { fill: var(--text); font-size: var(--fs-1); font-weight: 600; }
 
 /* 4. Efficiency */
-.lab-eff { display: grid; gap: 4px; }
+.lab-eff { display: grid; gap: var(--sp-1); }
 .lab-eff-row {
-  display: grid; grid-template-columns: 124px minmax(0, 1fr) 58px 62px; align-items: center; gap: 10px;
-  min-height: 30px; font-size: 13px;
+  display: grid; grid-template-columns: 124px minmax(0, 1fr) 58px 62px; align-items: center; gap: var(--sp-2);
+  min-height: 30px; font-size: var(--fs-3);
 }
 .lab-eff-l { color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lab-eff-track { position: relative; height: 10px; border-radius: 5px; background: var(--panel-2); }
 .lab-eff-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; background: var(--tone, #8b93a1); }
 .lab-eff-mid { position: absolute; top: -5px; bottom: -5px; width: 2px; margin-left: -1px; background: var(--text); border-radius: 1px; }
-.lab-eff-v { text-align: right; font-size: 15px; font-variant-numeric: tabular-nums; }
-.lab-eff-m { color: var(--dim); font-size: 11.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lab-eff-v { text-align: right; font-size: var(--fs-4); font-variant-numeric: tabular-nums; }
+.lab-eff-m { color: var(--dim); font-size: var(--fs-1); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* 5. Points by source */
 .lab-src-yards { --who: #3987e5; }
@@ -111,8 +117,7 @@
 .lab-src-tds { --who: #c98500; }
 .lab-src-other { --who: #8b93a1; }
 .lab-src { fill: var(--who); }
-.lab-shares { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 12px; }
-.lab-share b { font-size: 20px; }
+.lab-tiles.lab-shares { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: var(--sp-3); }
 .lab-share-tds { box-shadow: inset 0 2px 0 #c98500; }
 .lab-share-yards { box-shadow: inset 0 2px 0 #3987e5; }
 .lab-share-catches { box-shadow: inset 0 2px 0 #a540bb; }
@@ -120,7 +125,7 @@
 
 /* 6. Compare */
 #labRadar .lab-svg { margin: 0 auto; }
-#labRadar .lab-chips { justify-content: center; margin-top: 6px; }
+#labRadar .lab-chips { justify-content: center; margin-top: var(--sp-1); }
 .lab-svg .lab-ring { fill: none; }
 .lab-web { fill: var(--who); fill-opacity: 0.13; stroke: var(--who); stroke-width: 2; stroke-linejoin: round; }
 .lab-node-dot { fill: var(--who); stroke: var(--panel); stroke-width: 1; }
@@ -133,7 +138,7 @@
 .lab-score { fill: var(--tone); stroke: var(--panel); stroke-width: 1; }
 
 /* 8 to 10: the usage file */
-.lab-utiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.lab-tiles.lab-utiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .lab-snap-line { fill: none; stroke: #3987e5; stroke-width: 2.25; stroke-linejoin: round; }
 .lab-snap-dot { fill: #3987e5; stroke: var(--panel); stroke-width: 1; }
 .lab-mate-line { fill: none; stroke: #8b93a1; stroke-width: 1.5; opacity: 0.45; stroke-linejoin: round; }
@@ -146,32 +151,30 @@
 .lab-rz-car, .lab-rz-car-chip { --who: #3987e5; }
 .lab-rz-tgt, .lab-rz-tgt-chip { --who: #a540bb; }
 .lab-rz-car, .lab-rz-tgt { fill: var(--who); }
-.lab-split-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 14px 0 8px; }
-.lab-split-h { font-size: 14px; margin: 0; }
-.lab-split-top .segmented button { padding: 6px 12px; }
-.lab-split-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) 48px; align-items: center; gap: 10px; min-height: 28px; font-size: 13px; }
+.lab-split-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); margin: var(--sp-3) 0 var(--sp-2); }
+.lab-split-h { font-size: var(--fs-3); margin: 0; }
+.lab-split-top .segmented button { min-height: 32px; padding: 0 var(--sp-3); font-size: var(--fs-3); }
+.lab-split-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) 48px; align-items: center; gap: var(--sp-2); min-height: 28px; font-size: var(--fs-3); }
 .lab-split-l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
-.lab-split-l small { font-size: 11px; opacity: 0.8; }
+.lab-split-l small { font-size: var(--fs-1); opacity: 0.8; }
 .lab-split-row.lab-me .lab-split-l { color: var(--text); font-weight: 700; }
 .lab-split-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; background: #8b93a1; }
 .lab-split-row.lab-me .lab-split-fill { background: #3987e5; }
-.lab-credit { margin-top: 10px; }
+
+/* The foot: the credit line sits under the status, full width. */
+.page-foot .lab-credit { flex: 1 1 100%; }
 
 /* ---------------------------------------------------------------- phone */
-@media (max-width: 900px) {
-  .lab-panels { grid-template-columns: minmax(0, 1fr); }
+@media (hover: none) {
+  .lab-split-top .segmented button { min-height: 40px; }
 }
 @media (max-width: 760px) {
-  .lab-find { flex: 1 1 100%; max-width: none; }
-  .lab-name { font-size: 27px; }
-  .lab-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-  .lab-tile { padding: 6px 8px; }
-  .lab-tile b { font-size: 20px; }
-  .lab-shares { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .lab-share b { font-size: 17px; }
-  .lab-log th, .lab-log td, .lab-heat th, .lab-heat td { padding: 4px 4px; }
+  .lab-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-1); }
+  .lab-tile.stat { padding: var(--sp-1) var(--sp-2); }
+  .lab-tiles.lab-shares { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .lab-log th, .lab-log td, .lab-heat th, .lab-heat td { padding: var(--sp-1); }
   .lab-log td.name, .lab-heat td.name { max-width: 104px; }
-  .lab-eff-row { grid-template-columns: 104px minmax(0, 1fr) 50px 52px; gap: 7px; }
-  .lab-utiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .lab-split-row { grid-template-columns: 124px minmax(0, 1fr) 44px; gap: 7px; }
+  .lab-eff-row { grid-template-columns: 104px minmax(0, 1fr) 50px 52px; gap: var(--sp-2); }
+  .lab-tiles.lab-utiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .lab-split-row { grid-template-columns: 124px minmax(0, 1fr) 44px; gap: var(--sp-2); }
 }
