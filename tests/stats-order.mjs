@@ -23,7 +23,7 @@ import { REPO } from './repo.mjs';
 
 // Headings as textContent renders them: entities decoded, em dashes intact.
 const EXPECTED = [
-  'Data source',
+  // (Data source was first until the redesign, 2026-12-01: see "Tim's three".)
   'Season at a glance',
   'Standings & season totals',
   'Week by week',
@@ -162,13 +162,28 @@ for (let i = 0; i < Math.max(titles.length, EXPECTED.length); i++) {
     `panel ${i + 1} is "${titles[i] ?? '(missing)'}", expected "${EXPECTED[i] ?? '(none)'}"`);
 }
 
-// --- Tim's three, immediately after the Data source controls ---------------
+// --- Tim's three, at the top -------------------------------------------------
 // Stated on its own so the ask survives even if the tail of the page changes.
-const dataSourceAt = titles.indexOf('Data source');
-assert(dataSourceAt === 0, `Data source is panel ${dataSourceAt + 1}, it stays at the top`);
+// REDESIGN 2026-12-01 (docs/redesign-plan.md "Page shape"): the Data source
+// panel became two rows. My team is in the pickers row under the title, and
+// Demo / My ESPN league is in the foot row after every panel, same ids.
+const dataSourceAt = -1;
+assert(titles.indexOf('Data source') === -1, 'the Data source panel is gone from among the panels');
+{
+  const bar = document.querySelector('.page-bar');
+  const foot = document.querySelector('.page-foot');
+  const chips = document.querySelector('.sec-chips');
+  assert(bar && bar.contains(document.getElementById('highlightTeam')) &&
+    chips && (bar.compareDocumentPosition(chips) & 4),
+    'My team sits in the pickers row, above the section chips');
+  const last = [...document.querySelectorAll('section.panel')].pop();
+  assert(foot && foot.contains(document.getElementById('sourceToggle')) &&
+    foot.contains(document.getElementById('sourceStatus')) && (last.compareDocumentPosition(foot) & 4),
+    'Demo / My ESPN league and its status line sit in the foot row, after every panel');
+}
 TIMS_TOP.forEach((want, i) => {
   assert(titles[dataSourceAt + 1 + i] === want,
-    `after Data source, panel ${i + 1} should be "${want}" but is "${titles[dataSourceAt + 1 + i]}"`);
+    `at the top, panel ${i + 1} should be "${want}" but is "${titles[dataSourceAt + 1 + i]}"`);
 });
 
 // --- and the ids the JS and the other suites address are still on them -----

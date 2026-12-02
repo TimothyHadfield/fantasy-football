@@ -380,7 +380,7 @@ function render() {
   $('modeBadge').className = 'badge ' + (s.isDemo ? 'demo' : 'live');
   $('modeBadge').textContent = s.isDemo ? 'Demo' : 'Live';
   $('pageSub').textContent = s.isDemo
-    ? 'Showing generated sample data so you can see the layout with a full season in it.'
+    ? 'Sample season, to show the layout.'
     : `${s.name} · ${s.season} · ` +
       (weeks ? `${plural(weeks, 'week')} played` : 'no week played yet');
 
@@ -549,11 +549,13 @@ function renderMainTable() {
   // 2026-09-19 it also has to say what the red and green mean, because a colour
   // with no key is exactly the thing rule 7 forbids, and because the same green
   // means the OPPOSITE thing on the two opponent columns.
+  // Redesign 2026-12-01: one line where it fits. The ± clause moved into
+  // "What the columns mean" (first paragraph there); the state line before a
+  // game is played stays, because it says why the columns are blank.
   $('mainTableStatus').innerHTML = (none
     ? '<strong>Nothing played yet</strong>, so columns drawn from results are blank. ' +
       'Opp proj needs no games. '
-    : '<strong>±</strong> = how far Close luck, Luck score and S+L could still move. ' +
-      'It narrows every week. ') +
+    : '') +
     // THE TWO INVERTED COLUMNS ARE THE REASON THIS CLAUSE IS ON SCREEN rather
     // than in the toggle: green on Opp Avg is the opposite arithmetic to green
     // on Avg, and a reader who misses it reads the softest schedule in the
@@ -565,9 +567,9 @@ function renderMainTable() {
     // The opening clause keeps its full wording on purpose: tests/stats-weeks.mjs
     // (another suite) asserts it verbatim as this table's key, and quietly
     // renaming a thing two suites agree on is how a contract drifts.
-    '<strong>Green is good for that team, red is bad</strong>, down each column — but ' +
+    '<strong>Green is good for that team, red is bad</strong>; ' +
     '<strong>Opp Avg</strong> and <strong>Opp proj</strong> are turned over: green is an ' +
-    '<em>easy</em> schedule. Ends carry ▲▼ and bold.';
+    '<em>easy</em> schedule. Ends: ▲▼.';
 
   // The full glossary, behind "What the columns mean". "Tap or hover a heading"
   // is the lede above the table — a `title` draws nothing on iOS, and
@@ -2365,6 +2367,27 @@ function renderFuturePanels() {
     note.innerHTML = futureNote(box, rows, scale, d);
     tuckIfEmpty(box.note);
   }
+  quietOutlook();
+}
+
+// ------------------------------- one quiet line for a finished season
+//
+// Redesign 2026-12-01 (docs/redesign-plan.md "Empty states"): when Schedule
+// luck, Roster strength and Future proj diff all say only "No weeks left to
+// play.", the three boxes give way to one dim line (#outlookDone). The boxes
+// stay in the page with their words, so a later read that has weeks brings
+// them straight back.
+const NO_WEEKS = /^No weeks left to play\.$/;
+function quietOutlook() {
+  const row = $('outlookRow');
+  const line = $('outlookDone');
+  if (!row || !line) return;
+  const done = ['oppProjChart', 'strengthChart', 'projDiffChart'].every((id) => {
+    const el = $(id);
+    return el && NO_WEEKS.test((el.textContent || '').trim());
+  });
+  setHidden(row, done);
+  setHidden(line, !done);
 }
 
 /** The rows, in the markup of the schedule-luck bars beside them. */
@@ -3637,10 +3660,11 @@ function renderWeeklyTable() {
   // to stay in view.
   $('weeklyKey').innerHTML = (anyScale && oppView
     ? '<strong>What each opponent scored.</strong> Green: under the league&rsquo;s season average ' +
-      '(lucky). Red: over it. Ends carry ▲▼ and bold.'
+      '(lucky). Red: over it.'
+    // Redesign 2026-12-01: one line. "Each cell against what the other nine
+    // did that week" and the ▲▼ ends are in `weeklyNote` (describeHeatPerColumn).
     : anyScale
-    ? '<strong>Colour is down each week, not across the season</strong>: each cell against ' +
-      'what the other nine did that week, green above and red below. Ends carry ▲▼ and bold.'
+    ? '<strong>Colour is down each week, not across the season</strong>: green above that week&rsquo;s others.'
     : '<strong>Nothing is coloured yet</strong> — a week needs at least two teams with a ' +
       'number in it before there is anything to compare.') +
     // Only under Luck, and only when a week on the grid is past the limit.
@@ -3689,13 +3713,27 @@ $('sourceToggle').addEventListener('click', (e) => {
   selectSource(btn.dataset.src);
 });
 
-$('weeklyMetric').addEventListener('click', (e) => {
-  const btn = e.target.closest('button[data-metric]');
-  if (!btn) return;
+function pickWeeklyMetric(btn) {
   $('weeklyMetric').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === btn));
   state.weeklyMetric = btn.dataset.metric;
+  if ($('weeklyMeasure')) $('weeklyMeasure').value = btn.dataset.metric;
   renderWeeklyTable();
+}
+
+$('weeklyMetric').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-metric]');
+  if (btn) pickWeeklyMetric(btn);
 });
+
+// The phone's measure picker (redesign 2026-12-01): one select in place of the
+// seven buttons, the same choice through the same path, so the two never
+// disagree.
+if ($('weeklyMeasure')) {
+  $('weeklyMeasure').addEventListener('change', (e) => {
+    const btn = $('weeklyMetric').querySelector(`button[data-metric="${e.target.value}"]`);
+    if (btn) pickWeeklyMetric(btn);
+  });
+}
 
 $('highlightTeam').addEventListener('change', (e) => {
   state.highlight = e.target.value ? Number(e.target.value) : null;
