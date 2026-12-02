@@ -401,6 +401,8 @@
         <button type="button" id="undoBtn" class="ghost">Undo</button>
         <button type="button" id="exitBtn" class="ghost">Setup</button>
       </div>
+      <!-- Tim, 2026-12-02: "so I can easily see how many players from each position I've already drafted" (js/draft-board.js). -->
+      <div class="pos-counts" id="posCounts" aria-label="Your picks by position"></div>
     </div>
 
     <div id="alerts" class="alert-strip"></div>
@@ -437,6 +439,17 @@
           <div id="pastWeeks" class="slot-grid weeks"></div>
           <div class="panel-note" id="pastNote"></div>
         </section>
+
+        <!-- Every man of mine, every finished week, real points: as soon as I
+             have a pick (Tim, 2026-12-02: "I still can't see the real
+             week-by-week results after the draft room"; until then it showed
+             only once the draft was over, lower down). -->
+        <section class="panel" id="roomPlayedBox" hidden>
+          <h2>Points each week</h2>
+          <p class="empty-line roomplayed-wait" id="roomPlayedWait"></p>
+          <div class="table-scroll pw-wrap" id="roomPlayed"></div>
+          <p class="panel-note">Bold: in the best lineup by projection.</p>
+        </section>
       </div>
 
       <section class="panel">
@@ -461,6 +474,15 @@
         </div>
       </section>
     </div>
+
+    <!-- DRAFT BOARD (Tim, 2026-12-02: "show a draft board or something so I can
+         easily see how many players from each position I've already drafted").
+         Teams across, picks down, a cell a pick coloured by position (js/draft-board.js). -->
+    <section class="panel" id="dboardPanel">
+      <h2>Draft board</h2>
+      <div class="table-scroll" id="dboardGrid"></div>
+      <p class="key-line dbd-key"><span data-pos="QB">QB</span><span data-pos="RB">RB</span><span data-pos="WR">WR</span><span data-pos="TE">TE</span><span data-pos="K">K, D/ST</span></p>
+    </section>
 
     <!-- SYNERGY (Tim, 2026-12-01): the Players page's box, fed by js/synergy-draft.js. Hidden until you have a pick. -->
     <section class="panel" id="synPanel" hidden>
@@ -492,12 +514,6 @@
       </details>
     </section>
 
-    <!-- Once the draft is over. -->
-    <section class="panel" id="roomPlayedBox" hidden>
-      <h2>Points each week</h2>
-      <div class="table-scroll pw-wrap" id="roomPlayed"></div>
-      <p class="panel-note">Bold: in the best lineup by projection.</p>
-    </section>
 
     <section class="panel">
       <h2>Board</h2>

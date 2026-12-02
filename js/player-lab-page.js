@@ -470,10 +470,10 @@ function drawTiles(P, tot) {
       rows: [{ label: 'His', value: text }, { label: `Middle ${noun}`, value: U.figureText(key, ac.middle) }, { label: 'Rank', value: C.placeText(place) }],
       foot: v === null ? `Needs ${U.MIN_GAMES} games.` : `${U.figureBasis(key, tot, P.pos)}.`,
     };
-    return `<div class="lab-tile ${h ? h.cls : ''}"${hit(spec)}><span>${esc(label)}</span><b>${text}${heatMarkHtml(h)}</b>` +
+    return `<div class="stat lab-tile ${h ? h.cls : ''}"${hit(spec)}><span class="k">${esc(label)}</span><b class="v">${text}${heatMarkHtml(h)}</b>` +
       `<small>${place ? esc(C.placeText(place)) : '&nbsp;'}</small></div>`;
   });
-  tiles.push(`<div class="lab-tile"><span>Games</span><b>${tot.g}</b><small>of ${state.lab.weeks.length} weeks</small></div>`);
+  tiles.push(`<div class="stat lab-tile"><span class="k">Games</span><b class="v">${tot.g}</b><small>of ${state.lab.weeks.length} weeks</small></div>`);
   $('labTiles').innerHTML = tiles.join('');
 }
 
@@ -514,7 +514,7 @@ function drawSources(P, tot) {
       rows: [{ label: `${C.SOURCES.find((s) => s.key === key).label} points`, value: tot[key].toFixed(1) }, { label: 'All points', value: tot.pts.toFixed(1) }],
       total: { label: 'Share', value: share(tot[key]) },
     };
-    return `<div class="lab-tile lab-share lab-share-${key}"${hit(spec)}><span>${label}</span><b>${share(tot[key])}</b></div>`;
+    return `<div class="stat lab-tile lab-share lab-share-${key}"${hit(spec)}><span class="k">${label}</span><b class="v">${share(tot[key])}</b></div>`;
   }).join('');
   $('labSources').innerHTML = C.sourcesBars({ P, weeks: state.lab.weeks, width: widthOf('labSources'), hit });
 }
@@ -619,7 +619,7 @@ function usageTiles(P, s, keys) {
       rows: [{ label: 'His', value: text }, { label: `Middle ${noun}`, value: U.usageText(key, ac.middle) }, { label: 'Rank', value: C.placeText(place) }],
       foot: v === null ? need : `Among ${ac.n} ${noun} in the usage file. Source: nflverse.`,
     };
-    return `<div class="lab-tile lab-share ${h ? h.cls : ''}"${hit(spec)}><span>${esc(f.label)}</span><b>${text}${heatMarkHtml(h)}</b>` +
+    return `<div class="stat lab-tile lab-share ${h ? h.cls : ''}"${hit(spec)}><span class="k">${esc(f.label)}</span><b class="v">${text}${heatMarkHtml(h)}</b>` +
       `<small>${place ? esc(C.placeText(place)) : '&nbsp;'}</small></div>`;
   }).join('');
 }
@@ -655,7 +655,7 @@ function drawUsage(P) {
   }
   const mates = [...snaps.values()].sort((a, b) => b.n - a.n).slice(0, 3);
   $('labSnapTiles').innerHTML = usageTiles(P, s, ['sp']) +
-    `<div class="lab-tile lab-share"><span>Snaps</span><b>${s.snp}</b><small>${s.g} game${s.g === 1 ? '' : 's'}</small></div>`;
+    `<div class="stat lab-tile lab-share"><span class="k">Snaps</span><b class="v">${s.snp}</b><small>${s.g} game${s.g === 1 ? '' : 's'}</small></div>`;
   $('labSnaps').innerHTML = C.snapLines({ weeks: lab.weeks, me: { id: P.id, name: P.name, rows }, mates, width: widthOf('labSnaps'), hit });
   $('labSnapKey').textContent = mates.length
     ? `Blue = him. Grey = ${team} ${mates.length === 1 ? mates[0].name : `${NOUN[P.pos]} (${mates.map((m) => m.name.split(' ').slice(-1)[0]).join(', ')})`}.`
@@ -677,7 +677,7 @@ function drawUsage(P) {
     total: { label: 'Looks', value: String(s.rz) }, foot: 'Source: nflverse.',
   };
   $('labRzTiles').innerHTML = usageTiles(P, s, ['rzG', 'rzShare']) +
-    `<div class="lab-tile lab-share"${hit(rzSpec)}><span>Inside the 20</span><b>${s.rz}</b><small>${s.rzc} + ${s.rzt}</small></div>`;
+    `<div class="stat lab-tile lab-share"${hit(rzSpec)}><span class="k">Inside the 20</span><b class="v">${s.rz}</b><small>${s.rzc} + ${s.rzt}</small></div>`;
   $('labRz').innerHTML = C.redZoneBars({ weeks: lab.weeks, name: P.name, rows, width: widthOf('labRz'), hit });
   drawSplit(P, team);
 }

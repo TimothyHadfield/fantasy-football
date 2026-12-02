@@ -1470,9 +1470,17 @@ async function check(scenario, boot) {
   c.ok('the panels are in Tim’s order, top to bottom',
     JSON.stringify(panelIds) === JSON.stringify([
       'forecastPanel', 'racePanel', 'simPanel', 'matchupsPanel',
-      'sourcePanel', 'timePanel', 'h2hPanel',
+      'h2hPanel', 'timePanel',
     ]),
     JSON.stringify(panelIds));
+  // Redesign (2026-12-01): the Demo / live row is the page foot, after every
+  // panel, and keeps its id.
+  const foot = d.getElementById('sourcePanel');
+  c.ok('the Demo / live row is the page foot, below the last panel',
+    Boolean(foot) && /\bpage-foot\b/.test(foot.getAttribute('class') || '') &&
+      foot.contains($('sourceToggle')) &&
+      Boolean($('timePanel').compareDocumentPosition(foot) & 4),
+    foot ? foot.getAttribute('class') : 'no #sourcePanel');
   // The week picker is INSIDE the matchups panel, at the top of it — the whole
   // point of the combine. A picker that floated between panels again would put
   // it outside #matchupsPanel and fail here.

@@ -44,6 +44,7 @@ import { enableSort, resort } from './sortable.js';
 import { savedConfig, onConnection } from './connection.js';
 import { scope } from './prefs.js';
 import { readIntParam, teamHref, weekHref } from './links.js';
+import { reveal } from './sections.js';
 // THE STAT CARD (js/pop.js): what a number on this page is made of, and where a
 // click on it goes. Every preview here is one of these — the page's own popover
 // for Title ± / Last ± was folded into it on 2026-10-08.
@@ -755,7 +756,10 @@ function renderCaptureStatus() {
   const el = $('snapLine');
   if (!el) return;
   const s = captureStatus();
-  el.className = `snap-line ${s.tone}`;
+  // On demo data a "NOT recorded" is expected, not an alarm: the same words,
+  // in the neutral tone (redesign 2026-12-01). A live league keeps its red.
+  const tone = s.tone === 'neg' && state.source === 'demo' ? 'dim' : s.tone;
+  el.className = `snap-line ${tone}`;
   el.textContent = s.text;
 }
 
@@ -941,6 +945,8 @@ function landOnLinkedWeek(data) {
   if (linkedLanded.has(kind)) return;
   linkedLanded.add(kind);
   const head = $('matchupsTitle');
+  // The section chips may be showing another group: switch to Matchups first.
+  if (head) reveal(head);
   if (head && typeof head.scrollIntoView === 'function') head.scrollIntoView({ block: 'start' });
 }
 
@@ -1328,7 +1334,7 @@ function render() {
   $('pageSub').textContent = state.replay
     ? `${d.leagueName} · as the app saw it in week ${state.replay.week}`
     : d.isDemo
-      ? 'Showing a generated sample season so you can see the layout with real-looking results in it.'
+      ? 'A generated sample season.'
       : `${d.leagueName} · ${d.weeks.length} week${d.weeks.length === 1 ? '' : 's'} · ${d.teams.length} teams`;
 
   renderArchive();
@@ -2817,13 +2823,13 @@ function renderForecast() {
   // thing nobody would assume. The rest went into `heatPara` with the method.
   const ptsShaded = [...weekScales.values()].some(Boolean);
   const ptsKey = ptsShaded
-    ? ' Points are shaded against the league that week; a weaker opponent is green.'
+    ? ' Points: against the league that week; a weaker opponent is green.'
     : '';
   setKey('forecastKey', heatWin
-    ? '<strong>Win %</strong> is shaded against this team’s <em>own</em> remaining games, ' +
-      `not the league: green a better chance, red a worse.${ptsKey} Ends carry ▲▼ and bold.`
+    ? '<strong>Win %</strong>: against its <em>own</em> remaining games, green a better chance.' +
+      `${ptsKey} Ends ▲▼.`
     : ptsShaded
-      ? `<strong>Win %</strong> is not shaded: every game left is about the same chance.${ptsKey}`
+      ? `<strong>Win %</strong> is not shaded: games left are near even.${ptsKey}`
       : '<strong>Nothing is shaded</strong>: every game left is about the same chance.');
 
   const dist = forecast.winTotalDistribution(probs, bankedWins);
@@ -3872,9 +3878,8 @@ function paintSimulation(sim, inputs) {
   // table reads the wooden-spoon favourite as the team to beat. 50 words here
   // took this panel from 46 to 96 (node tests/text-audit.mjs schedule.html).
   setKey('simKey', simExample
-    ? '<strong>Green good, red bad</strong>, down each column — but <strong>Avg place</strong> ' +
-      'and <strong>Last %</strong> are turned over: green is <em>low</em>. ' +
-      'Ends carry ▲▼ and bold.'
+    ? '<strong>Green good, red bad</strong>; <strong>Avg place</strong> and ' +
+      '<strong>Last %</strong> are turned over (green is <em>low</em>). Ends ▲▼.'
     : '<strong>Nothing is shaded</strong>: every team’s season comes out close enough to ' +
       'identical that there is nothing to tell apart.');
 
@@ -3938,12 +3943,14 @@ function paintSimulation(sim, inputs) {
   const divWarn = $('simWarn');
   divWarn.hidden = !capture.hasDivisions(d);
   if (!divWarn.hidden) {
+    // One line on screen, the why folded under it (redesign 2026-12-01).
     divWarn.innerHTML =
-      `<strong>Your league has ${divisions} divisions, and the seeding below ignores them.</strong> ` +
+      `<strong>Your league has ${divisions} divisions, and the seeding below ignores them.</strong>` +
+      `<details class="explain"><summary>Why it matters</summary><p class="panel-note">` +
       `ESPN seeds division winners ahead of every other qualifier, so a team can be seeded ` +
       `lower here than it really would be — which moves Playoffs&nbsp;%, Bye&nbsp;%, ` +
       `Title&nbsp;% and Avg place. Read them as the shape of the season rather than exact ` +
-      `numbers until divisions are modelled.`;
+      `numbers until divisions are modelled.</p></details>`;
   }
 
   // ---- what a PLACE is, which is the thing this panel used to get wrong ----

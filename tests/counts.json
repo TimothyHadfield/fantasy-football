@@ -397,13 +397,16 @@
       "assertions": 242
     },
     "draft-review-check.mjs": {
-      "assertions": 654
+      "assertions": 692
     },
     "test-perfect-draft.mjs": {
       "assertions": 179
     },
     "test-draft-whatif.mjs": {
       "assertions": 58
+    },
+    "test-draft-board.mjs": {
+      "assertions": 18
     },
     "draft-whatif-check.mjs": {
       "assertions": 60
