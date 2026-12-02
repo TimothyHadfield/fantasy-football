@@ -15,8 +15,25 @@
 <meta name="theme-color" content="#0f1115">
 <script src="js/site-status.js" defer></script>
 <link rel="stylesheet" href="css/app.css">
+<script type="module" src="js/sections.js"></script>
 <style>
 /* Page-local styles. Everything else comes from css/app.css. */
+
+/* Redesign (2026-12-01): a box title and its "Our model" tag on one line. The
+   tag carries the old "Chances are our model, not ESPN's" sentence in its
+   title (js/touch-titles.js shows it on a tap). */
+.box-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.model-tag {
+  font-size: var(--fs-1);
+  color: var(--dim);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  padding: 1px var(--sp-2);
+  white-space: nowrap;
+  cursor: help;
+}
+/* The divisions warning: one line, the why folded under it. */
+#simWarn details.explain { margin-top: var(--sp-1); }
 
 /* The week rail. It lives INSIDE the Week matchups panel, at the top of it,
    because the panel it scopes is the panel it sits in — a control floating
@@ -35,7 +52,7 @@
   margin-bottom: 12px;   /* the same gap .toolbar leaves above its table */
 }
 .weekbar .wk-label {
-  font-size: 11.5px;
+  font-size: var(--fs-1);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--dim);
@@ -48,7 +65,7 @@
   margin-left: auto;
   text-align: right;
   color: var(--dim);
-  font-size: 12.5px;
+  font-size: var(--fs-2);
 }
 
 /* Matchups. A 10-team league plays exactly five games a week, so any
@@ -58,7 +75,7 @@
 .matchups { display: grid; gap: 8px; }
 .week-block + .week-block { margin-top: 22px; }
 .week-head {
-  font-size: 11.5px;
+  font-size: var(--fs-1);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--dim);
@@ -74,7 +91,7 @@
   border: 1px solid var(--line);
   border-radius: var(--r-3);
   padding: 9px 12px;
-  font-size: 14px;
+  font-size: var(--fs-3);
 }
 .game.upcoming { background: transparent; border-style: dashed; }
 .game.live { border-color: #4a3c17; }
@@ -84,7 +101,7 @@
    frame the numbers rather than trailing off to the right. */
 .side.away { flex-direction: row-reverse; justify-content: flex-start; }
 .side .tname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.side .trec { flex: none; font-size: 11.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.side .trec { flex: none; font-size: var(--fs-1); color: var(--dim); font-variant-numeric: tabular-nums; }
 .side.win .tname { font-weight: 650; }
 .side.lose { color: var(--dim); }
 
@@ -92,10 +109,10 @@
 .tscore.win { color: var(--accent); }
 /* A projection is not a score, so it never gets a score's weight. */
 .tscore.proj { font-weight: 500; color: var(--dim); }
-.vs { text-align: center; color: var(--line); font-size: 12px; }
+.vs { text-align: center; color: var(--line); font-size: var(--fs-2); }
 .gmeta {
   text-align: right;
-  font-size: 12px;
+  font-size: var(--fs-2);
   color: var(--dim);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -108,7 +125,7 @@
 .game.has-box { grid-template-columns: 1fr 62px 18px 62px 1fr minmax(148px, 200px) 40px; }
 .gbox {
   text-align: right;
-  font-size: 12px;
+  font-size: var(--fs-2);
   color: var(--dim);
   white-space: nowrap;
   padding: 8px 0;
@@ -141,7 +158,7 @@ a.gbox:hover { color: var(--accent-hi); }
 
 .empty-row td { text-align: center; color: var(--dim); padding: 24px 12px; }
 
-.seg-sm button { padding: 6px 12px; font-size: 13px; }
+.seg-sm button { padding: 6px 12px; font-size: var(--fs-3); }
 .select-wide { width: 210px; }
 
 /* A panel heading that shares its line with a control, rather than sitting on
@@ -149,7 +166,7 @@ a.gbox:hover { color: var(--accent-hi); }
 .h2-inline { margin-bottom: 0 !important; align-self: center; }
 /* Same look as every other panel title (app.css styles only `section > h2`). */
 section.panel h2.h2-inline {
-  font-size: 12px;
+  font-size: var(--fs-2);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--dim);
@@ -218,13 +235,13 @@ section.panel h2.h2-inline {
 #simWarn { margin-bottom: 12px; }
 /* The chart is about one team; saying which one belongs next to it, not
    several paragraphs down in the note. */
-#simCap { font-size: 12.5px; color: var(--dim); margin: 14px 0 0; }
+#simCap { font-size: var(--fs-2); color: var(--dim); margin: 14px 0 0; }
 #simCap:empty { display: none; }
 /* A percentage means nothing without the team it belongs to, and the team is
    context rather than the number itself — so it sits under the value at note
    size instead of competing with it. */
 #simStats .stat .who {
-  font-size: 12.5px;
+  font-size: var(--fs-2);
   color: var(--dim);
   margin-top: 1px;
   max-width: 190px;
@@ -237,13 +254,13 @@ section.panel h2.h2-inline {
    when the box is wide enough, stacked when not. Nothing moves on a tap: every
    figure keeps a line for its change. */
 .race-row { --col-min: 600px; align-items: start; }
-#raceClear { padding: 6px 12px; font-size: 13px; }
+#raceClear { padding: 6px 12px; font-size: var(--fs-3); }
 .rc-msg { color: var(--dim); text-align: center; padding: 24px 12px; margin: 0; }
 #raceWeek { flex-wrap: nowrap; margin-bottom: 14px; }
 #raceWeek .stat { min-width: 0; }
 #raceWeek .stat:last-child { flex: 1; }
 #raceWeek .stat .v, #raceWeek .stat .who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#raceWeek .stat .who { font-size: 12.5px; color: var(--dim); margin-top: 1px; }
+#raceWeek .stat .who { font-size: var(--fs-2); color: var(--dim); margin-top: 1px; }
 #raceWeeks { margin-bottom: 10px; }
 #raceWeeks button { position: relative; padding: 6px 11px; }
 .rc-dot { position: absolute; top: 0; right: 3px; line-height: 1; }
@@ -253,7 +270,7 @@ section.panel h2.h2-inline {
 .rc-game.locked { background: none; border-style: dashed; }
 .rc-side {
   display: flex; align-items: center; justify-content: space-between; gap: 6px;
-  width: 100%; min-height: 34px; padding: 0 10px; font-size: 14px; text-align: left;
+  width: 100%; min-height: 34px; padding: 0 10px; font-size: var(--fs-3); text-align: left;
   background: none; border: 0; border-radius: 0; box-shadow: inset 3px 0 0 transparent;
 }
 .rc-side + .rc-side { border-top: 1px solid var(--line); }
@@ -271,7 +288,7 @@ button.rc-side:hover:not(:disabled) { background: none; }
 #raceTable th.name, #raceTable td.name {
   width: 30%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.rc-ch { display: block; font-size: 11px; line-height: 1.1; min-height: 12px; }
+.rc-ch { display: block; font-size: var(--fs-1); line-height: 1.1; min-height: 12px; }
 /* Every cell keeps a line for its change except the name, so all start at the top. */
 #raceTable tbody td { vertical-align: top; }
 @media (min-width: 761px) {
@@ -305,7 +322,7 @@ button.rc-side:hover:not(:disabled) { background: none; }
   border: 1px solid #5a4718;
   border-left: 4px solid var(--warn);
   color: var(--text);
-  font-size: 13.5px;
+  font-size: var(--fs-3);
   line-height: 1.55;
 }
 .replay-banner strong { color: var(--warn); }
@@ -351,7 +368,7 @@ button.rc-side:hover:not(:disabled) { background: none; }
 /* What the archive holds, and whether anything still needs exporting. */
 .snap-state {
   margin-top: 12px;
-  font-size: 13px;
+  font-size: var(--fs-3);
   color: var(--dim);
   line-height: 1.55;
 }
@@ -367,7 +384,7 @@ button.rc-side:hover:not(:disabled) { background: none; }
   display: block;
   list-style: none;
   margin: -4px 0 12px;
-  font-size: 14px;
+  font-size: var(--fs-3);
   font-weight: 600;
   line-height: 1.45;
 }
@@ -413,7 +430,11 @@ details.explain .panel-note p:last-child { margin-bottom: 0; }
 
   /* The team under a simulation percentage is already an ellipsis away from
      fitting; at this width the cap was cutting names that would now fit. */
-  #simStats .stat .who { max-width: 44vw; }
+  #simStats .stat .who { max-width: 100%; }
+  /* The six simulation tiles as three across, two down (redesign 2026-12-01),
+     not two across and three down: one row shorter. */
+  #simStats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3) var(--sp-2); }
+  #simStats .stat { min-width: 0; }
 
   /* The time machine folds down to its status line: tap to open. The chevron
      is the same one the "How this works" toggles use. */
@@ -471,11 +492,25 @@ details.explain .panel-note p:last-child { margin-bottom: 0; }
 
 
   <h1>Schedule <span id="modeBadge" class="badge demo">Demo</span></h1>
-  <p class="sub" id="pageSub">Showing a generated sample season so you can see the layout with real-looking results in it.</p>
+  <p class="sub" id="pageSub">A generated sample season.</p>
+
+  <!-- The page's one picker (redesign 2026-12-01): My season, Rest of season
+       and Simulate all follow it, so it sits under the title, not in a box. -->
+  <div class="page-bar">
+    <div class="ctl form-select select-wide">
+      <label class="ctl-label" for="forecastTeam">Forecast for</label>
+      <select id="forecastTeam"></select>
+    </div>
+  </div>
+
+  <div class="sec-chips" aria-label="Schedule sections"></div>
 
   <!-- THE ORDER OF THIS PAGE IS TIM'S, TOP TO BOTTOM BY USEFULNESS (2026-09-17):
        his own season, the simulation, then the week in front of him, then
-       everything else. tests/fc-test.mjs asserts it in document order, so a
+       everything else. Redesign (2026-12-01): My season, Rest of season,
+       Simulate, Matchups, Head to head, Time machine; Demo / live at the foot.
+       Chips: My season / Simulate / Matchups / Time machine.
+       tests/fc-test.mjs asserts it in document order, so a
        panel moved here without moving the test fails rather than drifting.
 
        THE STANDINGS PANEL IS GONE ON PURPOSE. His direction: this site ADDS to
@@ -490,15 +525,12 @@ details.explain .panel-note p:last-child { margin-bottom: 0; }
   <!-- 1. His own season. Top of the page because it is the one panel that is
           about him rather than about the league. -->
   <div class="panel-row race-row">
-  <section class="panel" id="forecastPanel">
-    <div class="row spread mb-12">
+  <section class="panel" id="forecastPanel" data-section="My season">
+    <div class="box-head mb-12">
       <h2 id="forecastTitle" class="h2-inline">My season</h2>
-      <div class="form-select select-wide">
-        <label for="forecastTeam">Forecast for</label>
-        <select id="forecastTeam"></select>
-      </div>
+      <span class="model-tag" title="Chances are our model, not ESPN&rsquo;s. ESPN publishes projections, not odds.">Our model</span>
     </div>
-    <p class="lede">Each game this team has left, its chance of winning it, and how many wins that adds up to. Chances are our model, not ESPN&rsquo;s.</p>
+    <p class="lede">Each game left, its win chance, and total wins.</p>
     <div class="stat-row" id="forecastStats"></div>
     <div class="table-scroll"><table id="forecastTable">
       <thead><tr>
@@ -536,7 +568,7 @@ details.explain .panel-note p:last-child { margin-bottom: 0; }
   <!-- 1b. The games left as picks, and what this week is worth (Tim,
            2026-11-30). Beside My season and about the same team; absent once
            the regular season is over. -->
-  <section class="panel" id="racePanel" hidden>
+  <section class="panel" id="racePanel" data-section="My season" hidden>
     <div class="row spread mb-12">
       <h2 class="h2-inline">Rest of season</h2>
       <button type="button" id="raceClear" disabled>Clear picks</button>
@@ -571,9 +603,12 @@ details.explain .panel-note p:last-child { margin-bottom: 0; }
           placing is not something you can work out from your own results — so
           it follows "Forecast for" above rather than carrying a second picker,
           and the chart here and the table there are always the same team. -->
-  <section class="panel" id="simPanel">
+  <section class="panel" id="simPanel" data-section="Simulate">
     <div class="row spread mb-12">
-      <h2 id="simTitle" class="h2-inline">Simulate season</h2>
+      <div class="box-head">
+        <h2 id="simTitle" class="h2-inline">Simulate season</h2>
+        <span class="model-tag" title="Chances are our model, not ESPN&rsquo;s.">Our model</span>
+      </div>
       <!-- The label is on the page rather than in a `title` on the container.
            A tap on a button has to press the button, so js/touch-titles.js
            deliberately leaves controls alone — which means a control whose only
@@ -595,12 +630,14 @@ details.explain .panel-note p:last-child { margin-bottom: 0; }
         <span class="ctl-hint">More is less noisy, and slower.</span>
       </div>
     </div>
-    <p class="lede">The rest of the season and the playoffs, played out thousands of times. Our model, not ESPN&rsquo;s.</p>
+    <p class="lede">Rest of season and playoffs, played out thousands of times.</p>
     <!-- Shown only when ESPN says the league really has more than one division,
          because the seeding here ignores divisions and ESPN's does not. Visible
          rather than behind the fold: it changes what every seed-derived
-         percentage in this panel MEANS. See capture.hasDivisions(). -->
-    <p class="panel-note warn-line" id="simWarn" hidden></p>
+         percentage in this panel MEANS. See capture.hasDivisions(). One line,
+         the why in its own fold (redesign 2026-12-01); a div so the fold can
+         sit inside it. -->
+    <div class="panel-note warn-line" id="simWarn" hidden></div>
     <div class="stat-row" id="simStats"></div>
     <p id="simCap"></p>
     <!-- The same places, one at a time or added up from 1st (charts-plan B4). -->
@@ -650,9 +687,12 @@ details.explain .panel-note p:last-child { margin-bottom: 0; }
           sat outside every one of them. The picker is first inside the panel
           because it names what the rest of the panel is about. It also sets
           the week the forecast is made from, which #weekNote says. -->
-  <section class="panel" id="matchupsPanel">
-    <h2 id="matchupsTitle">Week matchups</h2>
-    <p class="lede">Each game with both teams&rsquo; records. Win chances on unplayed games are our estimate, not ESPN&rsquo;s.</p>
+  <section class="panel" id="matchupsPanel" data-section="Matchups">
+    <div class="box-head mb-12">
+      <h2 id="matchupsTitle" class="h2-inline">Week matchups</h2>
+      <span class="model-tag" title="Win chances on unplayed games are our estimate, not ESPN&rsquo;s.">Our model</span>
+    </div>
+    <p class="lede">Each game with both teams&rsquo; records.</p>
     <div class="weekbar">
       <label class="wk-label" for="weekSelect">Week</label>
       <button type="button" class="step" id="weekPrev" aria-label="Previous week">&lsaquo;</button>
@@ -662,35 +702,47 @@ details.explain .panel-note p:last-child { margin-bottom: 0; }
     </div>
     <div class="stat-row" id="summary"></div>
     <div id="matchups"></div>
-    <p class="panel-note" id="summaryNote"></p>
     <details class="explain">
       <summary>About these numbers</summary>
+      <!-- The games behind the four tiles (each tile also opens its game).
+           Folded here in the redesign (2026-12-01); same id. -->
+      <p class="panel-note" id="summaryNote"></p>
       <p class="panel-note" id="matchupsNote"></p>
     </details>
   </section>
 
-  <!-- Data source and the time machine share a line (Tim, 2026-09-18): both
-       answer "where did these numbers come from", the first is only a toggle
-       and a status line, and the panel below it was already the one directly
-       under it in his order. Adjacent panels only — the wrapper moves neither,
-       which is what fc-test's order assertions read. -->
-  <div class="panel-row">
-  <section class="panel" id="sourcePanel">
-    <h2>Data source</h2>
-    <div class="segmented" id="sourceToggle">
-      <button type="button" data-src="demo" class="on">Demo data</button>
-      <button type="button" data-src="live">My ESPN league</button>
+  <!-- The Results panel was deleted on 2026-09-23. It was ESPN's scoreboard with
+       a sort on it — Wk / Home / pts / Away / pts / Margin / Home win / State —
+       and this site complements ESPN rather than rebuilding it, which is the
+       same reason the standings table went from this page on 2026-09-17. Week
+       matchups above already carries every fixture of the chosen week, the
+       winner, the margin and the win %, so nothing derived was lost with it.
+       Head to head stays: a full pairing grid is not one ESPN screen. -->
+
+  <section class="panel" id="h2hPanel" data-section="Matchups">
+    <h2 id="h2hTitle">Head to head</h2>
+    <p class="lede">Every pairing: when they meet, or how they did.</p>
+    <div class="row mb-12">
+      <div class="segmented seg-sm" id="h2hView">
+        <button type="button" data-view="schedule">Who plays who</button>
+        <button type="button" data-view="records">Records</button>
+      </div>
     </div>
-    <div id="sourceStatus" class="panel-note"></div>
+    <div class="table-scroll" id="h2hGrid"></div>
+    <details class="explain">
+      <summary>How to read the grid</summary>
+      <p class="panel-note" id="h2hNote"></p>
+    </details>
   </section>
 
-  <!-- The time machine. It sits directly beside the data source because that is
-       what it is: choosing an archived week replaces the whole page's data, so
-       the results, the matchups, the forecast and the simulation all travel
-       together rather than one panel disagreeing with the rest. The connection
-       bar links to #timePanel, and its status line has to keep working — see
-       js/capture.js. -->
-  <section class="panel" id="timePanel">
+  <!-- The time machine: choosing an archived week replaces the whole page's
+       data, so the results, the matchups, the forecast and the simulation all
+       travel together rather than one panel disagreeing with the rest. Last in
+       the redesign order (2026-12-01); the Demo / live row it used to share a
+       line with is the page foot below. The connection bar links to
+       #timePanel (js/sections.js reveals it), and its status line has to keep
+       working — see js/capture.js. -->
+  <section class="panel" id="timePanel" data-section="Time machine">
     <h2>Time machine</h2>
     <!-- The status line is the summary of a fold. On a wide screen the fold is
          always open and the line is just a line; on a phone the panel
@@ -698,7 +750,7 @@ details.explain .panel-note p:last-child { margin-bottom: 0; }
          to read here. -->
     <details class="tm-fold" id="timeFold" open>
     <summary id="snapLine" class="snap-line dim">Checking whether this week was recorded…</summary>
-    <p class="lede">See the whole page as it stood in an earlier week, from readings saved at the time.</p>
+    <p class="lede">The whole page as it stood in an earlier week.</p>
     <div class="toolbar">
       <div class="select-md">
         <label for="asOfSelect">Showing the season as of</label>
@@ -722,31 +774,16 @@ details.explain .panel-note p:last-child { margin-bottom: 0; }
     </details>
     </details>
   </section>
-  </div>
 
-  <!-- The Results panel was deleted on 2026-09-23. It was ESPN's scoreboard with
-       a sort on it — Wk / Home / pts / Away / pts / Margin / Home win / State —
-       and this site complements ESPN rather than rebuilding it, which is the
-       same reason the standings table went from this page on 2026-09-17. Week
-       matchups above already carries every fixture of the chosen week, the
-       winner, the margin and the win %, so nothing derived was lost with it.
-       Head to head stays: a full pairing grid is not one ESPN screen. -->
-
-  <section class="panel" id="h2hPanel">
-    <h2 id="h2hTitle">Head to head</h2>
-    <p class="lede">Every pairing in the league: when they meet, or how they have done against each other.</p>
-    <div class="row mb-12">
-      <div class="segmented seg-sm" id="h2hView">
-        <button type="button" data-view="schedule">Who plays who</button>
-        <button type="button" data-view="records">Records</button>
-      </div>
+  <!-- Demo / My ESPN league, at the foot of the page as on every page
+       (redesign 2026-12-01). Same ids; #sourcePanel kept on the row. -->
+  <div class="page-foot" id="sourcePanel">
+    <div class="segmented" id="sourceToggle">
+      <button type="button" data-src="demo" class="on">Demo data</button>
+      <button type="button" data-src="live">My ESPN league</button>
     </div>
-    <div class="table-scroll" id="h2hGrid"></div>
-    <details class="explain">
-      <summary>How to read the grid</summary>
-      <p class="panel-note" id="h2hNote"></p>
-    </details>
-  </section>
+    <div id="sourceStatus" class="panel-note"></div>
+  </div>
 
 </div>
 

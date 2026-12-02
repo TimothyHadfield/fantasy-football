@@ -17,8 +17,21 @@
 <link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/playoffs-players.css">
 <link rel="stylesheet" href="css/playoffs-bracket.css">
+<script type="module" src="js/sections.js"></script>
 <style>
 /* Page-local styles. Everything else comes from css/app.css. */
+/* A box title and its "Our model" tag on one line (redesign 2026-12-01); the
+   tag's title keeps "Chances are our model, not ESPN's". */
+.box-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.model-tag {
+  font-size: var(--fs-1);
+  color: var(--dim);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  padding: 1px var(--sp-2);
+  white-space: nowrap;
+  cursor: help;
+}
 #poTeams td:not(.name), #poTeams th:not(.name) { text-align: right; }
 .empty-row td { text-align: center; color: var(--dim); padding: 24px 12px; }
 @media (max-width: 760px) {
@@ -63,14 +76,20 @@
   <h1>Playoffs <span id="modeBadge" class="badge demo">Demo</span></h1>
   <p class="sub" id="pageSub">A generated sample league, as of week 4.</p>
 
+  <!-- Section chips (redesign 2026-12-01): Bracket / Teams / Players. -->
+  <div class="sec-chips" aria-label="Playoffs sections"></div>
+
   <!-- 0. The bracket and one team's guide (js/playoffs-bracket.js draws both
           from the simulated seasons behind the Teams table below). -->
-  <section class="panel" id="poBracketPanel">
+  <section class="panel" id="poBracketPanel" data-section="Bracket">
     <div class="row spread mb-12">
-      <h2 class="h2-inline">Bracket</h2>
+      <div class="box-head">
+        <h2 class="h2-inline">Bracket</h2>
+        <span class="model-tag" title="Chances are our model, not ESPN&rsquo;s.">Our model</span>
+      </div>
       <button type="button" id="poBracketReset" disabled>Clear picks</button>
     </div>
-    <p class="lede">The most likely bracket. Tap a team to move them on.</p>
+    <p class="lede">Most likely bracket. Tap a team to move them on.</p>
     <div id="poBracket"></div>
     <details class="explain">
       <summary>How this works</summary>
@@ -78,7 +97,7 @@
     </details>
   </section>
 
-  <section class="panel" id="poGuidePanel">
+  <section class="panel" id="poGuidePanel" data-section="Bracket">
     <div class="row spread mb-12">
       <h2 class="h2-inline">Team guide</h2>
       <div class="form-select select-wide">
@@ -86,7 +105,7 @@
         <select id="poGuideTeam"></select>
       </div>
     </div>
-    <p class="lede">Their best seed, and who to root for in the games left.</p>
+    <p class="lede">Best seed, and who to root for in games left.</p>
     <p class="br-empty" id="poGuideEmpty" hidden></p>
     <div class="br-guide" id="poGuide" hidden>
       <div>
@@ -109,9 +128,12 @@
           page's simulation, same inputs and seed), then its projected points
           in each playoff week (the same best-lineup totals the simulation
           plays the bracket with). -->
-  <section class="panel" id="poTeamsPanel">
-    <h2>Teams</h2>
-    <p class="lede">Chance of the playoffs and a bye, and projected points each playoff week. Chances are our model, not ESPN&rsquo;s.</p>
+  <section class="panel" id="poTeamsPanel" data-section="Teams">
+    <div class="box-head mb-12">
+      <h2 class="h2-inline">Teams</h2>
+      <span class="model-tag" title="Chances are our model, not ESPN&rsquo;s.">Our model</span>
+    </div>
+    <p class="lede">Playoff and bye chances, and points each playoff week.</p>
     <div class="table-scroll"><table id="poTeams">
       <thead><tr>
         <th class="name" data-sort>Team</th>
@@ -128,16 +150,17 @@
   </section>
 
   <!-- 2. Players (js/playoffs-players.js mounts here). -->
-  <section class="panel" id="poPlayers"></section>
+  <section class="panel" id="poPlayers" data-section="Players"></section>
 
-  <section class="panel" id="sourcePanel">
-    <h2>Data source</h2>
+  <!-- Demo / My ESPN league, at the foot of the page (redesign 2026-12-01).
+       Same ids; #sourcePanel kept on the row. -->
+  <div class="page-foot" id="sourcePanel">
     <div class="segmented" id="sourceToggle">
       <button type="button" data-src="demo" class="on">Demo data</button>
       <button type="button" data-src="live">My ESPN league</button>
     </div>
     <div id="sourceStatus" class="panel-note"></div>
-  </section>
+  </div>
 
 </div>
 
