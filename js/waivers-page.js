@@ -142,6 +142,8 @@ import * as detail from './player-detail-page.js';
 import * as detailMaths from './player-detail.js';
 import { weekRun, runHtml } from './player-card.js';
 import { startAvg, startText, pregameOf, START_MIN } from './start-avg.js';
+// Section chips (redesign 2026-12-01): show a row's panel before scrolling to it.
+import { reveal } from './sections.js';
 
 const $ = (id) => document.getElementById(id);
 const prefs = scope('waivers');
@@ -2085,6 +2087,11 @@ function renderTeamPicker() {
   box.hidden = !teams.length;
   if (!teams.length) { sel.innerHTML = ''; return; }
   const want = String(myTeamId() ?? '');
+  // Nobody set as you (a real league): "Pick your team", and the "?" beside it
+  // says what that turns on (redesign 2026-12-01; was a line above the table).
+  const pickNeeded = !want && !state.isDemo;
+  if ($('teamLabel')) $('teamLabel').textContent = pickNeeded ? 'Pick your team' : 'Your team';
+  if ($('pickQ')) $('pickQ').hidden = !pickNeeded;
   // Nobody is "you" yet: say so, in the connection bar's words, rather than
   // show the first team as if it had been chosen.
   const html = (want ? '' : '<option value="" selected>choose your team…</option>') + teams
@@ -3149,6 +3156,8 @@ function scrollToSpotlight() {
   const row = document.getElementById(`p${state.spotlight}`);
   if (!row) return;
   state.scrolled = true;
+  // His panel may sit under another section chip: show it first.
+  try { reveal(row); } catch { /* no chips (embed, harness): nothing hidden */ }
   // Guarded: jsdom/linkedom have no scrollIntoView, and a harness must not die
   // of a missing browser API.
   try {
@@ -3532,7 +3541,7 @@ function render() {
 
   const weeks = shownWeeks();
   $('pageSub').textContent = state.isDemo
-    ? 'Showing a generated sample waiver wire so you can see the layout with real-looking projections in it.'
+    ? 'A generated sample wire with real-looking projections.'
     : `${state.leagueName} · ${state.pool.size || 'no'} available players · ${weekRange(weeks)}`;
 
   renderCost(weeks);
@@ -3889,7 +3898,9 @@ const pdPage = {
   history: (m) => paHistory(m.p, m.wire),
   histCard: paCardFor,
   glance: (m) => glanceFor(m.p, m.wire),
-  glanceHtml: (m) => glanceLine(m.p, m.wire),
+  // The menu's glance line ends with a link to the Player lab (redesign
+  // 2026-12-01). A name's click still opens this menu, as before.
+  glanceHtml: (m) => `${glanceLine(m.p, m.wire)} <a class="pd-lab" href="player.html?p=${esc(m.p.playerId)}">Player lab</a>`,
   restProj: (m) => restProj(m.p, m.wire),
   value: (m) => ownValue(m.p, m.wire),
   weekProj: (m) => (state.currentWeek === null ? null : paProj(m.p, m.wire, state.currentWeek) || null),
@@ -5326,17 +5337,15 @@ function comparisonNote(weeks, status) {
   const parts = [];
 
   if (!comparing()) {
-    // Said where it can be seen: it is the reason the table has no Your rows,
-    // and it tells you the one thing to do about it.
-    status.push(
-      state.isDemo
-        ? 'The demo squads could not be generated this time, so there are no ' +
-          '<span class="mine-key">Your …</span> rows to compare the wire against.'
-        : 'Nobody is set as you, so the table below is the wire on its own. Choose your team ' +
-          'in the “You are” menu in the connection bar and every position you hold gains a ' +
-          '<span class="mine-key">Your QB3</span> row — your worst man there, sorted in among ' +
-          'the players who could replace them.'
-    );
+    // The demo's reason is said here. A real league's ("Nobody is set as you
+    // …") is the "?" beside "Pick your team" in the pickers row (#pickHelp,
+    // redesign 2026-12-01), next to the one control that turns the rows on.
+    if (state.isDemo) {
+      status.push(
+        'The demo squads could not be generated this time, so there are no ' +
+        '<span class="mine-key">Your …</span> rows to compare the wire against.'
+      );
+    }
     return parts;
   }
 
@@ -5402,7 +5411,10 @@ function renderNote(weeks) {
     (state.isDemo ? '.' : `, for the ${POOL_LIMIT} most-owned unrostered players.`);
 
   if (state.isDemo) {
-    status.push('Demo data: invented players, not your real league.');
+    // The one-line demo notice above the table went with the redesign
+    // (2026-12-01): the Demo badge, the connection strip ("Demo data") and the
+    // foot's status ("Generated sample data — invented players…") say it, and
+    // the paragraph below says it in full. It cost the table its first screen.
     parts.push(
       lead('The numbers') +
       'These are invented players with invented projections — not ESPN’s, and not your ' +
@@ -5678,6 +5690,16 @@ function jumpTo(playerId) {
   render();
   refreshWeeks(state.token);
 }
+
+// "Taken players ↓" opens the Taken chip before the browser jumps to it, even
+// when the address already ends in #takenPanel (no hashchange then).
+// A "?" box closes on a tap anywhere else, and only one is open at a time.
+document.addEventListener('click', (e) => {
+  const t = e.target;
+  if (t && t.closest && t.closest('a.to-taken')) { try { reveal('takenPanel'); } catch { /* no chips */ } }
+  const inQ = t && t.closest ? t.closest('details.q') : null;
+  document.querySelectorAll('details.q[open]').forEach((q) => { if (q !== inQ) q.open = false; });
+});
 
 document.addEventListener('click', (e) => {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;

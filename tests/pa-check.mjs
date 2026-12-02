@@ -235,8 +235,11 @@ async function check(scenario, { document: d, window: w, errors, rejections }) {
   const out = [];
   const ok = (name, cond, detail = '') => out.push({ name, pass: Boolean(cond), detail: cond ? '' : String(detail).slice(0, 600) });
 
-  ok('the panel is there, first after Data source', d.getElementById('paPanel') &&
-    d.querySelector('section.source-panel').nextElementSibling === d.getElementById('paPanel'), 'missing or moved');
+  // Redesign 2026-12-01: Available, Taken, Synergy come first (section chips);
+  // Player analysis follows Synergy and carries no section, so every chip shows it.
+  ok('the panel is there, after Synergy, under every chip', d.getElementById('paPanel') &&
+    d.getElementById('synPanel').nextElementSibling === d.getElementById('paPanel') &&
+    !d.getElementById('paPanel').closest('[data-section]'), 'missing or moved');
   ok('the house shape: title, one lede, the explain toggle', text(d.querySelector('#paPanel h2')) === 'Player analysis' &&
     d.querySelectorAll('#paPanel > p.lede').length === 1 && d.querySelector('#paPanel details.explain'), 'shape');
   ok('nothing drawn before a pick', hidden(d.getElementById('paBody')), 'paBody shown');

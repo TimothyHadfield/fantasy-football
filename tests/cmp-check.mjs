@@ -326,7 +326,10 @@ async function check(scenario, boot) {
   const $ = (id) => d.getElementById(id);
   // The short status line (demo notice, refusals, progress) sits visibly above
   // the table; the rest is tucked in the explanation below it. Both are read.
-  const note = txt($('waiverStatus')) + ' ' + txt($('waiverNote'));
+  // Redesign 2026-12-01: with nobody set as you, the reason is the "?" beside
+  // "Pick your team" (#pickHelp) rather than a line above the table.
+  const pickShown = $('pickQ') && !$('pickQ').hasAttribute('hidden') && !$('teamPick').hasAttribute('hidden');
+  const note = txt($('waiverStatus')) + ' ' + (pickShown ? txt($('pickHelp')) + ' ' : '') + txt($('waiverNote'));
   const season = await import('./cmp-stub-season.mjs');
   const espn = await import('./wv-stub-espn.mjs');
 
@@ -686,9 +689,14 @@ async function check(scenario, boot) {
       /“You are” menu in the connection bar/.test(note), note);
     c.ok('and says what turning them on would give you',
       /Your QB3/.test(note) && /worst man there/.test(note), note);
-    c.ok('that reason is shown, not tucked behind the toggle',
-      /Nobody is set as you/.test(txt($('waiverStatus'))) && !$('waiverStatus').closest('details'),
-      txt($('waiverStatus')));
+    // Redesign 2026-12-01 (Tim: "wordinsss is removed or hidden"): the reason
+    // moved from above the table to a "?" beside the picker, which now reads
+    // "Pick your team". Not inside the table's How-to-read toggle.
+    c.ok('that reason is one tap away, beside "Pick your team", not in the table\'s toggle',
+      pickShown && /Nobody is set as you/.test(txt($('pickHelp'))) &&
+        txt($('teamLabel')) === 'Pick your team' && !$('pickHelp').closest('details.explain') &&
+        !/Nobody is set as you/.test(txt($('waiverStatus'))),
+      `${txt($('teamLabel'))} | ${txt($('waiverStatus'))}`);
     c.ok('and the colour key drops the two cues that cannot appear',
       [...$('waiverLegend').querySelectorAll('[data-compare]')].every((k) => k.hasAttribute('hidden')),
       'a comparison key is still showing');
@@ -835,7 +843,7 @@ async function check(scenario, boot) {
       jump && jump.getAttribute('href') === '#takenPanel' && !!$('takenPanel') &&
       $('takenPanel').querySelector('#takenTable') && !jump.hasAttribute('title') &&
       /Taken players/.test(jump.textContent), jump && jump.outerHTML);
-    c.ok('and it sits in the wire panel, above its table',
+    c.ok('and it sits in the wire panel (under its key since the redesign)',
       jump && jump.closest('section') === $('waiverTable').closest('section'), 'elsewhere');
   }
 

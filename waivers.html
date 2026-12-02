@@ -16,6 +16,7 @@
 <script src="js/site-status.js" defer></script>
 <link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/player-detail.css">
+<script type="module" src="js/sections.js"></script>
 <style>
 /* Page-local styles. Everything else comes from css/app.css. */
 
@@ -247,22 +248,76 @@ tbody tr.spotlight td.name {
 .jump.hidden { display: none; }
 
 /* ------------------------------------------------------------ reading layout
-   The controls sit in one quiet toolbar box so they read as "settings for the
-   table below" rather than as more content. */
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 14px 28px;
-  padding: 12px 14px;
-  margin-bottom: 14px;
-  background: var(--panel-2);
-  border: 1px solid var(--line);
-  border-radius: var(--r-3);
+   The controls are one wrapping `.controls` row (css/app.css; redesign
+   2026-12-01). `.toolbar` stays on them as a name only: positioned, so a "?"
+   box opens under the row and never runs off the screen. */
+.toolbar, .page-bar { position: relative; }
+
+/* A label and its "?" on one line. */
+.ctl-top { display: flex; align-items: center; gap: var(--sp-2); min-height: 18px; }
+.toolbar .ctl > .ctl-label { min-height: 18px; display: flex; align-items: center; }
+
+/* THE "?" (redesign 2026-12-01): a caveat moved off the screen, one tap away.
+   It opens as a box over the content under the row, so nothing moves. */
+details.q > summary {
+  list-style: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line-2);
+  color: var(--dim);
+  font-size: var(--fs-1);
+  font-weight: 700;
+  line-height: 1;
 }
-.toolbar .ctl-hint { margin-top: 1px; }
-/* The cost of the span, under the control that spends it. */
-.toolbar .ctl .cost { align-self: auto; padding-bottom: 0; max-width: 44ch; }
+details.q > summary::-webkit-details-marker { display: none; }
+details.q > summary:hover, details.q[open] > summary { color: var(--text); border-color: var(--accent); }
+details.q > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.q-body {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + var(--sp-1));
+  z-index: 50;
+  max-width: 62ch;
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--panel-2);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-2);
+  font-size: var(--fs-2);
+  line-height: 1.5;
+  color: var(--dim);
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 400;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+.q-body .ctl-hint, .q-body .cost { font-size: inherit; color: inherit; padding: 0; max-width: none; }
+@media (hover: none) {
+  details.q > summary { width: 32px; height: 32px; font-size: var(--fs-3); }
+}
+
+/* The sub line (league, count, weeks) heads the foot row. */
+.page-foot #pageSub { flex: 1 1 100%; margin: 0; }
+
+/* "Taken players ↓", under the wire's key. */
+.to-taken { display: inline-block; margin-top: var(--sp-2); }
+
+/* The colour key's first line shows; the rest is behind "More". */
+.legend-more > summary { cursor: pointer; color: var(--accent); }
+.legend-more[open] { flex-basis: 100%; }
+.legend-keys { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); margin-top: var(--sp-2); }
+
+/* Synergy beside Player analysis on a laptop. Under a chip that turns Synergy
+   off, Player analysis is alone, so the grid is one full-width box. */
+@media (min-width: 1100px) {
+  .syn-pa:has(> [data-sec-off]) { display: block; }
+}
 
 /* Short, always-visible status for the table: the demo notice, what is still
    loading, what ESPN refused, and how to turn the comparison rows on. */
@@ -532,10 +587,35 @@ details.explain > .panel-note .lead { color: var(--text); font-weight: 600; }
    buttons, and the three cells whose desktop pixel caps are wider than the
    screen. */
 @media (max-width: 760px) {
-  /* Each control takes the full width: the position filter is eight buttons
-     and the span filter is three, and side by side they would each get half a
-     phone and wrap into unreadable stacks of two. */
-  .ctl { flex: 1 1 100%; }
+  /* The two always-shown controls (Position, Weeks to price) each take a full
+     row with their "?" at the end; their buttons say what they are, so the
+     label is kept for screen readers only. That puts the wire's table above
+     y = 500 (redesign 2026-12-01). */
+  .ctl-bare { flex: 1 1 100%; flex-direction: row; align-items: center; gap: var(--sp-2); }
+  .ctl-bare > .segmented { flex: 1 1 auto; order: 1; }
+  .ctl-bare > .ctl-top { order: 2; flex: none; }
+  .ctl-bare .ctl-label {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  }
+  /* Weeks to price and Proj | Value share the second row: buttons sized to
+     their words, the Show label for screen readers only. */
+  .ctl-bare + .ctl-bare { flex: 1 1 auto; }
+  #spanFilter button, #takenSpanFilter button,
+  #showToggle button, #takenShowToggle button { flex: 1 1 auto; padding: 0 var(--sp-1); }
+  .controls { column-gap: var(--sp-2); }
+  #showCtl, #takenShowCtl { flex: 0 0 auto; }
+  .ctl-bare + .ctl-bare > .segmented, #showCtl .segmented, #takenShowCtl .segmented { width: auto; }
+  #showLabel, #takenShowLabel {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  }
+  /* Synergy's Weeks buttons take their own row; Player and Partners share one. */
+  #synPanel .controls > .ctl:first-child { flex: 1 1 100%; }
+  /* The team picker: label, "?" and select on one line. */
+  #teamPick { flex-direction: row; align-items: center; gap: var(--sp-2); }
+  #teamPick .ctl-label { margin: 0; white-space: nowrap; }
+  #teamPick select { flex: 1 1 auto; }
 
   /* The count goes UNDER its label rather than beside it. Eight buttons on a
      390px screen is about 46px each, and "WR 31" on one line does not fit in
@@ -551,11 +631,6 @@ details.explain > .panel-note .lead { color: var(--text); font-weight: 600; }
      rather than sitting high in a box sized for two. */
   #spanFilter button, #takenSpanFilter button { line-height: 1.4; }
 
-  /* What the span costs belongs under the control it is about, not pinned to
-     the bottom of a row it no longer shares. */
-  .cost { align-self: flex-start; padding-bottom: 0; }
-  .toolbar { padding: 10px; gap: 12px; }
-
   /* Desktop pixel caps, restated as a share of the screen. 150px of owner name
      is 40% of a phone; 200px is more than half. */
   #takenTable td.owner { max-width: 30vw; }
@@ -566,31 +641,15 @@ details.explain > .panel-note .lead { color: var(--text); font-weight: 600; }
   .jump { flex-wrap: wrap; gap: 8px; }
   .jump button { margin-left: 0; }
 
-  /* THE FIRST ROW WAS TWO SCREENS DOWN. The data-source panel folds to one
-     line — its title and the toggle side by side, the lede dropped (the two
-     buttons say it) — and the status below it stays, because it carries the
-     errors. */
-  .source-panel {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 12px;
-    padding-top: 8px;
-    padding-bottom: 8px;
-  }
-  section.source-panel > h2 { margin: 0; }
-  .source-panel .lede { display: none; }
-  .source-panel .segmented { flex: 1 1 auto; }
-  .source-panel #sourceStatus { flex: 1 1 100%; margin-top: 0; font-size: 12px; }
-  .source-panel .src-row { flex: 1 1 100%; }
-  .source-panel .team-pick { flex: 1 1 100%; width: 100%; }
+  /* The Demo / live row at the foot: the toggle takes the line. */
+  .source-panel .src-row { flex: 1 1 auto; }
+  .source-panel .segmented { display: flex; width: 100%; }
+  .source-panel .segmented button { flex: 1 1 0; }
   .source-panel #sourceStatus:empty { display: none; }
-  .panel-head { margin-bottom: 11px; }
-  /* The heading and the Taken link do not leave room for the switch on a
-     phone: it takes the line under them. */
-  .panel-head { flex-wrap: wrap; row-gap: 0; }
-  .panel-head .switch { order: 3; margin-left: 0; }
-  .toolbar .ctl .cost { font-size: 12px; }
+  /* The heading and the switch share one line now that "Taken players" is a
+     chip (its link sits under the wire's key). */
+  .panel-head { margin-bottom: var(--sp-1); }
+  .panel > .lede { margin-bottom: var(--sp-2); }
   #startersTable td.wk, #startersTable th.wk { padding-left: 5px; padding-right: 5px; }
 }
 </style>
@@ -627,99 +686,29 @@ details.explain > .panel-note .lead { color: var(--text); font-weight: 600; }
   <div id="jumpNote" class="jump hidden"></div>
 
   <h1>Players <span id="modeBadge" class="badge demo">Demo</span></h1>
-  <p class="sub" id="pageSub">Showing a generated sample waiver wire so you can see the layout with real-looking projections in it.</p>
 
-  <!-- On a phone this folds to one line — title and toggle side by side — so
-       the wire's first row is not two screens down. -->
-  <section class="panel source-panel">
-    <h2>Data source</h2>
-    <p class="lede">Sample data, or your real ESPN league.</p>
-    <div class="src-row">
-      <div class="segmented" id="sourceToggle">
-        <button type="button" data-src="demo" class="on">Demo data</button>
-        <button type="button" data-src="live">My ESPN league</button>
+  <!-- THE PICKERS ROW (redesign 2026-12-01). Whose squad the "Your …" rows are
+       (Tim, 2026-10-02), as on the other pages; hidden until the league's
+       rosters are in. With nobody set it says "Pick your team" and the "?"
+       beside it says why (it used to be a 50-word line above the table). -->
+  <div class="page-bar">
+    <div class="ctl select-md team-pick" id="teamPick" hidden>
+      <div class="ctl-top">
+        <label class="ctl-label" for="teamSelect" id="teamLabel">Your team</label>
+        <details class="q" id="pickQ" hidden>
+          <summary aria-label="Why pick your team">?</summary>
+          <div class="q-body panel-note" id="pickHelp">Nobody is set as you, so the table below is the wire on its own. Choose your team here or in the &ldquo;You are&rdquo; menu in the connection bar and every position you hold gains a <span class="mine-key">Your QB3</span> row: your worst man there, sorted in among the players who could replace them.</div>
+        </details>
       </div>
-      <!-- Whose squad the "Your …" rows are (Tim, 2026-10-02), as on the other
-           pages. Hidden until the league's rosters are in. -->
-      <div class="select-md team-pick" id="teamPick" hidden>
-        <label for="teamSelect">Your team</label>
-        <select id="teamSelect"></select>
-      </div>
+      <select id="teamSelect"></select>
     </div>
-    <div id="sourceStatus" class="panel-note"></div>
-  </section>
+  </div>
 
-  <!-- PLAYER ANALYSIS (Tim, 2026-10-28): one man in depth — his card's week
-       strip and glance line, then his future proj as it stood in each saved
-       week, then each week's projection as it changed. Drawn by
-       js/waivers-page.js (`renderAnalysis`); the maths is js/player-history.js. -->
-  <section class="panel" id="paPanel">
-    <h2>Player analysis</h2>
-    <p class="lede">How one player&rsquo;s projections have moved week by week.</p>
-    <div class="pa-find">
-      <input type="search" id="paFind" placeholder="Search a player" autocomplete="off" spellcheck="false" aria-label="Search a player by name" aria-controls="paList">
-      <ul class="pa-list" id="paList" role="listbox" hidden></ul>
-    </div>
-    <div id="paBody" hidden>
-      <div class="pa-card" id="paCard"></div>
-      <p class="panel-note pa-note" id="paNote" hidden></p>
-      <div id="paGraphs">
-        <h3>Future proj by week</h3>
-        <div class="pa-chart" id="paTrend"></div>
-        <h3>Each week&rsquo;s proj over time</h3>
-        <div class="pa-chart" id="paWeeks"></div>
-        <p class="panel-note pa-key"><span class="pa-ramp" aria-hidden="true"></span> red = oldest saved week, green = now</p>
-      </div>
-      <details class="explain">
-        <summary>How to read this</summary>
-        <p class="panel-note">Start avg is their average score in finished weeks projected, before the game, at or above their position&rsquo;s waiver line (Value 0). It is by projection and is not a forecast. A week they did not play is left out. A 0 counts as 0, where Season value uses the line. Weeks from an old copy need a Sync to tell those apart. A dash is under 3 weeks, or a week not read.</p>
-        <p class="panel-note">Each point on the first graph is their future proj as it stood that week: their average over the regular-season weeks left then, a bye or a 0 counted as their position&rsquo;s waiver line. Hover or tap a point for the weeks it was made of. A free agent&rsquo;s point is ESPN&rsquo;s rest-of-season total over their games left.</p>
-        <p class="panel-note">The second graph has one line per saved week: what that week said about each week after it. A gap is a bye, a 0 or no number. Weeks with no saved projections are left out.</p>
-      </details>
-    </div>
-  </section>
+  <!-- Section chips (js/sections.js): Available / Taken / Synergy / All.
+       Player analysis carries no section, so it shows under every chip. -->
+  <div class="sec-chips" aria-label="Players sections"></div>
 
-  <!-- SYNERGY (Tim, 2026-12-01): how well two players at one position fit.
-       Drawn by js/synergy-page.js; the maths is js/synergy.js. -->
-  <section class="panel" id="synPanel">
-    <div class="panel-head">
-      <h2>Synergy</h2>
-      <div class="segmented seg-sm" id="synWeeks" role="group" aria-label="Weeks counted">
-        <button type="button" data-weeks="regular">Regular</button>
-        <button type="button" data-weeks="playoffs">Playoffs</button>
-        <button type="button" data-weeks="all">All season</button>
-      </div>
-    </div>
-    <p class="lede">Whose good weeks fill their bad weeks.</p>
-    <div class="toolbar">
-      <div class="ctl select-md">
-        <label class="ctl-label" for="synPick">Player</label>
-        <select id="synPick"></select>
-      </div>
-      <div class="ctl">
-        <span class="ctl-label" id="synWhoLabel">Partners</span>
-        <div class="segmented seg-sm" id="synWho" role="group" aria-labelledby="synWhoLabel">
-          <button type="button" data-who="free" class="on">Free agents</button>
-          <button type="button" data-who="all">Everyone</button>
-        </div>
-      </div>
-    </div>
-    <div class="syn-back" id="synBack" hidden></div>
-    <div class="table-scroll"><table id="synTable" class="syn-table" hidden>
-      <thead><tr><th data-sort class="name">Partner</th><th data-sort class="num">Together</th><th data-sort class="num">Synergy</th><th data-sort class="syn-own">Held by</th></tr></thead>
-      <tbody></tbody>
-    </table></div>
-    <p class="panel-note" id="synKey"></p>
-    <details class="explain">
-      <summary>How to read this</summary>
-      <p class="panel-note"><b>Together</b> is the average if you start whichever of the two ESPN projects higher each week. A bye or a 0 counts as their position&rsquo;s waiver line. <b>Synergy</b> is Together minus Random: what the same two would make if their weeks had nothing to do with each other, the average over every pairing of one&rsquo;s week with the other&rsquo;s. Above 0, one&rsquo;s good weeks fall on the other&rsquo;s bad ones; near 0, one of them starts every week.</p>
-      <p class="panel-note">It is for one starting slot, and it assumes the higher projection starts; a close call is a coin flip. ESPN&rsquo;s numbers further out are nearly flat, so late weeks are mostly byes. It opens on your player that a free agent adds the most to. Regular and Playoffs count only weeks not started. All season adds the finished weeks, each as ESPN projected it before the game, never the score. A finished week with no projection kept is left out; a player missing one to come is.</p>
-      <p class="panel-note">A line above the list is the past, not a forecast: what a backup scored in finished weeks the starter did not play, and in weeks both did. A bye is not a missed week.</p>
-      <p class="panel-note" id="synScale"></p>
-    </details>
-  </section>
-
-  <section class="panel">
+  <section class="panel" data-section="Available">
     <div class="panel-head">
       <h2>Available players</h2>
       <!-- SHOW MY PLAYERS (Tim, 2026-10-14): default on; off takes away the
@@ -729,18 +718,28 @@ details.explain > .panel-note .lead { color: var(--text); font-weight: 600; }
         <span class="switch-track" aria-hidden="true"></span>
         <span class="switch-text">Show my players</span>
       </label>
-      <a class="to-taken" href="#takenPanel">Taken players &darr;</a>
     </div>
-    <p class="lede">Free agents you could claim, with ESPN&rsquo;s projected points for each week.</p>
+    <p class="lede">Free agents you could claim.</p>
 
-    <div class="toolbar">
-      <div class="ctl">
-        <span class="ctl-label" id="posLabel">Position</span>
+    <!-- One wrapping row of controls (redesign 2026-12-01; was a ~330px box on
+         a phone). The FLEX sentence and the request count sit behind "?". -->
+    <div class="toolbar controls">
+      <div class="ctl ctl-bare">
+        <div class="ctl-top">
+          <span class="ctl-label" id="posLabel">Position</span>
+          <!-- FLEX is the one button that needs a sentence, and its sentence
+               used to live only in a `title` on the button. js/touch-titles.js
+               leaves controls alone on purpose, so on a phone it could never be
+               read. It is behind the "?" now. -->
+          <details class="q">
+            <summary aria-label="About FLEX">?</summary>
+            <div class="q-body"><span class="ctl-hint"><strong>FLEX</strong> = every RB, WR and TE together. A filter only:
+              each man keeps their own position.</span></div>
+          </details>
+        </div>
         <!-- FLEX sits after TE and before K because that is where a flex sits
              in a lineup, and because the three positions it spans are the three
-             immediately to its left. It is a FILTER, not a position: it matches
-             every RB, WR and TE at once and changes nothing about the players
-             themselves. -->
+             immediately to its left. It is a FILTER, not a position. -->
         <div class="segmented seg-sm" id="posFilter" role="group" aria-labelledby="posLabel">
           <button type="button" data-pos="ALL" class="on">All<span class="seg-count"></span></button>
           <button type="button" data-pos="QB">QB<span class="seg-count"></span></button>
@@ -751,22 +750,22 @@ details.explain > .panel-note .lead { color: var(--text); font-weight: 600; }
           <button type="button" data-pos="K">K<span class="seg-count"></span></button>
           <button type="button" data-pos="DST">DST<span class="seg-count"></span></button>
         </div>
-        <!-- FLEX is the one button that needs a sentence, and its sentence used
-             to live only in a `title` on the button. js/touch-titles.js leaves
-             controls alone on purpose — a tap on a button must press it — so on
-             a phone that sentence could never be read. Said here instead. -->
-        <span class="ctl-hint"><strong>FLEX</strong> = every RB, WR and TE together. A filter only:
-          each man keeps their own position.</span>
       </div>
 
-      <div class="ctl">
-        <span class="ctl-label" id="spanLabel">Weeks to price</span>
+      <div class="ctl ctl-bare">
+        <div class="ctl-top">
+          <span class="ctl-label" id="spanLabel">Weeks to price</span>
+          <!-- What the span costs in ESPN requests, behind the "?". -->
+          <details class="q">
+            <summary aria-label="What this costs">?</summary>
+            <div class="q-body"><span class="cost" id="spanCost"></span></div>
+          </details>
+        </div>
         <div class="segmented seg-sm" id="spanFilter" role="group" aria-labelledby="spanLabel">
           <button type="button" data-span="3" class="on">Next 3</button>
           <button type="button" data-span="6">Next 6</button>
           <button type="button" data-span="all">Rest of season</button>
         </div>
-        <span class="cost" id="spanCost"></span>
       </div>
 
       <!-- PROJ | VALUE (Tim, 2026-10-09): the table's projections, or each as
@@ -794,31 +793,7 @@ details.explain > .panel-note .lead { color: var(--text); font-weight: 600; }
       </div>
     </div>
 
-    <div class="stat-row" id="waiverStats"></div>
     <div class="status" id="waiverStatus"></div>
-
-    <!-- The green box (td.beats): a week you would start him. The two
-         comparison keys hide when nobody is set as you, because then neither
-         the box nor a Your row can appear. -->
-    <div class="legend" id="waiverLegend">
-      <span class="key" data-compare><span class="sw beats">9.8</span> you would start them</span>
-      <span class="key" data-compare><span class="mine-tag">Your QB3</span> your own player</span>
-      <!-- The shared red/green scale: Avg and every week still to play, each
-           against the other free agents at his position. Two swatches, the two
-           ends; the shades between them are the steps. -->
-      <span class="key" data-when="td.avg.heat-up-4" hidden><span class="sw heat heat-up-4">14.8 <span class="heatmark">&#9650;</span></span> best of the free agents at their position</span>
-      <span class="key" data-when="td.avg.heat-dn-4" hidden><span class="sw heat heat-dn-4">3.2 <span class="heatmark">&#9660;</span></span> worst of them</span>
-      <!-- `data-when`: shown only while the table draws that mark. -->
-      <!-- The Trade page's two name marks (Tim, 2026-10-14), shown only while drawn. -->
-      <span class="key" data-when="span.outlook" hidden>&#128142; / &#129689; projected 2+ above / below their average</span>
-      <span class="key" data-when="span.bye-past" hidden><span class="bye-hl bye-past">Name</span> bye already played</span>
-      <span class="key" data-when="span.tag.wv" hidden><span class="tag wv">W &middot; Fri</span> on waivers until that day</span>
-      <span class="key" data-when="td.bye"><span class="sw bye">Bye</span> no game</span>
-      <span class="key" data-when="td.zero-out" hidden><span class="sw zero-out">0.0 <span class="zmark">OUT</span></span> ruled out, not a bye</span>
-      <span class="key" data-when="td.zero" hidden><span class="sw">0.0</span> projected at zero, not a bye</span>
-      <span class="key"><span class="sw">&mdash;</span> no projection</span>
-      <span class="key" data-when="td.po-start" hidden><span class="sw po-key"><span class="po-tag">PO</span></span> playoff weeks &mdash; not in Avg</span>
-    </div>
 
     <!-- WHO TO START, FOR THE POSITION PICKED ABOVE, RIGHT ON TOP OF THE LIST
          (Tim, 2026-10-09: "move that who to start box in the players section
@@ -843,11 +818,42 @@ details.explain > .panel-note .lead { color: var(--text); font-weight: 600; }
       <thead></thead>
       <tbody></tbody>
     </table></div>
+
+    <div class="stat-row" id="waiverStats"></div>
+
+    <!-- The colour key: one line under the table; the rest behind "More".
+         The green box (td.beats): a week you would start him. The two
+         comparison keys hide when nobody is set as you, because then neither
+         the box nor a Your row can appear. `data-when`: shown only while the
+         table draws that mark. -->
+    <div class="legend" id="waiverLegend">
+      <span class="key" data-compare><span class="sw beats">9.8</span> you would start them</span>
+      <span class="key" data-compare><span class="mine-tag">Your QB3</span> your own player</span>
+      <details class="legend-more">
+        <summary>More</summary>
+        <div class="legend-keys">
+          <!-- The shared red/green scale: Avg and every week still to play, each
+               against the other free agents at his position. -->
+          <span class="key" data-when="td.avg.heat-up-4" hidden><span class="sw heat heat-up-4">14.8 <span class="heatmark">&#9650;</span></span> best of the free agents at their position</span>
+          <span class="key" data-when="td.avg.heat-dn-4" hidden><span class="sw heat heat-dn-4">3.2 <span class="heatmark">&#9660;</span></span> worst of them</span>
+          <!-- The Trade page's two name marks (Tim, 2026-10-14), shown only while drawn. -->
+          <span class="key" data-when="span.outlook" hidden>&#128142; / &#129689; projected 2+ above / below their average</span>
+          <span class="key" data-when="span.bye-past" hidden><span class="bye-hl bye-past">Name</span> bye already played</span>
+          <span class="key" data-when="span.tag.wv" hidden><span class="tag wv">W &middot; Fri</span> on waivers until that day</span>
+          <span class="key" data-when="td.bye"><span class="sw bye">Bye</span> no game</span>
+          <span class="key" data-when="td.zero-out" hidden><span class="sw zero-out">0.0 <span class="zmark">OUT</span></span> ruled out, not a bye</span>
+          <span class="key" data-when="td.zero" hidden><span class="sw">0.0</span> projected at zero, not a bye</span>
+          <span class="key"><span class="sw">&mdash;</span> no projection</span>
+          <span class="key" data-when="td.po-start" hidden><span class="sw po-key"><span class="po-tag">PO</span></span> playoff weeks &mdash; not in Avg</span>
+        </div>
+      </details>
+    </div>
     <!-- THE VISIBLE COLOUR KEY: one sentence, naming the group the colour
          compares and the two hue-free cues. The thresholds in points are in the
          toggle below — see the note beside the CSS rule for these two ids. -->
     <p class="panel-note" id="waiverHeatKey"></p>
     <p class="panel-note trend-key" id="waiverTrendKey" hidden></p>
+    <a class="to-taken" href="#takenPanel">Taken players &darr;</a>
     <details class="explain">
       <summary>How to read this table</summary>
       <div class="panel-note" id="waiverNote"></div>
@@ -867,7 +873,7 @@ details.explain > .panel-note .lead { color: var(--text); font-weight: 600; }
        The SAME span control, because that one is the request budget and both
        tables are priced over the same weeks: one choice, shown at both ends of
        a long page, never two choices that could disagree. -->
-  <section class="panel" id="takenPanel">
+  <section class="panel" id="takenPanel" data-section="Taken">
     <!-- The same "Show my players" setting as the panel above (Tim,
          2026-10-16): off leaves your own squad out of this table too. -->
     <div class="panel-head">
@@ -878,11 +884,18 @@ details.explain > .panel-note .lead { color: var(--text); font-weight: 600; }
         <span class="switch-text">Show my players</span>
       </label>
     </div>
-    <p class="lede">Everyone already on a roster, who holds them, and their projected points each week.</p>
+    <p class="lede">Everyone on a roster, who holds them, and their projections.</p>
 
-    <div class="toolbar">
-      <div class="ctl">
-        <span class="ctl-label" id="takenPosLabel">Position</span>
+    <div class="toolbar controls">
+      <div class="ctl ctl-bare">
+        <div class="ctl-top">
+          <span class="ctl-label" id="takenPosLabel">Position</span>
+          <details class="q">
+            <summary aria-label="About FLEX">?</summary>
+            <div class="q-body"><span class="ctl-hint"><strong>FLEX</strong> = every RB, WR and TE held. A filter only:
+              each man keeps their own position and rank.</span></div>
+          </details>
+        </div>
         <!-- The same FLEX button, on this table's own set. Its count is this
              table's — how many the league is holding — and it does not touch the
              rank beside a name: a man is still his manager's RB2, never a
@@ -897,18 +910,21 @@ details.explain > .panel-note .lead { color: var(--text); font-weight: 600; }
           <button type="button" data-pos="K">K<span class="seg-count"></span></button>
           <button type="button" data-pos="DST">DST<span class="seg-count"></span></button>
         </div>
-        <span class="ctl-hint"><strong>FLEX</strong> = every RB, WR and TE held. A filter only:
-          each man keeps their own position and rank.</span>
       </div>
 
-      <div class="ctl">
-        <span class="ctl-label" id="takenSpanLabel">Weeks to price</span>
+      <div class="ctl ctl-bare">
+        <div class="ctl-top">
+          <span class="ctl-label" id="takenSpanLabel">Weeks to price</span>
+          <details class="q">
+            <summary aria-label="What this costs">?</summary>
+            <div class="q-body"><span class="cost" id="takenSpanCost"></span></div>
+          </details>
+        </div>
         <div class="segmented seg-sm" id="takenSpanFilter" role="group" aria-labelledby="takenSpanLabel">
           <button type="button" data-span="3" class="on">Next 3</button>
           <button type="button" data-span="6">Next 6</button>
           <button type="button" data-span="all">Rest of season</button>
         </div>
-        <span class="cost" id="takenSpanCost"></span>
       </div>
 
       <!-- The same Proj | Value setting as the table above, shown here too. -->
@@ -932,33 +948,36 @@ details.explain > .panel-note .lead { color: var(--text); font-weight: 600; }
       </div>
     </div>
 
-    <div class="stat-row" id="takenStats"></div>
     <div class="status" id="takenStatus"></div>
-
-    <div class="legend" id="takenLegend">
-      <span class="key"><span class="sw">QB<span class="muted">3</span></span> their rank on their own squad</span>
-      <span class="key" data-when="span.outlook" hidden>&#128142; / &#129689; projected 2+ above / below their average</span>
-      <span class="key" data-when="span.bye-past" hidden><span class="bye-hl bye-past">Name</span> bye already played</span>
-      <span class="key" data-when="td.bye"><span class="sw bye">Bye</span> no game</span>
-      <span class="key" data-when="td.zero-out" hidden><span class="sw zero-out">0.0 <span class="zmark">OUT</span></span> ruled out, not a bye</span>
-      <span class="key" data-when="td.zero" hidden><span class="sw">0.0</span> projected at zero, not a bye</span>
-      <span class="key"><span class="sw">&mdash;</span> no projection</span>
-      <span class="key" data-when="td.po-start" hidden><span class="sw po-key"><span class="po-tag">PO</span></span> playoff weeks &mdash; not in Avg</span>
-      <!-- The two ENDS of the shared scale, shown in the treatment the table
-           draws. This chip used to read "No colours — nobody here can be
-           claimed", which was true of the claim green (now one: the box) and
-           is still true of it; it was never true of a good/bad comparison, and
-           since 2026-09-19b this table carries one. The claim half of that
-           sentence is kept, where it belongs, next to it. -->
-      <span class="key" data-when="td.heat-up-4" hidden><span class="sw heat heat-up-4">18.7 <span class="heatmark">&#9650;</span></span> best at their position in the league</span>
-      <span class="key" data-when="td.heat-dn-4" hidden><span class="sw heat heat-dn-4">9.8 <span class="heatmark">&#9660;</span></span> worst of them; paler shades are the steps between</span>
-      <span class="key">No green box &mdash; nobody here can be claimed</span>
-    </div>
 
     <div class="table-scroll"><table id="takenTable">
       <thead></thead>
       <tbody></tbody>
     </table></div>
+
+    <div class="stat-row" id="takenStats"></div>
+
+    <div class="legend" id="takenLegend">
+      <span class="key"><span class="sw">QB<span class="muted">3</span></span> their rank on their own squad</span>
+      <details class="legend-more">
+        <summary>More</summary>
+        <div class="legend-keys">
+          <span class="key" data-when="span.outlook" hidden>&#128142; / &#129689; projected 2+ above / below their average</span>
+          <span class="key" data-when="span.bye-past" hidden><span class="bye-hl bye-past">Name</span> bye already played</span>
+          <span class="key" data-when="td.bye"><span class="sw bye">Bye</span> no game</span>
+          <span class="key" data-when="td.zero-out" hidden><span class="sw zero-out">0.0 <span class="zmark">OUT</span></span> ruled out, not a bye</span>
+          <span class="key" data-when="td.zero" hidden><span class="sw">0.0</span> projected at zero, not a bye</span>
+          <span class="key"><span class="sw">&mdash;</span> no projection</span>
+          <span class="key" data-when="td.po-start" hidden><span class="sw po-key"><span class="po-tag">PO</span></span> playoff weeks &mdash; not in Avg</span>
+          <!-- The two ENDS of the shared scale, shown in the treatment the table
+               draws. The claim half ("No green box") is kept next to it. -->
+          <span class="key" data-when="td.heat-up-4" hidden><span class="sw heat heat-up-4">18.7 <span class="heatmark">&#9650;</span></span> best at their position in the league</span>
+          <span class="key" data-when="td.heat-dn-4" hidden><span class="sw heat heat-dn-4">9.8 <span class="heatmark">&#9660;</span></span> worst of them; paler shades are the steps between</span>
+          <span class="key">No green box &mdash; nobody here can be claimed</span>
+        </div>
+      </details>
+    </div>
+
     <p class="panel-note" id="takenHeatKey"></p>
     <p class="panel-note trend-key" id="takenTrendKey" hidden></p>
     <details class="explain">
@@ -967,6 +986,103 @@ details.explain > .panel-note .lead { color: var(--text); font-weight: 600; }
       <p class="panel-note bands-line" id="takenHeatBands"></p>
     </details>
   </section>
+
+  <!-- Half boxes on a laptop: Synergy beside Player analysis. Player analysis
+       has no section, so on the Available and Taken chips it is alone here and
+       the grid falls back to one full-width box (page CSS, `:has`). -->
+  <div class="grid-2 syn-pa">
+
+  <!-- SYNERGY (Tim, 2026-12-01): how well two players at one position fit.
+       Drawn by js/synergy-page.js; the maths is js/synergy.js. -->
+  <section class="panel" id="synPanel" data-section="Synergy">
+    <div class="panel-head">
+      <h2>Synergy</h2>
+    </div>
+    <p class="lede">Whose good weeks fill their bad weeks.</p>
+    <div class="toolbar controls">
+      <div class="ctl">
+        <span class="ctl-label" id="synWeeksLabel">Weeks</span>
+        <div class="segmented seg-sm" id="synWeeks" role="group" aria-label="Weeks counted">
+          <button type="button" data-weeks="regular">Regular</button>
+          <button type="button" data-weeks="playoffs">Playoffs</button>
+          <button type="button" data-weeks="all">All season</button>
+        </div>
+      </div>
+      <div class="ctl select-md">
+        <label class="ctl-label" for="synPick">Player</label>
+        <select id="synPick"></select>
+      </div>
+      <div class="ctl">
+        <span class="ctl-label" id="synWhoLabel">Partners</span>
+        <div class="segmented seg-sm" id="synWho" role="group" aria-labelledby="synWhoLabel">
+          <button type="button" data-who="free" class="on">Free agents</button>
+          <button type="button" data-who="all">Everyone</button>
+        </div>
+      </div>
+    </div>
+    <div class="syn-back" id="synBack" hidden></div>
+    <div class="table-scroll"><table id="synTable" class="syn-table" hidden>
+      <thead><tr><th data-sort class="name">Partner</th><th data-sort class="num">Together</th><th data-sort class="num">Synergy</th><th data-sort class="syn-own">Held by</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <p class="panel-note" id="synKey"></p>
+    <details class="explain">
+      <summary>How to read this</summary>
+      <p class="panel-note"><b>Together</b> is the average if you start whichever of the two ESPN projects higher each week. A bye or a 0 counts as their position&rsquo;s waiver line. <b>Synergy</b> is Together minus Random: what the same two would make if their weeks had nothing to do with each other, the average over every pairing of one&rsquo;s week with the other&rsquo;s. Above 0, one&rsquo;s good weeks fall on the other&rsquo;s bad ones; near 0, one of them starts every week.</p>
+      <p class="panel-note">It is for one starting slot, and it assumes the higher projection starts; a close call is a coin flip. ESPN&rsquo;s numbers further out are nearly flat, so late weeks are mostly byes. It opens on your player that a free agent adds the most to. Regular and Playoffs count only weeks not started. All season adds the finished weeks, each as ESPN projected it before the game, never the score. A finished week with no projection kept is left out; a player missing one to come is.</p>
+      <p class="panel-note">A line above the list is the past, not a forecast: what a backup scored in finished weeks the starter did not play, and in weeks both did. A bye is not a missed week.</p>
+      <p class="panel-note" id="synScale"></p>
+    </details>
+  </section>
+
+  <!-- PLAYER ANALYSIS (Tim, 2026-10-28): one man in depth — his card's week
+       strip and glance line, then his future proj as it stood in each saved
+       week, then each week's projection as it changed. Drawn by
+       js/waivers-page.js (`renderAnalysis`); the maths is js/player-history.js.
+       No data-section: it shows under every chip. -->
+  <section class="panel" id="paPanel">
+    <h2>Player analysis</h2>
+    <p class="lede">How one player&rsquo;s projections have moved week by week.</p>
+    <div class="pa-find">
+      <input type="search" id="paFind" placeholder="Search a player" autocomplete="off" spellcheck="false" aria-label="Search a player by name" aria-controls="paList">
+      <ul class="pa-list" id="paList" role="listbox" hidden></ul>
+    </div>
+    <div id="paBody" hidden>
+      <div class="pa-card" id="paCard"></div>
+      <p class="panel-note pa-note" id="paNote" hidden></p>
+      <div id="paGraphs">
+        <h3>Future proj by week</h3>
+        <div class="pa-chart" id="paTrend"></div>
+        <h3>Each week&rsquo;s proj over time</h3>
+        <div class="pa-chart" id="paWeeks"></div>
+        <p class="panel-note pa-key"><span class="pa-ramp" aria-hidden="true"></span> red = oldest saved week, green = now</p>
+      </div>
+      <details class="explain">
+        <summary>How to read this</summary>
+        <p class="panel-note">Start avg is their average score in finished weeks projected, before the game, at or above their position&rsquo;s waiver line (Value 0). It is by projection and is not a forecast. A week they did not play is left out. A 0 counts as 0, where Season value uses the line. Weeks from an old copy need a Sync to tell those apart. A dash is under 3 weeks, or a week not read.</p>
+        <p class="panel-note">Each point on the first graph is their future proj as it stood that week: their average over the regular-season weeks left then, a bye or a 0 counted as their position&rsquo;s waiver line. Hover or tap a point for the weeks it was made of. A free agent&rsquo;s point is ESPN&rsquo;s rest-of-season total over their games left.</p>
+        <p class="panel-note">The second graph has one line per saved week: what that week said about each week after it. A gap is a bye, a 0 or no number. Weeks with no saved projections are left out.</p>
+      </details>
+    </div>
+  </section>
+
+  </div>
+
+  <!-- The Demo / My ESPN league row, at the foot of the page as on every page
+       (redesign 2026-12-01; was the first panel). Same ids, same class. The
+       page's sub line (league, count, weeks) moved here from under the title,
+       so the wire's first row is on the first phone screen. -->
+  <div class="page-foot source-panel">
+    <p class="sub" id="pageSub">A generated sample wire with real-looking projections.</p>
+    <span class="ctl-label">Data source</span>
+    <div class="src-row">
+      <div class="segmented" id="sourceToggle">
+        <button type="button" data-src="demo" class="on">Demo data</button>
+        <button type="button" data-src="live">My ESPN league</button>
+      </div>
+    </div>
+    <div id="sourceStatus" class="panel-note"></div>
+  </div>
 
 </div>
 
