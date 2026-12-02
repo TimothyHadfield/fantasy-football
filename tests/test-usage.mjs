@@ -221,5 +221,67 @@ ok('a sample line prices back to its score (within a tenth) at every score 0 to 
 ok('a sample line is possible football (catches within targets, completions within attempts)', odd === 0, odd);
 ok('a sample line is the same every time', same2 === lines2, `${same2}/${lines2}`);
 
+// ------------------------------------------- the nightly usage file (displays 8 to 10)
+// The real file (data/usage-2026.json, nflverse, 610 players) through the real loader.
+const F = await import(pathToFileURL(path.join(REPO, 'js/usage-file.js')).href);
+const doc = JSON.parse(readFileSync(path.join(REPO, 'data/usage-2026.json'), 'utf8'));
+const UF = F.decodeUsage(doc);
+const BIJAN = 4430807, LAMB = 4241389;
+ok('usage file: the real one, 600+ players', UF.ids().length >= 600, UF.ids().length);
+const bw = UF.week(BIJAN, 12), lw = UF.week(LAMB, 12);
+ok('usage file: Bijan wk 12 82% of snaps', near(bw.sp, 0.82), bw.sp);
+ok('usage file: Lamb wk 12 88% of snaps, 35.7% target share', near(lw.sp, 0.88) && near(lw.ts, 0.357), `${lw.sp} ${lw.ts}`);
+const bu = U.lineFromUsage(bw), lu = U.lineFromUsage(lw);
+ok('file line: Bijan wk 12 27 carries, 151 yards, 5.6 a carry', bu.car === 27 && bu.ruYd === 151 && U.figureText('ypc', U.weekRatio('ypc', bu)) === '5.6', JSON.stringify(bu));
+ok('file line: Bijan wk 12 2 of 2 for 32', bu.tgt === 2 && bu.rec === 2 && bu.reYd === 32, JSON.stringify(bu));
+ok('file line: Lamb wk 12 10 targets, 7 catches, 134 yards', lu.tgt === 10 && lu.rec === 7 && lu.reYd === 134, JSON.stringify(lu));
+ok('file line: marked partial (no touchdowns or passing in the file)', bu.partial === true && bu.ruTd === 0 && bu.patt === 0);
+// The two sources agree on every week of the four real players (ESPN lines vs the file).
+let agree = 0, disagree = 0;
+for (const p of fx.players) {
+  for (const s of p.stats.filter((x) => x.statSourceId === 0 && x.statSplitTypeId === 1)) {
+    const r = UF.week(p.id, s.scoringPeriodId);
+    if (!r) continue;
+    const e = U.decodeLine(s.stats), f = U.lineFromUsage(r);
+    if (['car', 'ruYd', 'tgt', 'rec', 'reYd'].every((k) => e[k] === f[k])) agree += 1; else disagree += 1;
+  }
+}
+ok('ESPN and the file agree on carries, yards, targets and catches every week', agree >= 40 && disagree === 0, `${agree} agree, ${disagree} not`);
+
+const ls = U.usageSeason(UF, LAMB);
+const lambRows = doc.players[String(LAMB)].w;
+let teamT = 0, mineT = 0;
+for (const row of UF.player(LAMB).weeks) {
+  mineT += row.tgt;
+  for (const id of Object.keys(doc.players)) { const r = UF.week(id, row.w); if (r && r.team === row.team) teamT += r.tgt; }
+}
+ok('season: Lamb\'s games are his rows', ls.g === lambRows.length && ls.team === 'DAL', `${ls.g} ${ls.team}`);
+ok('season target share = his targets / his team\'s targets in his weeks', near(ls.ts, mineT / teamT), `${ls.ts} ${mineT}/${teamT}`);
+ok('season depth = air yards / targets', near(ls.adot, ls.ay / ls.tgt));
+const spAvg = UF.player(LAMB).weeks.filter((r) => typeof r.sp === 'number');
+ok('season snap share = the average of his weeks', near(ls.sp, spAvg.reduce((a, r) => a + r.sp, 0) / spAvg.length));
+const few = U.usageSeason(UF, BIJAN, [12]);
+ok('under 15 targets: no target share, depth or rank', few.ts === null && few.adot === null && few.ays === null);
+const acr = U.usageAcross(UF, 'ts', 'WR');
+const lp = acr.place(LAMB);
+const higher = [...acr.values.values()].filter((v) => Math.round(v * 1000) > Math.round(ls.ts * 1000)).length;
+ok('target share rank among receivers with 15+ targets', lp && lp.n === acr.values.size && lp.n > 60 && lp.rank <= higher + 1, JSON.stringify(lp));
+ok('only receivers are ranked with receivers', [...acr.values.keys()].every((id) => UF.player(id).pos === 'WR'));
+const split2 = U.teamSplit(UF, 'ATL', UF.weeks, 'all');
+const splitRz = U.teamSplit(UF, 'ATL', UF.weeks, 'rz');
+ok('team split: shares add to 1', near(split2.reduce((a, o) => a + o.share, 0), 1, 1e-9) && near(splitRz.reduce((a, o) => a + o.share, 0), 1, 1e-9));
+ok('team split: Bijan leads Atlanta\'s red-zone work', splitRz[0].id === BIJAN, splitRz[0].name);
+ok('team split: his red-zone count is his rows summed', splitRz[0].v === UF.player(BIJAN).weeks.filter((r) => r.team === 'ATL').reduce((a, r) => a + r.rzc + r.rzt, 0));
+
+// The sample league's made-up file agrees with the sample lines it was built on.
+const sampleP = [
+  { id: 11, name: 'A', pos: 'WR', team: 'DAL', w: { 1: { u: { car: 0, ruYd: 0, tgt: 9, rec: 6, reYd: 80 } }, 2: { u: null } } },
+  { id: 12, name: 'B', pos: 'RB', team: 'DAL', w: { 1: { u: { car: 18, ruYd: 90, tgt: 3, rec: 2, reYd: 11 } }, 2: { u: { car: 12, ruYd: 40, tgt: 1, rec: 1, reYd: 5 } } } },
+];
+const DU = U.demoUsageDoc(sampleP, [1, 2]);
+ok('sample file: a week not played has no row', DU.week(11, 2) === null && DU.week(11, 1) !== null);
+ok('sample file: same targets, carries, yards as the lines', DU.week(11, 1).tgt === 9 && DU.week(12, 1).car === 18 && DU.week(12, 1).ry === 90 && DU.week(11, 1).rey === 80);
+ok('sample file: shares are fractions', [DU.week(11, 1), DU.week(12, 1), DU.week(12, 2)].every((r) => r.sp > 0 && r.sp <= 1 && r.ts >= 0 && r.ts <= 1));
+
 console.log(fail ? `${pass} passed, ${fail} failed` : `All ${pass} assertions passed`);
 process.exit(fail ? 1 : 0);

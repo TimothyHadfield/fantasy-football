@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Player lab &middot; Fantasy Football</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Fantasy">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#0f1115">
+<script src="js/site-status.js" defer></script>
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/player-lab.css">
+</head>
+<body>
+
+<header class="site">
+  <div class="wrap wide">
+    <a class="brand" href="leagues.html">Fantasy Football</a>
+    <nav>
+      <a href="index.html">Home</a>
+      <a href="stats.html">Stats</a>
+      <a href="analysis.html">Analysis</a>
+      <a href="schedule.html">Schedule</a>
+      <a href="playoffs.html">Playoffs</a>
+      <a href="waivers.html" class="active" aria-current="page">Players</a>
+      <a href="trade.html">Trade</a>
+      <a href="decisions.html">Decisions</a>
+      <a href="draft.html">Draft</a>
+      <a href="summary.html">Summary</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap wide">
+
+  <div id="connBar"></div>
+
+  <div class="lab-top">
+    <h1>Player lab <span id="modeBadge" class="badge demo">Demo</span></h1>
+    <div class="pa-find lab-find">
+      <input id="labFind" type="search" placeholder="Search a player" autocomplete="off"
+             aria-label="Search a player" role="combobox" aria-expanded="false" aria-controls="labList">
+      <ul class="pa-list" id="labList" role="listbox" hidden></ul>
+    </div>
+  </div>
+  <p class="sub" id="pageSub">A generated sample league.</p>
+
+  <!-- The player: name, team, position and his headline numbers. -->
+  <section class="panel lab-hero" id="labHero">
+    <h2 class="lab-name" id="labName">Player lab</h2>
+    <p class="lab-meta" id="labMeta"></p>
+    <div class="lab-tiles" id="labTiles"></div>
+    <p class="lab-quiet" id="labQuiet" hidden></p>
+  </section>
+
+  <div class="lab-panels" id="labBody" hidden>
+
+    <!-- 1. Usage log -->
+    <section class="panel" id="labLogPanel">
+      <h2>Usage log</h2>
+      <p class="lede">What he was given each week.</p>
+      <div id="labLog"></div>
+      <p class="panel-note">Bar = share of his best week. Dot = did not play.</p>
+      <details class="explain">
+        <summary>How this works</summary>
+        <div class="panel-note">
+          <p>Every number is a count from ESPN&rsquo;s box score for that week. Yards per carry is rushing yards divided by carries. First downs are rushing plus receiving. A quarterback&rsquo;s rows are his passing counts.</p>
+          <p>The bar behind a number is that week as a share of his own best week in the row. A week he did not play is a dot, never a zero. Season is the total, or the ratio over the whole season.</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 8. Snap share (the nightly usage file, data/usage-<season>.json) -->
+    <section class="panel" id="lab-snaps">
+      <h2>Snap share</h2>
+      <p class="lede">How much of each game he was on the field.</p>
+      <p class="lab-empty lab-uquiet" hidden></p>
+      <div class="lab-ubody">
+        <div class="lab-tiles lab-shares lab-utiles" id="labSnapTiles"></div>
+        <div id="labSnaps"></div>
+        <p class="panel-note" id="labSnapKey"></p>
+      </div>
+      <details class="explain">
+        <summary>How this works</summary>
+        <div class="panel-note">
+          <p>Snap share is the share of his team&rsquo;s offensive plays he was on the field for, from the public snap counts (nflverse, from Pro Football Reference, rounded to a whole percent). The season figure is the average of his weeks and needs three of them.</p>
+          <p>The grey lines are the other players at his position on his current team, the three with the most snaps. A week he did not play leaves a gap. Numbers land the night after games; stat corrections by Thursday.</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 2. Opportunity grid -->
+    <section class="panel" id="labGridPanel">
+      <h2>Opportunity</h2>
+      <p class="lede">The busiest players at his position, week by week.</p>
+      <div class="lab-ctl"><div class="segmented" id="labGridMode"></div></div>
+      <div id="labGrid"></div>
+      <p class="panel-note" id="labGridKey"></p>
+      <details class="explain">
+        <summary>How this works</summary>
+        <div class="panel-note">
+          <p>The twelve players at his position with the most a game, in order, and him if he is not one of them. Touches are carries plus catches (a quarterback&rsquo;s are pass attempts plus carries). Yards are rushing plus receiving (passing plus rushing for a quarterback).</p>
+          <p>Colour is the site&rsquo;s one scale, over every cell shown: green above their average, red below, full colour one standard deviation out. Players need three games to be listed. <span data-lab-basis></span></p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 9. Target share and air yards (usage file) -->
+    <section class="panel" id="lab-air">
+      <h2>Targets and air yards</h2>
+      <p class="lede">His share of the team&rsquo;s targets, and how deep.</p>
+      <p class="lab-empty lab-uquiet" hidden></p>
+      <div class="lab-ubody">
+        <p class="lab-empty" id="labAirQb" hidden>For players who are thrown to.</p>
+        <div id="labAirBody">
+          <div class="lab-tiles lab-shares lab-utiles" id="labAirTiles"></div>
+          <div id="labAir"></div>
+          <p class="panel-note lab-chips">
+            <span class="lab-chip lab-ts-chip"><i></i>Target share</span>
+            <span class="lab-chip lab-ays-chip"><i></i>Air-yards share</span>
+          </p>
+        </div>
+      </div>
+      <details class="explain">
+        <summary>How this works</summary>
+        <div class="panel-note">
+          <p>Target share is his targets over his team&rsquo;s. Air yards are how far past the line each pass to him travelled, caught or not; air-yards share is his over the team&rsquo;s. Depth is his air yards divided by his targets.</p>
+          <p>Each week&rsquo;s bar and dot are nflverse&rsquo;s own shares. The season tiles add up his weeks: his targets over the targets to every player on his team in those weeks. Shares, depth and ranks need 15 targets. Depth has no colour: deep or short is a role, not a grade.</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 10. Red zone and team split (usage file) -->
+    <section class="panel" id="lab-redzone">
+      <h2>Red zone</h2>
+      <p class="lede">Chances inside the 20, and who gets the ball.</p>
+      <p class="lab-empty lab-uquiet" hidden></p>
+      <div class="lab-ubody">
+        <div class="lab-tiles lab-shares lab-utiles" id="labRzTiles"></div>
+        <div id="labRz"></div>
+        <p class="panel-note lab-chips">
+          <span class="lab-chip lab-rz-car-chip"><i></i>Carries</span>
+          <span class="lab-chip lab-rz-tgt-chip"><i></i>Targets</span>
+        </p>
+        <div class="lab-split-top">
+          <h3 class="lab-split-h" id="labSplitHead">Who gets the ball</h3>
+          <div class="segmented" id="labSplitMode">
+            <button type="button" data-split="rz" class="on">Red zone</button>
+            <button type="button" data-split="all">All touches</button>
+          </div>
+        </div>
+        <div id="labSplit"></div>
+      </div>
+      <details class="explain">
+        <summary>How this works</summary>
+        <div class="panel-note">
+          <p>A red-zone look is a carry or a target with the ball on or inside the opponent&rsquo;s 20, counted from the public play-by-play (nflverse): runs and passes only, no kneels, spikes, sacks or two-point tries.</p>
+          <p>Who gets the ball lists the players on his current NFL team by their share of the team&rsquo;s red-zone looks, or of all its carries and targets, over the weeks shown. Red-zone share and looks a game need three games.</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 5. Where the points come from -->
+    <section class="panel" id="labSourcesPanel">
+      <h2>Points by source</h2>
+      <p class="lede">Each week&rsquo;s score, split by what earned it.</p>
+      <div class="lab-tiles lab-shares" id="labShares"></div>
+      <div id="labSources"></div>
+      <p class="panel-note lab-chips">
+        <span class="lab-chip lab-src-yards"><i></i>Yardage</span>
+        <span class="lab-chip lab-src-catches"><i></i>Catches</span>
+        <span class="lab-chip lab-src-tds"><i></i>Touchdowns</span>
+        <span class="lab-chip lab-src-other"><i></i>Other</span>
+      </p>
+      <details class="explain">
+        <summary>How this works</summary>
+        <div class="panel-note">
+          <p>Each count from the box score times what this league pays for it: yards (passing, rushing, receiving), catches, and touchdowns. Other is the rest of ESPN&rsquo;s score for the week, such as turnovers, two-point plays and bonuses, so each bar adds up to the score.</p>
+          <p>Touchdown share is his touchdown points over all his points this season. A high share leans on scoring plays, which come and go more than yards and catches.</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 7. Boom / bust -->
+    <section class="panel" id="labBoomPanel">
+      <h2>Boom / bust</h2>
+      <p class="lede">Each score against its projection, with his usual range.</p>
+      <div id="labBoom"></div>
+      <p class="panel-note" id="labBoomKey"></p>
+      <details class="explain">
+        <summary>How this works</summary>
+        <div class="panel-note">
+          <p>The dot is what he scored. The short tick is ESPN&rsquo;s projection from before the game. Green is over the projection and red under, one step deeper for every half a standard deviation of the position&rsquo;s misses.</p>
+          <p>Floor, middle and ceiling are the quartiles of his own weekly scores: he beat the floor in three weeks of four and the ceiling in one of four. They need five games. Weeks he did not play are left out.</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 4. Efficiency -->
+    <section class="panel" id="labEffPanel">
+      <h2>Efficiency</h2>
+      <p class="lede">What he does with each chance, against the position&rsquo;s middle.</p>
+      <div id="labEff"></div>
+      <p class="panel-note">Tick = the position&rsquo;s middle. Green above it, red below.</p>
+      <details class="explain">
+        <summary>How this works</summary>
+        <div class="panel-note">
+          <p>Each bar is one count over another for the whole season: yards per carry, yards per target, catches per target, yards per catch, and the share of his receiving yards that came after the catch. Quarterbacks get completion rate, yards per attempt, touchdown passes against interceptions, and sacks a game (fewer is better).</p>
+          <p>The middle is the median of the players at his position who clear the same line: 20 carries, 15 targets, 10 catches, 100 receiving yards, 50 attempts or three games. Under the line a bar shows a dash. YAC share is neither good nor bad, so it has no colour. <span data-lab-basis></span></p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 3. Usage vs points -->
+    <section class="panel" id="labScatterPanel">
+      <h2>Usage vs points</h2>
+      <p class="lede">Touches a game against points a game.</p>
+      <div id="labScatter"></div>
+      <p class="panel-note" id="labScatterKey"></p>
+      <details class="explain">
+        <summary>How this works</summary>
+        <div class="panel-note">
+          <p>One dot for every player at his position with three or more games. Across is touches a game (carries plus catches; pass attempts plus carries for a quarterback). Up is fantasy points a game in this league&rsquo;s scoring.</p>
+          <p>The line is the ordinary least-squares fit through the dots. A dot above it scores more than that much work usually brings; a dot below it scores less. <span data-lab-basis></span></p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 6. Comparison radar -->
+    <section class="panel" id="labRadarPanel">
+      <h2>Compare</h2>
+      <p class="lede">Rank within the position. The rim is first.</p>
+      <div class="lab-ctl">
+        <div class="form-select"><label for="labCmp1">Against</label><select id="labCmp1"></select></div>
+        <div class="form-select"><label for="labCmp2">And</label><select id="labCmp2"></select></div>
+      </div>
+      <div id="labRadar"></div>
+      <details class="explain">
+        <summary>How this works</summary>
+        <div class="panel-note">
+          <p>Each spoke is one plain figure, drawn as his rank among the players at his position: first is on the rim, last is at the centre. Counts are per game; touchdowns are the season&rsquo;s total. A figure without enough volume to rank sits at the centre.</p>
+          <p>It opens against the position&rsquo;s top scorer a game. Nothing here is blended into one score. <span data-lab-basis></span></p>
+        </div>
+      </details>
+    </section>
+
+  </div>
+
+  <section class="panel" id="sourcePanel">
+    <h2>Data source</h2>
+    <div class="segmented" id="sourceToggle">
+      <button type="button" data-src="demo" class="on">Demo data</button>
+      <button type="button" data-src="live">My ESPN league</button>
+    </div>
+    <div id="sourceStatus" class="panel-note"></div>
+    <p class="panel-note lab-credit" id="labCredit">Usage data: <a href="https://github.com/nflverse/nflverse-data" rel="noopener">nflverse</a> (CC-BY 4.0)<span id="labCreditAsOf"></span></p>
+  </section>
+
+</div>
+
+<script type="module" src="js/player-lab-page.js"></script>
+<script type="module" src="js/connection.js"></script>
+<script type="module" src="js/touch-titles.js"></script>
+</body>
+</html>

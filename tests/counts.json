@@ -352,6 +352,12 @@
     "test-usage-file.mjs": {
       "assertions": 63
     },
+    "test-usage.mjs": {
+      "assertions": 101
+    },
+    "player-lab-check.mjs": {
+      "assertions": 115
+    },
     "pa-check.mjs": {
       "assertions": 106,
       "scenarios": 3

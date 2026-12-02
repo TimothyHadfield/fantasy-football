@@ -19,6 +19,7 @@
 
 import { placeOf } from './player-detail.js';
 import { quartile } from './stats.js';
+import { decodeUsage } from './usage-file.js';
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const clean = (v, dp = 2) => { const r = Number(v.toFixed(dp)); return Object.is(r, -0) ? 0 : r; };
@@ -158,7 +159,7 @@ export function totalsOf(P, weeks = null) {
     t.g += 1;
     t.pts += x.pts;
     for (const k of COLS) t[k] += x.u[k];
-    for (const k of ['yards', 'catches', 'tds', 'other']) t[k] += x.split[k];
+    if (x.split) for (const k of ['yards', 'catches', 'tds', 'other']) t[k] += x.split[k];
   }
   for (const k of ['pts', 'yards', 'catches', 'tds', 'other']) t[k] = clean(t[k]);
   return t;
@@ -370,4 +371,183 @@ export function demoLine(pos, pts, seed) {
   put(59, Math.max(0, Math.round(reYd * (back ? 0.75 + r() * 0.3 : 0.25 + r() * 0.3))));
   put(212, Math.max(0, Math.round(ruYd / 21))); put(213, Math.round(rec * (back ? 0.35 : 0.58)));
   return s;
+}
+
+// ================================================ the nightly usage file (8 to 10)
+//
+// data/usage-<season>.json (js/usage-file.js, docs/usage-file-notes.md): snaps,
+// snap share, targets, target share, air yards and their share, carries and
+// red-zone carries and targets, by ESPN id and week. nflverse, CC-BY 4.0.
+
+/** Who counts as his group on one NFL team: backs with backs, and so on. */
+export const GROUP = { QB: ['QB'], RB: ['RB', 'FB'], WR: ['WR'], TE: ['TE'] };
+export const inGroup = (pos, other) => (GROUP[pos] || [pos]).includes(other);
+
+/** Fewer targets than this: no target share, air-yards share or depth, and no rank. */
+export const AIR_MIN = 15;
+
+const teamMemo = new WeakMap();
+/** One NFL team's week: every player in the file on that team, summed. */
+export function teamWeek(usage, team, w) {
+  let m = teamMemo.get(usage);
+  if (!m) { m = new Map(); teamMemo.set(usage, m); }
+  const k = `${team}|${w}`;
+  if (!m.has(k)) {
+    const t = { tgt: 0, ay: 0, car: 0, rzc: 0, rzt: 0 };
+    for (const r of usage.team(team, w)) for (const f of Object.keys(t)) t[f] += r[f] || 0;
+    m.set(k, t);
+  }
+  return m.get(k);
+}
+
+/**
+ * His season off the usage file. Sums over the weeks he has a row; a season
+ * share is his count over his team's in those same weeks (every player in the
+ * file on that team that week). Snap share is the average of his weeks.
+ */
+export function usageSeason(usage, id, weeks = null) {
+  const p = usage && usage.player(id);
+  if (!p) return null;
+  const want = weeks ? new Set(weeks.map(Number)) : null;
+  const rows = p.weeks.filter((r) => !want || want.has(r.w));
+  const s = { id: Number(id), name: p.name, pos: p.pos, g: rows.length, rows, snp: 0, tgt: 0, rec: 0, ay: 0, car: 0, rzc: 0, rzt: 0, teamTgt: 0, teamAy: 0, teamRz: 0 };
+  let spSum = 0, spN = 0;
+  for (const r of rows) {
+    s.snp += r.snp || 0;
+    if (typeof r.sp === 'number') { spSum += r.sp; spN += 1; }
+    for (const f of ['tgt', 'rec', 'ay', 'car', 'rzc', 'rzt']) s[f] += r[f] || 0;
+    if (r.team) {
+      const t = teamWeek(usage, r.team, r.w);
+      s.teamTgt += t.tgt; s.teamAy += t.ay; s.teamRz += t.rzc + t.rzt;
+    }
+  }
+  s.team = rows.length ? rows[rows.length - 1].team : null;
+  s.sp = spN >= MIN_GAMES ? spSum / spN : null;
+  s.ts = s.tgt >= AIR_MIN && s.teamTgt > 0 ? s.tgt / s.teamTgt : null;
+  s.ays = s.tgt >= AIR_MIN && s.teamAy > 0 ? s.ay / s.teamAy : null;
+  s.adot = s.tgt >= AIR_MIN ? s.ay / s.tgt : null;
+  s.rz = s.rzc + s.rzt;
+  s.rzG = s.g >= MIN_GAMES ? s.rz / s.g : null;
+  s.rzShare = s.g >= MIN_GAMES && s.teamRz > 0 ? s.rz / s.teamRz : null;
+  return s;
+}
+
+/** The usage figures the lab ranks. `pct` = a share, printed as a percent; `plain` = neither good nor bad. */
+export const USAGE_FIGURES = {
+  sp: { label: 'Snap share', pct: true },
+  ts: { label: 'Target share', pct: true },
+  ays: { label: 'Air-yards share', pct: true },
+  adot: { label: 'Depth', dp: 1, plain: true },
+  rzG: { label: 'Red-zone looks', dp: 1 },
+  rzShare: { label: 'Red-zone share', pct: true },
+};
+
+/** A usage figure as printed: "36%", "11.2" or "—". */
+export function usageText(key, v) {
+  const f = USAGE_FIGURES[key];
+  if (v === null || v === undefined || !f) return '—';
+  return f.pct ? `${Math.round(v * 100)}%` : clean(v, f.dp ?? 1).toFixed(f.dp ?? 1);
+}
+
+/** A usage figure across every player in the file at one position: values, middle, place. */
+export function usageAcross(usage, key, pos, weeks = null) {
+  const values = new Map();
+  if (usage) {
+    for (const id of usage.ids()) {
+      const p = usage.player(id);
+      if (!p || !inGroup(pos, p.pos)) continue;
+      const s = usageSeason(usage, id, weeks);
+      if (s && s[key] !== null && s[key] !== undefined) values.set(Number(id), s[key]);
+    }
+  }
+  const f = USAGE_FIGURES[key] || {};
+  const k = f.pct ? 100 : 1;              // ranked on the printed scale, so 31% and 34% are not a tie
+  const list = [...values.values()].map((v) => v * k);
+  return {
+    values, n: list.length, middle: middleOf([...values.values()]),
+    place: (id) => (values.has(Number(id)) ? placeOf(list, values.get(Number(id)) * k) : null),
+  };
+}
+
+/**
+ * Who gets the ball on one NFL team: each player's share of the team's
+ * carries + targets (`what: 'all'`) or red-zone carries + targets (`'rz'`),
+ * over the weeks given. Most first.
+ */
+export function teamSplit(usage, team, weeks, what = 'all') {
+  const by = new Map();
+  let total = 0;
+  for (const w of weeks) {
+    for (const r of usage.team(team, w)) {
+      const car = what === 'rz' ? r.rzc || 0 : r.car || 0;
+      const tgt = what === 'rz' ? r.rzt || 0 : r.tgt || 0;
+      if (!by.has(r.id)) by.set(r.id, { id: r.id, name: r.name, pos: r.pos, v: 0, car: 0, tgt: 0 });
+      const o = by.get(r.id);
+      o.v += car + tgt; o.car += car; o.tgt += tgt;
+      total += car + tgt;
+    }
+  }
+  return [...by.values()].filter((o) => o.v > 0)
+    .map((o) => ({ ...o, share: total > 0 ? o.v / total : 0 }))
+    .sort((a, b) => b.v - a.v || a.name.localeCompare(b.name));
+}
+
+/**
+ * One week of the file as the counts the lab reads off an ESPN line, for a
+ * copy that asks ESPN nothing. Only carries, yards, targets and catches are in
+ * the file; the rest are unknown, so the line is marked `partial`.
+ */
+export function lineFromUsage(r) {
+  const u = {};
+  for (const key of COLS) u[key] = 0;
+  u.car = r.car || 0; u.ruYd = r.ry || 0; u.tgt = r.tgt || 0; u.rec = r.rec || 0; u.reYd = r.rey || 0;
+  u.partial = true;
+  return u;
+}
+
+/**
+ * A made-up usage file for the sample league, built off the sample lines so it
+ * agrees with them (same carries, targets, catches and yards) with invented
+ * snaps, air yards and red-zone counts. Goes through the real decoder.
+ * @param {Iterable<{id,name,pos,team,w}>} players lab players (w[week].u)
+ */
+export function demoUsageDoc(players, weeks) {
+  const teams = [];
+  const tIdx = (t) => { let i = teams.indexOf(t); if (i < 0) { teams.push(t); i = teams.length - 1; } return i; };
+  const raw = [];
+  for (const P of players) {
+    if (!isSkill(P.pos)) continue;
+    for (const wk of weeks) {
+      const x = P.w[wk];
+      if (!x || !x.u) continue;
+      const u = x.u;
+      const r = rng(P.id * 131 + wk * 7);
+      const depth = P.pos === 'WR' ? 8 + r() * 6 : P.pos === 'TE' ? 5 + r() * 4 : P.pos === 'RB' ? -1 + r() * 3 : 0;
+      const sp = P.pos === 'QB' ? 0.94 + r() * 0.06
+        : P.pos === 'RB' ? Math.min(0.92, 0.22 + (u.car + u.tgt) * 0.026 + r() * 0.08)
+          : Math.min(1, 0.45 + u.tgt * 0.045 + r() * 0.12);
+      raw.push({ P, wk, team: P.team, sp, tgt: u.tgt, rec: u.rec, rey: u.reYd, ay: Math.round(u.tgt * depth), car: u.car, ry: u.ruYd,
+        rzc: Math.round(u.car * (0.08 + r() * 0.12)), rzt: Math.round(u.tgt * (0.05 + r() * 0.12)) });
+    }
+  }
+  // A sample team is thin, so a team's week is at least an NFL-sized game.
+  const tot = new Map();
+  for (const x of raw) {
+    const k = `${x.team}|${x.wk}`;
+    if (!tot.has(k)) { const r = rng(tIdx(x.team) * 977 + x.wk); tot.set(k, { tgt: 0, ay: 0, plays: 58 + Math.round(r() * 12), floorTgt: 30 + Math.round(r() * 8) }); }
+    const t = tot.get(k); t.tgt += x.tgt; t.ay += Math.max(0, x.ay);
+  }
+  const doc = { season: 0, asOf: '', weeks: [...weeks], credit: '', cols: ['w', 'tm', 'snp', 'sp', 'tgt', 'rec', 'rey', 'ay', 'ts', 'ays', 'car', 'ry', 'rzc', 'rzt'], teams, players: {} };
+  for (const x of raw) {
+    const t = tot.get(`${x.team}|${x.wk}`);
+    const teamTgt = Math.max(t.tgt, t.floorTgt);
+    const teamAy = Math.max(t.ay, teamTgt * 8);
+    const spPct = Math.round(x.sp * 100);
+    const row = [x.wk, tIdx(x.team), Math.round((spPct / 100) * t.plays), spPct, x.tgt, x.rec, x.rey, x.ay,
+      Math.round((x.tgt / teamTgt) * 1000), Math.round((Math.max(0, x.ay) / teamAy) * 1000), x.car, x.ry, x.rzc, x.rzt];
+    const key = String(x.P.id);
+    if (!doc.players[key]) doc.players[key] = { n: x.P.name, p: x.P.pos, w: [] };
+    doc.players[key].w.push(row);
+  }
+  return decodeUsage(doc);
 }

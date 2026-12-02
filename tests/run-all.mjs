@@ -161,6 +161,8 @@ const SUITES = [
   ['test-player-detail.mjs', 'the player menu’s maths: rank with ties, percentile, mean, SD and the bell curve recomputed another way, a week (bye, out, real 0, not read) and a season of them'],
   ['test-synergy.mjs', 'Synergy maths: Together, Random and their difference (the plan’s hand examples), byes and 0s as the waiver line, an unread week unknown, the Backup weeks; Regular, Playoffs and All season through the box (the score never read), preseason, the draft room'],
   ['test-usage-file.mjs', 'the nightly usage file: the ESPN-id join, snaps and snap share, target share, air yards and red-zone work decoded and pinned to week-12 ground truth (Bijan Robinson, CeeDee Lamb)'],
+  ['test-usage.mjs', 'the Player lab decode: ESPN stat lines and the usage file into counts, ratios, shares and ranks, held to week-12 ground truth (Bijan Robinson, CeeDee Lamb)'],
+  ['player-lab-check.mjs', 'the Player lab page on the sample league: displays 1 to 10 against the same data worked out by plain loops, the credit line, no network call'],
   ['wv-marks-check.mjs', 'Players: Show my players, the diamond / coin by a name and its filter, and the green name for a bye already played'],
   ['taken-check.mjs', 'the taken-players table: owners, positional ranks, no colour'],
   ['playoffs-players-check.mjs', 'the Playoffs page’s player list: its columns, first-name owners, Future and Playoff as means with every 0 week counted, Playoff − Avg, free agents'],
