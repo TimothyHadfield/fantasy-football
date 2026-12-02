@@ -46,6 +46,10 @@ const PAGES = [
   'notifications.html',
   // Playoffs (2026-10-16): the sample league as of week 4.
   'playoffs.html',
+  // The Player lab (2026-12-01, redesign wave): the sample league opened on
+  // its first player. Tim: "Make some cool new graphs and creative displays
+  // throughout the cite. ... it can also just be player analysis."
+  'player.html',
 ];
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
