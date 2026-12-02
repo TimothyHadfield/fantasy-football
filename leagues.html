@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Leagues &middot; Fantasy Football</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon.png">
@@ -26,12 +26,16 @@
  * way — a long list scrolls inside itself and the Add field stays in view
  * under it. */
 html, body { height: 100%; }
+/* The main menu has no tab bar, so a sheet sits at the very foot. */
+:root { --tabbar-h: 0px; }
 body {
   height: 100vh;
   height: 100dvh;
   display: flex;
   flex-direction: column;
-  padding-bottom: 12px;
+  /* The viewport line says viewport-fit=cover (the section pages' tab bar
+     needs it), so the phone's home-indicator strip is this page's to clear. */
+  padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
 }
 header.site { flex: none; margin-bottom: 20px; }
 /* The account, in the header's far corner: the connection bar's own "Sign in

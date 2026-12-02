@@ -73,7 +73,56 @@
   /* Panel padding. The table bleed (.table-scroll) has to be the exact
    * negative of this or the table stops lining up with the panel edge, so
    * both read the same token instead of repeating the number. */
-  --pad-panel: 18px;
+  --pad-panel: 16px;
+
+  /* THE TWO SCALES (2026-12-01, docs/redesign-plan.md "Design system cleanup").
+   * Every font size and every gap in this file is one of these. The file had
+   * 21 sizes and 31 gaps; a new rule picks a step, it never adds a number.
+   *
+   *   --fs-1  11px  marks, column heads, chips, the phone tab labels
+   *   --fs-2  12px  labels, keys, notes, panel titles
+   *   --fs-3  13px  tables, controls, secondary text
+   *   --fs-4  15px  body text, the top tabs
+   *   --fs-5  18px  the figure in a tile
+   *   --fs-6  22px  the page title
+   *
+   * Two sizes stand outside it on purpose and are named so they stay rare:
+   *   --fs-input  16px  a field on a touch screen (iOS zooms the page in on
+   *                     anything smaller, and leaves it zoomed)
+   *   --fs-mark   10px  a mark inside a fixed-width table cell (heat arrows,
+   *                     the +/- beside a figure), where 11px changes a column
+   */
+  --fs-1: 11px;
+  --fs-2: 12px;
+  --fs-3: 13px;
+  --fs-4: 15px;
+  --fs-5: 18px;
+  --fs-6: 22px;
+  --fs-input: 16px;
+  --fs-mark: 10px;
+
+  /*   --sp-1  4px   inside a control, between a mark and its word
+   *   --sp-2  8px   between controls in a row, a label and its field
+   *   --sp-3  12px  between a panel's parts (title, lede, table, key)
+   *   --sp-4  16px  panel padding, between panels, the page gutter
+   *   --sp-5  24px  between the header and the page, between sections
+   * Hairlines (1-3px) stay literal: they are borders and optical nudges. */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+
+  /* A table cell's padding: its own two numbers, because a column's width on
+   * a phone is counted in them (a pixel either side is 34px on Standings). */
+  --cell-y: 5px;
+  --cell-x: 9px;
+
+  /* The phone's bottom tab bar (see "header" below). 0 wherever there is no
+   * bar: a laptop, the ESPN embed, the main menu. Anything pinned to the foot
+   * of the window sits at `bottom: var(--tabbar-h)`, and the page's bottom
+   * padding is this plus a gap, so the bar never covers the last line. */
+  --tabbar-h: 0px;
 
   /* The site is dark. Without this, form controls, scrollbars and the caret
    * are drawn with the browser's light chrome. */
@@ -103,47 +152,92 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  padding: 0 0 80px;
+  font: var(--fs-4)/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* The sides are the phone's own cut-outs when it is turned sideways (every
+   * page's viewport line says `viewport-fit=cover`, for the tab bar's sake);
+   * upright and on a laptop they are 0. */
+  padding: 0 env(safe-area-inset-right, 0px) calc(var(--tabbar-h) + 2 * var(--sp-5)) env(safe-area-inset-left, 0px);
   -webkit-font-smoothing: antialiased;
 }
 
-.wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 0 var(--sp-4); }
 /* Data pages: a 17-column standings table and ten teams at once need the room.
  * Apply to the header's .wrap too, or the nav stops lining up with the page. */
 .wrap.wide { max-width: 1600px; }
 
 /* ------------------------------------------------------------------- header */
 
+/* THE SHELL (2026-12-01, docs/redesign-plan.md; the contract for page builders
+ * is docs/redesign-shell-notes.md). Tim: "Make sure everything is very clean,
+ * the flow and organization makes sense".
+ *
+ * Five tabs, and a second row for the group you are in:
+ *
+ *   <header class="site">
+ *     <div class="wrap wide">
+ *       <a class="brand" href="leagues.html">Fantasy Football</a>
+ *       <nav> five tabs; the group you are in carries class="here" </nav>
+ *     </div>
+ *     <nav class="subnav"> <div class="wrap wide"> this group's pages; the
+ *       page you are on carries class="active" aria-current="page" </div></nav>
+ *   </header>
+ *
+ * Home and Trade are a group of one: no second row, and the tab itself is the
+ * page ("here active"). The markup is hand-written in every page and
+ * tests/nav-check.mjs holds the copies together.
+ *
+ * Laptop: brand, the tabs, the bell at the far right; the second row under.
+ * Phone (760px and under): the brand and the bell on one line, the second row
+ * under it across the full width, and THE TABS AT THE FOOT OF THE SCREEN (the
+ * narrow-screens block below). Everything is inside header.site, so the ESPN
+ * embed, which hides the header, hides all of it. */
 header.site {
   border-bottom: 1px solid var(--line);
   background: var(--panel);
-  padding: 14px 0;
-  margin-bottom: 26px;
+  margin-bottom: var(--sp-5);
 }
-header.site .wrap { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
-header.site .brand { font-weight: 650; font-size: 15px; letter-spacing: -0.01em; }
-header.site nav { display: flex; gap: 4px; margin-left: auto; }
+header.site .wrap { display: flex; align-items: center; gap: var(--sp-4); }
+header.site > .wrap { min-height: 52px; }
+header.site .brand { font-weight: 650; font-size: var(--fs-4); letter-spacing: -0.01em; }
+header.site nav { display: flex; gap: var(--sp-1); }
 header.site nav a {
   color: var(--dim);
   text-decoration: none;
-  font-size: 14px;
-  padding: 6px 11px;
+  font-size: var(--fs-4);
+  padding: var(--sp-2) var(--sp-3);
   border-radius: var(--r-2);
+  white-space: nowrap;
 }
 header.site nav a:hover { color: var(--text); background: var(--panel-2); }
-/* "Where am I" has to survive a glance from across the desk, so the active
- * page gets accent ink, a real surface step and an underline - not the ~2%
+/* "Where am I" has to survive a glance from across the desk, so the group you
+ * are in gets accent ink, a real surface step and an underline - not the ~2%
  * luminance nudge that hover uses. */
-header.site nav a.active {
+header.site nav a.here {
   color: var(--accent-hi);
   background: var(--panel-3);
   font-weight: 600;
   box-shadow: inset 0 -2px 0 var(--accent);
 }
+/* The second row: quieter than the tabs, an underline for the page you are on. */
+header.site nav.subnav { display: block; border-top: 1px solid var(--line); }
+header.site nav.subnav .wrap { gap: var(--sp-1); min-height: 38px; }
+header.site nav.subnav a {
+  font-size: var(--fs-3);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: 0;
+  margin: 0 0 -1px;
+}
+header.site nav.subnav a:hover { background: none; }
+header.site nav.subnav a.active {
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+/* The first word of the second row stands under the brand's first letter. */
+header.site nav.subnav .wrap > a:first-child { margin-left: calc(-1 * var(--sp-3)); }
 
-h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: -0.01em; }
-.sub { color: var(--dim); font-size: 14px; margin: 0 0 26px; }
+h1 { font-size: var(--fs-6); margin: 0 0 var(--sp-1); letter-spacing: -0.01em; }
+.sub { color: var(--dim); font-size: var(--fs-3); margin: 0 0 var(--sp-4); }
 
 /* -------------------------------------------------------------------- focus
  * One ring for everything focusable. :focus-visible so a mouse click never
@@ -169,17 +263,17 @@ section.panel {
   border: 1px solid var(--line);
   border-radius: var(--r-4);
   padding: var(--pad-panel);
-  margin-bottom: 16px;
+  margin-bottom: var(--sp-4);
 }
 section.panel > h2 {
-  font-size: 12px;
+  font-size: var(--fs-2);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--dim);
-  margin: 0 0 14px;
+  margin: 0 0 var(--sp-3);
   font-weight: 600;
 }
-.panel-note { color: var(--dim); font-size: 13px; margin: 12px 0 0; }
+.panel-note { color: var(--dim); font-size: var(--fs-3); margin: var(--sp-3) 0 0; }
 
 /* ------------------------------------------------ reading aids (2026-09-16)
  *
@@ -202,21 +296,21 @@ section.panel > h2 {
  *
  * The notes keep their ids and their class, so page modules fill them exactly
  * as before; only where they sit changed. */
-.lede { color: var(--dim); font-size: 13.5px; margin: -6px 0 14px; max-width: 72ch; }
+.lede { color: var(--dim); font-size: var(--fs-3); margin: calc(-1 * var(--sp-2)) 0 var(--sp-3); max-width: 72ch; }
 
 details.explain {
-  margin-top: 14px;
+  margin-top: var(--sp-3);
   border-top: 1px solid var(--line);
-  padding-top: 10px;
+  padding-top: var(--sp-3);
 }
 details.explain > summary {
   cursor: pointer;
   list-style: none;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-2);
   color: var(--dim);
-  font-size: 12.5px;
+  font-size: var(--fs-2);
   font-weight: 600;
   user-select: none;
 }
@@ -242,7 +336,7 @@ details.explain > summary:hover { color: var(--text); }
   details.explain > summary { min-height: 44px; }
 }
 details.explain > .panel-note,
-details.explain > p { margin-top: 8px; max-width: 90ch; line-height: 1.6; }
+details.explain > p { margin-top: var(--sp-2); max-width: 90ch; line-height: 1.6; }
 
 /* A note that changes what a number MEANS, so it stays visible rather than
  * going behind the "How this works" fold. It was page-local to trade.html
@@ -255,17 +349,17 @@ details.explain > p { margin-top: 8px; max-width: 90ch; line-height: 1.6; }
 
 /* ------------------------------------------------------------------ controls */
 
-.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
-label { display: block; font-size: 12px; color: var(--dim); margin-bottom: 5px; }
+.row { display: flex; gap: var(--sp-3); flex-wrap: wrap; align-items: flex-end; }
+label { display: block; font-size: var(--fs-2); color: var(--dim); margin-bottom: var(--sp-1); }
 
 input, select {
   background: #0d0f13;
   border: 1px solid var(--line);
   color: var(--text);
   border-radius: var(--r-2);
-  padding: 9px 11px;
+  padding: var(--sp-2) var(--sp-3);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--fs-3);
   width: 100%;
 }
 /* Border tint on top of the shared ring, so the field itself reads as active. */
@@ -276,9 +370,9 @@ button {
   border: 1px solid var(--line);
   color: var(--text);
   border-radius: var(--r-2);
-  padding: 9px 15px;
+  padding: var(--sp-2) var(--sp-4);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--fs-3);
   cursor: pointer;
 }
 button:hover:not(:disabled) { background: #2b3140; }
@@ -298,9 +392,9 @@ button.primary:hover:not(:disabled) { background: var(--accent-hi); }
  * to work the control — so a control whose only explanation is a `title` has no
  * explanation at all there. Shared by the Players page's four filters and the
  * schedule page's run count. */
-.ctl { display: flex; flex-direction: column; gap: 6px; }
+.ctl { display: flex; flex-direction: column; gap: var(--sp-2); }
 .ctl-label {
-  font-size: 11.5px;
+  font-size: var(--fs-1);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--dim);
@@ -308,11 +402,11 @@ button.primary:hover:not(:disabled) { background: var(--accent-hi); }
 }
 /* One option that needs a sentence, said under the control rather than in a
  * `title` on the button — which is a sentence a phone can never read. */
-.ctl-hint { font-size: 12px; color: var(--dim); max-width: 62ch; }
+.ctl-hint { font-size: var(--fs-2); color: var(--dim); max-width: 62ch; }
 
 /* Segmented toggle */
 .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-2); overflow: hidden; }
-.segmented button { border: none; border-radius: 0; background: transparent; padding: 8px 16px; }
+.segmented button { border: none; border-radius: 0; background: transparent; padding: var(--sp-2) var(--sp-4); }
 .segmented button + button { border-left: 1px solid var(--line); }
 .segmented button.on { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 /* overflow:hidden clips an outside ring, so pull it inside the track. */
@@ -322,11 +416,11 @@ button.primary:hover:not(:disabled) { background: var(--accent-hi); }
 
 .badge {
   display: inline-block;
-  font-size: 11px;
+  font-size: var(--fs-1);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  padding: 3px 8px;
+  padding: 3px var(--sp-2);
   border-radius: var(--r-pill);
   vertical-align: middle;
 }
@@ -351,7 +445,7 @@ button.primary:hover:not(:disabled) { background: var(--accent-hi); }
 table {
   border-collapse: collapse;
   width: 100%;
-  font-size: 13.5px;
+  font-size: var(--fs-3);
   /* 13.5px x 1.35 + 10px padding = ~28px a row, so ten teams land in ~280px
    * and fit on screen together. The body's 1.5 was ~37px and pushed the last
    * two teams below the fold. */
@@ -359,7 +453,7 @@ table {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-th, td { padding: 5px 9px; text-align: right; border-bottom: 1px solid var(--line); }
+th, td { padding: var(--cell-y) var(--cell-x); text-align: right; border-bottom: 1px solid var(--line); }
 th {
   color: var(--dim);
   font-weight: 600;
@@ -572,7 +666,7 @@ tbody tr.me td.name { background-color: #14261a; color: #7fd99b; }
  * screen reader announcing "black up-pointing triangle" mid-number is worse
  * than silence. */
 .heatmark {
-  font-size: 9px;
+  font-size: var(--fs-mark);
   font-weight: 700;
   letter-spacing: -0.08em;
   margin-left: 1px;
@@ -583,7 +677,7 @@ tbody tr.me td.name { background-color: #14261a; color: #7fd99b; }
  * from being scanned as though it were a points column. */
 .rank {
   color: var(--dim);
-  font-size: 12px;
+  font-size: var(--fs-2);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -608,14 +702,14 @@ th.po-start, td.po-start,
  * arrow stacked under the week number, like PO, so the column keeps its width. */
 .tc-run .tc-vs {
   display: block;
-  font-size: 15px;
+  font-size: var(--fs-4);
   font-weight: 700;
   line-height: 1;
   color: var(--text);
 }
 .po-tag, .tc-run .tc-po {
   display: block;
-  font-size: 8.5px;
+  font-size: var(--fs-mark);
   font-weight: 700;
   letter-spacing: 0.06em;
   line-height: 1.1;
@@ -725,7 +819,7 @@ th.po-start, td.po-start,
 .legend .key .sw.po-key,
 .key-line .lg .lg-mark.po-key { border-left: 2px solid var(--dim); }
 .legend .key .sw.po-key .po-tag,
-.key-line .lg .lg-mark.po-key .po-tag { display: inline; font-size: 10px; }
+.key-line .lg .lg-mark.po-key .po-tag { display: inline; font-size: var(--fs-mark); }
 /* Words for a screen reader and nobody else. */
 .sr-only {
   position: absolute;
@@ -782,9 +876,9 @@ th.po-start, td.po-start,
  * in each page's <style> because all three card pages draw it the same way;
  * it reuses the card's own dim and text tokens, no new colour. */
 .tipcard .tc-glance {
-  font-size: 11.5px;
+  font-size: var(--fs-1);
   color: var(--dim);
-  margin-bottom: 4px;
+  margin-bottom: var(--sp-1);
   font-variant-numeric: tabular-nums;
 }
 .tipcard .tc-glance b { color: var(--text); font-weight: 600; }
@@ -824,12 +918,12 @@ th.po-start, td.po-start,
   left: 0;
   z-index: 60;               /* over the sticky headers, which claim 2 and 3 */
   max-width: min(92vw, 720px);
-  padding: 10px 12px;
+  padding: var(--sp-3) var(--sp-3);
   background: var(--panel-2);
   border: 1px solid var(--line-2);
   border-radius: var(--r-3);
   box-shadow: 0 10px 28px -8px rgba(0, 0, 0, 0.75);
-  font-size: 12.5px;
+  font-size: var(--fs-2);
   color: var(--text);
   pointer-events: none;
 }
@@ -840,22 +934,22 @@ th.po-start, td.po-start,
   left: 0;
   right: 0;
   max-width: none;
-  padding: 14px var(--pad-panel) 16px;
+  padding: var(--sp-3) var(--pad-panel) var(--sp-4);
   border-width: 1px 0 0;
   border-radius: var(--r-4) var(--r-4) 0 0;
   box-shadow: 0 -14px 34px -10px rgba(0, 0, 0, 0.8);
   pointer-events: auto;
-  font-size: 13px;
+  font-size: var(--fs-3);
 }
-.tipcard.sheet .tc-ident { font-size: 15px; }
+.tipcard.sheet .tc-ident { font-size: var(--fs-4); }
 
 /* The link the tap preempted, given back as a button — and a Close. */
 .tc-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 12px;
-  padding-top: 11px;
+  gap: var(--sp-3);
+  margin-top: var(--sp-3);
+  padding-top: var(--sp-3);
   border-top: 1px solid var(--line);
 }
 .tc-open {
@@ -864,12 +958,12 @@ th.po-start, td.po-start,
   align-items: center;
   justify-content: center;
   min-height: 44px;
-  padding: 8px 14px;
+  padding: var(--sp-2) var(--sp-3);
   border-radius: var(--r-2);
   background: var(--accent);
   color: var(--on-accent);
   font-weight: 600;
-  font-size: 13.5px;
+  font-size: var(--fs-3);
   text-decoration: none;
 }
 .tc-open-off {
@@ -881,13 +975,13 @@ th.po-start, td.po-start,
 .tc-close { flex: 0 0 auto; min-height: 44px; }
 
 .tc-ident { font-weight: 650; margin-bottom: 2px; }
-.tc-head, .tc-pending, .tc-legend, .tc-note { color: var(--dim); font-size: 11.5px; }
-.tc-head { margin-bottom: 7px; }
-.tc-legend { margin-top: 7px; line-height: 1.5; }
-.tc-note { margin-top: 7px; line-height: 1.5; }
+.tc-head, .tc-pending, .tc-legend, .tc-note { color: var(--dim); font-size: var(--fs-1); }
+.tc-head { margin-bottom: var(--sp-2); }
+.tc-legend { margin-top: var(--sp-2); line-height: 1.5; }
+.tc-note { margin-top: var(--sp-2); line-height: 1.5; }
 
 /* ---- the player card's run (Week / Proj / Act) -------------------------- */
-.tc-chart { display: grid; gap: 9px; }
+.tc-chart { display: grid; gap: var(--sp-2); }
 .tc-run {
   border-collapse: collapse;
   font-variant-numeric: tabular-nums;
@@ -901,9 +995,9 @@ th.po-start, td.po-start,
 }
 .tc-run .tc-lbl {
   text-align: right;
-  padding-right: 10px;
+  padding-right: var(--sp-3);
   color: var(--dim);
-  font-size: 10.5px;
+  font-size: var(--fs-1);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   position: static;          /* every th is sticky by default; not in here */
@@ -926,16 +1020,16 @@ th.po-start, td.po-start,
 .tc-run tfoot td { color: var(--dim); }
 .tc-run .a-num { color: var(--text); }
 .tc-run .a-wait { color: var(--line); }
-.tc-run .k-bye { color: var(--warn); font-size: 11px; letter-spacing: 0.03em; }
+.tc-run .k-bye { color: var(--warn); font-size: var(--fs-1); letter-spacing: 0.03em; }
 .tc-run .k-out { color: var(--dim); line-height: 1.1; }
-.tc-run .tc-mk { display: block; font-size: 8.5px; font-weight: 700; letter-spacing: 0.04em; color: var(--err); }
+.tc-run .tc-mk { display: block; font-size: var(--fs-mark); font-weight: 700; letter-spacing: 0.04em; color: var(--err); }
 .tc-run .k-none, .tc-run .k-off { color: var(--line-2); }
 .tc-run .k-wait { color: var(--line); }
 .tc-run .now { border-left: 1px solid var(--line-2); border-right: 1px solid var(--line-2); }
 .tc-run thead th.now { color: var(--text); }
 @media (max-width: 760px) {
   .tc-run th, .tc-run td { min-width: 32px; padding: 2px 6px; }
-  .tc-run .tc-lbl { padding-right: 7px; }
+  .tc-run .tc-lbl { padding-right: var(--sp-2); }
 }
 
 /* ---- the stat card's rows (js/pop.js) ----------------------------------
@@ -945,10 +1039,10 @@ th.po-start, td.po-start,
 .statcard {
   min-width: 250px;
   max-width: calc(100vw - 16px);
-  font-size: 13px;
+  font-size: var(--fs-3);
   font-variant-numeric: tabular-nums;
 }
-.statcard .tc-ident { margin-bottom: 6px; }
+.statcard .tc-ident { margin-bottom: var(--sp-2); }
 .statcard table { width: 100%; border-collapse: collapse; }
 .statcard th {
   position: static;
@@ -967,15 +1061,15 @@ th.po-start, td.po-start,
 .statcard td.name, .statcard th.name {
   text-align: left; position: static; box-shadow: none; background-color: transparent;
 }
-.statcard .sc-note { color: var(--dim); font-size: 11.5px; margin-left: 6px; }
+.statcard .sc-note { color: var(--dim); font-size: var(--fs-1); margin-left: var(--sp-2); }
 .statcard tfoot tr:first-child td { border-top: 1px solid var(--line-2); }
 .statcard tfoot td { color: var(--dim); }
 .statcard tfoot .sc-total td { color: var(--text); font-weight: 650; }
-.statcard .sc-foot { color: var(--dim); font-size: 11.5px; margin-top: 6px; }
+.statcard .sc-foot { color: var(--dim); font-size: var(--fs-1); margin-top: var(--sp-2); }
 /* With no link beside it, Close keeps the right-hand corner it had. */
 .statcard .tc-actions { justify-content: flex-end; }
 .statcard.sheet {
-  font-size: 14.5px;
+  font-size: var(--fs-4);
   max-height: 80vh;
   overflow-y: auto;
 }
@@ -989,7 +1083,7 @@ tr.linked > td { box-shadow: inset 0 2px 0 var(--focus), inset 0 -2px 0 var(--fo
 
 /* ------------------------------------------------------------------- charts */
 
-.chart { width: 100%; margin-top: 4px; }
+.chart { width: 100%; margin-top: var(--sp-1); }
 .chart svg { display: block; width: 100%; height: auto; }
 /* charts.js gives its in-SVG legend entries tabindex=0; SVG gets no useful
  * default ring, so state one. */
@@ -1003,34 +1097,34 @@ tr.linked > td { box-shadow: inset 0 2px 0 var(--focus), inset 0 -2px 0 var(--fo
  * swatch and a short label each, on one line that wraps. A chip is a button -
  * pressing it focuses its group - and the pressed one is marked by its border
  * and ink only, so pressing never changes a chip's size. */
-.ff-scatter-legend { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ff-scatter-legend { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
 .ff-scatter-legend .ff-chip {
-  display: inline-flex; align-items: center; gap: 6px;
+  display: inline-flex; align-items: center; gap: var(--sp-2);
   min-height: 0; max-width: 100%;
-  padding: 4px 9px; border: 1px solid var(--line); border-radius: 999px;
-  background: transparent; color: var(--dim); font-size: 12.5px; line-height: 1.3;
+  padding: var(--sp-1) var(--sp-2); border: 1px solid var(--line); border-radius: 999px;
+  background: transparent; color: var(--dim); font-size: var(--fs-2); line-height: 1.3;
 }
 .ff-scatter-legend .ff-chip-sw { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; }
 .ff-scatter-legend .ff-chip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 14ch; }
 .ff-scatter-legend .ff-chip[aria-pressed="true"] { border-color: var(--text); color: var(--text); }
 /* The row above each scatter: its "Colour by" control and its two numbers. */
-.fit-head { margin-bottom: 8px; }
+.fit-head { margin-bottom: var(--sp-2); }
 .fit-stats { margin-bottom: 0; }
-.seg-sm button { padding: 6px 12px; font-size: 13px; }
+.seg-sm button { padding: var(--sp-2) var(--sp-3); font-size: var(--fs-3); }
 /* A DOT GRAPH'S CONTROLS (Tim, 2026-11-30): one line of small labelled selects,
  * the same on all four graphs, sharing the width so they never wrap. */
-.dg-ctl { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 150px); gap: 8px; flex: 1 1 320px; }
-.dg-ctl select { width: 100%; min-width: 0; height: 34px; padding: 0 8px; font-size: 13px; text-overflow: ellipsis; }
-.dg-ctl .ctl { min-width: 0; gap: 4px; }
+.dg-ctl { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 150px); gap: var(--sp-2); flex: 1 1 320px; }
+.dg-ctl select { width: 100%; min-width: 0; height: 34px; padding: 0 var(--sp-2); font-size: var(--fs-3); text-overflow: ellipsis; }
+.dg-ctl .ctl { min-width: 0; gap: var(--sp-1); }
 .dg-ctl .ctl-label { margin-bottom: 0; }
-.panel > .dg-ctl { margin-bottom: 10px; }
+.panel > .dg-ctl { margin-bottom: var(--sp-3); }
 .dg-ctl[aria-hidden="true"] { visibility: hidden; }
 @media (max-width: 760px) {
-  .dg-ctl { flex: 1 1 100%; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+  .dg-ctl { flex: 1 1 100%; grid-auto-columns: minmax(0, 1fr); gap: var(--sp-2); }
   /* 16px: iOS zooms the page into a smaller form control when it is focused. */
   /* A thin arrow of our own: the built-in one takes 24px, and the words need it. */
   .dg-ctl select {
-    height: 40px; padding: 0 13px 0 6px; font-size: 16px; appearance: none; -webkit-appearance: none;
+    height: 40px; padding: 0 var(--sp-3) 0 var(--sp-2); font-size: var(--fs-input); appearance: none; -webkit-appearance: none;
     background-image: linear-gradient(45deg, transparent 50%, var(--dim) 50%), linear-gradient(-45deg, transparent 50%, var(--dim) 50%);
     background-size: 4px 4px; background-position: right 7px center, right 3px center; background-repeat: no-repeat;
   }
@@ -1069,9 +1163,9 @@ tr.linked > td { box-shadow: inset 0 2px 0 var(--focus), inset 0 -2px 0 var(--fo
 
 .empty {
   color: var(--dim);
-  font-size: 14px;
+  font-size: var(--fs-3);
   text-align: center;
-  padding: 28px 12px;
+  padding: var(--sp-5) var(--sp-3);
   border: 1px dashed var(--line);
   border-radius: var(--r-3);
 }
@@ -1080,9 +1174,9 @@ tr.linked > td { box-shadow: inset 0 2px 0 var(--focus), inset 0 -2px 0 var(--fo
   background: #1a1610;
   color: var(--warn);
   border-radius: var(--r-3);
-  padding: 12px 14px;
-  font-size: 13.5px;
-  margin-top: 12px;
+  padding: var(--sp-3) var(--sp-3);
+  font-size: var(--fs-3);
+  margin-top: var(--sp-3);
 }
 .pending strong { color: #f0c463; }
 
@@ -1090,15 +1184,15 @@ pre {
   background: #0d0f13;
   border: 1px solid var(--line);
   border-radius: var(--r-2);
-  padding: 12px;
+  padding: var(--sp-3);
   overflow: auto;
   max-height: 340px;
-  font-size: 12.5px;
+  font-size: var(--fs-2);
   line-height: 1.45;
-  margin: 14px 0 0;
+  margin: var(--sp-3) 0 0;
   color: #c3cad6;
 }
-code { background: #0d0f13; padding: 1px 5px; border-radius: var(--r-1); font-size: 12.5px; }
+code { background: #0d0f13; padding: 1px var(--sp-1); border-radius: var(--r-1); font-size: var(--fs-2); }
 
 /* ----------------------------------------------------- panels side by side
  *
@@ -1131,8 +1225,8 @@ code { background: #0d0f13; padding: 1px 5px; border-radius: var(--r-1); font-si
 .panel-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(var(--col-min, 420px), 100%), 1fr));
-  gap: 16px;
-  margin-bottom: 16px;
+  gap: var(--sp-4);
+  margin-bottom: var(--sp-4);
 }
 .panel-row > * { min-width: 0; }
 /* The ROW owns the spacing, not the panels in it. A panel keeps its own
@@ -1147,18 +1241,172 @@ code { background: #0d0f13; padding: 1px 5px; border-radius: var(--r-1); font-si
 .form-grow { flex: 1 1 200px; }
 .form-narrow { flex: 0 0 110px; }
 .narrow-page { max-width: 820px; }
-.status-line { margin-top: 14px; font-size: 14px; min-height: 20px; }
-.kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; margin: 0; font-size: 14px; }
+.status-line { margin-top: var(--sp-3); font-size: var(--fs-3); min-height: 20px; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: var(--sp-2) var(--sp-4); margin: 0; font-size: var(--fs-3); }
 .kv dt { color: var(--dim); }
 .kv dd { margin: 0; }
 .left { text-align: left; }
 .spread { justify-content: space-between; }
 .form-select { width: 140px; }
-.mb-12 { margin-bottom: 12px; }
+.mb-12 { margin-bottom: var(--sp-3); }
 
-.stat-row { display: flex; gap: 26px; flex-wrap: wrap; margin-bottom: 4px; }
-.stat .k { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--dim); }
-.stat .v { font-size: 21px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stat-row { display: flex; gap: var(--sp-5); flex-wrap: wrap; margin-bottom: var(--sp-1); }
+.stat .k { font-size: var(--fs-1); text-transform: uppercase; letter-spacing: 0.05em; color: var(--dim); }
+.stat .v { font-size: var(--fs-6); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* ------------------------------------------------------ the page's shape
+ *
+ * THE SHARED PIECES (2026-12-01, docs/redesign-plan.md "Design system
+ * cleanup"; examples for page builders in docs/redesign-shell-notes.md).
+ * Tim: "Make sure everything is very clean, the flow and organization makes
+ * sense". Every page, top to bottom:
+ *
+ *   h1 + badge  ->  .page-bar (pickers)  ->  .sec-chips  ->  panels  ->  .page-foot
+ *
+ * Breakpoints, the same everywhere: 760px and under is the phone (tab bar at
+ * the foot); 1100px and up is where .grid-2 / .grid-3 go side by side. */
+
+/* Pickers for the whole page (team, week, goal), right under the title. */
+.page-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-2) var(--sp-3);
+  margin: 0 0 var(--sp-3);
+}
+.page-bar label, .page-bar .ctl-label { margin-bottom: var(--sp-1); }
+.page-bar select { width: auto; min-width: 140px; }
+
+/* The Demo / My ESPN league row and the status line, at the foot of the page. */
+.page-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  margin: var(--sp-5) 0 0;
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-2);
+  color: var(--dim);
+}
+.page-foot .panel-note { margin: 0; flex: 1 1 100%; font-size: var(--fs-2); }
+
+/* One row of controls inside a panel. It wraps; nothing in it is full width
+ * on its own. Buttons are 32px tall under a mouse. */
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-2) var(--sp-3);
+  margin: 0 0 var(--sp-3);
+}
+.controls .ctl { gap: var(--sp-1); }
+.controls .segmented button,
+.controls > button,
+.controls .ctl > button {
+  min-height: 32px;
+  padding: 0 var(--sp-3);
+  font-size: var(--fs-3);
+}
+.controls select { width: auto; min-height: 32px; padding: 0 var(--sp-2); }
+
+/* Half and third-width boxes, side by side from 1100px; stacked below. */
+.grid-2, .grid-3 { margin-bottom: var(--sp-4); }
+.grid-2 > *, .grid-3 > * { min-width: 0; }
+@media (min-width: 1100px) {
+  .grid-2, .grid-3 { display: grid; gap: var(--sp-4); align-items: start; }
+  .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .grid-2 > .panel, .grid-3 > .panel { margin-bottom: 0; }
+}
+
+/* Stat tiles: a label over a figure, as many to a line as fit.
+ *   <div class="tiles"><div class="stat"><div class="k">Avg</div><div class="v">112.4</div></div></div> */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-3);
+}
+.tiles > .stat {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  padding: var(--sp-2) var(--sp-3);
+  min-width: 0;
+}
+.tiles .stat .v { font-size: var(--fs-5); line-height: 1.3; }
+.tiles .stat small { display: block; font-size: var(--fs-1); color: var(--dim); }
+
+/* The key under a table or graph: one line of small type. A page that needs
+ * more puts it in details.explain. (analysis.html keeps its own copy.) */
+.key-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+  margin: var(--sp-2) 0 0;
+  font-size: var(--fs-2);
+  line-height: 1.4;
+  color: var(--dim);
+}
+.key-line:empty { display: none; }
+
+/* Tables: numbers right (the default), words left. */
+th.txt, td.txt { text-align: left; }
+th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Nothing to show: one quiet line, no box. (`.empty` is the older boxed one.) */
+.empty-line { color: var(--dim); font-size: var(--fs-3); margin: var(--sp-2) 0; }
+
+/* Section chips (js/sections.js builds the buttons). One section at a time,
+ * "All" for everything. */
+.sec-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-3);
+}
+.sec-chips:empty { display: none; }
+.sec-chip {
+  min-height: 32px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-pill);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--dim);
+  font-size: var(--fs-3);
+  font-weight: 600;
+}
+.sec-chip:hover:not(:disabled) { background: var(--panel-2); color: var(--text); }
+.sec-chip.on,
+.sec-chip.on:hover:not(:disabled) {
+  background: var(--panel-3);
+  border-color: var(--accent);
+  color: var(--accent-hi);
+}
+[data-sec-off] { display: none !important; }
+
+/* Under a finger: 40px controls and chips (the 44px floor elsewhere is for
+ * controls that stand alone). On the phone two or three share a row, each
+ * segmented control fills its share, and its buttons split it evenly. */
+@media (hover: none) {
+  .controls .segmented button,
+  .controls > button,
+  .controls .ctl > button,
+  .controls select,
+  .sec-chip { min-height: 40px; }
+}
+@media (max-width: 760px) {
+  .controls > * { flex: 1 1 96px; min-width: 0; }
+  .controls .segmented { display: flex; width: 100%; }
+  .controls .segmented button { flex: 1 1 0; min-width: 0; padding: 0 var(--sp-1); }
+  .controls select { width: 100%; }
+  .page-bar > * { flex: 1 1 140px; min-width: 0; }
+  .page-bar select { width: 100%; min-width: 0; }
+  .sec-chips { gap: var(--sp-1); }
+  .sec-chip { flex: 1 1 auto; padding: 0 var(--sp-2); }
+}
 
 /* --------------------------------------------------------- connection bar
  * Answers "is this my real league, demo data, or quietly broken?" at a glance.
@@ -1168,16 +1416,61 @@ code { background: #0d0f13; padding: 1px 5px; border-radius: var(--r-1); font-si
  * this markup - restyle freely, but do not rename anything here.
  */
 
+/* ONE LINE (2026-12-01): a dot, the league and its state, and a tap opens the
+ * rest (`.conn-more`: the sentence, the league ID field, "You are", Sync now,
+ * the chips, sign-in - everything the bar held, ids unchanged).
+ *
+ *   <div id="connBar" class="conn ok">
+ *     <button class="conn-line" id="connToggle" aria-expanded="false"> dot, .conn-league, .conn-state, caret </button>
+ *     <div class="conn-more" id="connMore" hidden> ... </div>
+ *   </div>
+ *
+ * The frame is an inset shadow and not a border, so the line's own height is
+ * the strip's: 36px under a mouse, 44px under a finger (the touch block's
+ * button floor), and not a pixel more. */
 .conn {
+  margin: 0 0 var(--sp-3);
+  border-radius: var(--r-3);
+  font-size: var(--fs-3);
+  box-shadow: inset 0 0 0 1px var(--conn-edge, transparent);
+}
+.conn-line {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 9px 14px;
-  margin: 0 0 16px;
+  gap: var(--sp-2);
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--sp-3);
+  border: 0;
   border-radius: var(--r-3);
-  font-size: 13px;
-  border: 1px solid transparent;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.conn-line:hover:not(:disabled) { background: rgba(255, 255, 255, 0.04); }
+.conn-league { color: var(--text); font-weight: 650; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conn-state { flex: none; white-space: nowrap; }
+.conn-state.is-loud { color: var(--err); font-weight: 600; }
+/* The caret: the "How this works" one, at the far end, turning when open. */
+.conn-caret {
+  flex: none;
+  margin-left: auto;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  opacity: 0.8;
+}
+.conn.is-open .conn-caret { transform: rotate(-135deg); }
+.conn-more {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  padding: var(--sp-1) var(--sp-3) var(--sp-3);
 }
 
 .conn-dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; }
@@ -1187,19 +1480,19 @@ code { background: #0d0f13; padding: 1px 5px; border-radius: var(--r-1); font-si
 
 /* Each state is a tinted panel, not a light card: the hue carries the meaning
  * and the surface stays on the same dark ramp as everything around it. */
-.conn.ok   { background: #10281a; border-color: #1d5330; color: #9fdcb4; }
+.conn.ok   { background: #10281a; --conn-edge: #1d5330; color: #9fdcb4; }
 .conn.ok .conn-dot { background: var(--accent); box-shadow: 0 0 0 3px rgba(59, 165, 93, 0.18); }
-.conn.warn { background: #241d0e; border-color: #5a4718; color: #e3c079; }
+.conn.warn { background: #241d0e; --conn-edge: #5a4718; color: #e3c079; }
 .conn.warn .conn-dot { background: var(--warn); box-shadow: 0 0 0 3px rgba(217, 164, 65, 0.18); }
-.conn.off  { background: var(--panel); border-color: var(--line); color: var(--dim); }
+.conn.off  { background: var(--panel); --conn-edge: var(--line); color: var(--dim); }
 .conn.off .conn-dot { background: #5b6472; }
 
 .conn-input, .conn-team select {
-  padding: 5px 8px;
+  padding: var(--sp-1) var(--sp-2);
   border: 1px solid var(--line);
   border-radius: var(--r-2);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-3);
   background: #0d0f13;
   color: var(--text);
   width: auto;
@@ -1210,21 +1503,21 @@ code { background: #0d0f13; padding: 1px 5px; border-radius: var(--r-1); font-si
 .conn-team {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-2);
   margin-bottom: 0;
-  font-size: 13px;
+  font-size: var(--fs-3);
   color: inherit;
 }
 
 .conn-btn {
-  padding: 6px 13px;
+  padding: var(--sp-2) var(--sp-3);
   border: 1px solid transparent;
   border-radius: var(--r-2);
   background: var(--accent);
   color: var(--on-accent);
   font: inherit;
   font-weight: 600;
-  font-size: 13px;
+  font-size: var(--fs-3);
   cursor: pointer;
 }
 .conn-btn:hover { background: var(--accent-hi); }
@@ -1234,15 +1527,15 @@ code { background: #0d0f13; padding: 1px 5px; border-radius: var(--r-1); font-si
 /* THE ASSUMED TRADE (2026-10-15): one line under the bar on a page whose
  * squads a trade assumed on the Trade page has changed. Stop is the Trade
  * page's small outlined button (its `.cu-drop`). */
-.assume-site { margin: -8px 0 14px; }
+.assume-site { margin: calc(-1 * var(--sp-2)) 0 var(--sp-3); }
 .assume-stop {
   background: none;
   border: 1px solid var(--line);
   color: var(--dim);
   border-radius: var(--r-2, 4px);
-  padding: 1px 8px;
+  padding: 1px var(--sp-2);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-2);
   cursor: pointer;
 }
 .assume-stop:hover { color: var(--err); border-color: var(--err); }
@@ -1250,7 +1543,7 @@ code { background: #0d0f13; padding: 1px 5px; border-radius: var(--r-1); font-si
 .conn-err {
   flex: 1 1 100%;
   color: var(--err);
-  font-size: 12.5px;
+  font-size: var(--fs-2);
 }
 
 /* ------------------------------------------------------- the synced copy
@@ -1269,7 +1562,7 @@ code { background: #0d0f13; padding: 1px 5px; border-radius: var(--r-1); font-si
  */
 .conn.stale {
   background: #2a1214;
-  border-color: #6b2429;
+  --conn-edge: #6b2429;
   color: #f0b3b6;
 }
 .conn.stale .conn-dot { background: var(--err); box-shadow: 0 0 0 3px rgba(209, 74, 74, 0.2); }
@@ -1284,14 +1577,14 @@ code { background: #0d0f13; padding: 1px 5px; border-radius: var(--r-1); font-si
 .conn-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: var(--sp-1);
   flex: 0 1 auto;
 }
 .conn-chip {
-  padding: 2px 8px;
+  padding: 2px var(--sp-2);
   border-radius: 999px;
   border: 1px solid currentColor;
-  font-size: 11.5px;
+  font-size: var(--fs-1);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   opacity: 0.8;
@@ -1315,7 +1608,7 @@ code { background: #0d0f13; padding: 1px 5px; border-radius: var(--r-1); font-si
 /* The cloud's own line: who is signed in, when it last published. Secondary to
  * the league sentence beside it, so it is dimmer and it wraps last. */
 .conn-note {
-  font-size: 12px;
+  font-size: var(--fs-2);
   opacity: 0.85;
   flex: 0 1 auto;
 }
@@ -1390,7 +1683,7 @@ code { background: #0d0f13; padding: 1px 5px; border-radius: var(--r-1); font-si
    * apply — so a single tap on the league-ID box would leave every table half
    * off the screen on the one orientation that was meant to show more of it. */
   input, select, textarea,
-  .conn-input, .conn-team select { font-size: 16px; }
+  .conn-input, .conn-team select { font-size: var(--fs-input); }
 }
 
 /* ------------------------------------------------------------ narrow screens */
@@ -1400,17 +1693,17 @@ code { background: #0d0f13; padding: 1px 5px; border-radius: var(--r-1); font-si
      * are defined as exact negatives of each other, so changing only one
      * would pull every table out of line with its panel edge. */
     --pad-panel: 13px;
+    --cell-x: 7px;
   }
 
-  body { padding-bottom: 48px; }
+  body { padding-bottom: calc(var(--tabbar-h) + var(--sp-5)); }
 
-  /* 20px of gutter each side is 10% of the screen. The tables want it back. */
-  .wrap, .wrap.wide { padding: 0 14px; }
+  /* A wide gutter each side is a tenth of the screen. The tables want it back. */
+  .wrap, .wrap.wide { padding: 0 var(--sp-3); }
 
-  h1 { font-size: 20px; }
-  .sub { font-size: 13.5px; margin-bottom: 18px; }
-  section.panel { margin-bottom: 12px; }
-  section.panel > h2 { margin-bottom: 11px; }
+  h1 { font-size: var(--fs-5); }
+  .sub { margin-bottom: var(--sp-3); }
+  section.panel { margin-bottom: var(--sp-3); }
 
   /* --- header ---
    * The nav cannot sit on the brand's line at this width, so it gets its own.
@@ -1423,36 +1716,99 @@ code { background: #0d0f13; padding: 1px 5px; border-radius: var(--r-1); font-si
    * and js/connection.js scrolls the current page's link into view on load.
    * The 3px top/bottom padding (cancelled by the margin) keeps the focus ring
    * from being cut by the scroll box. */
-  header.site { padding: 10px 0; margin-bottom: 18px; }
-  header.site .wrap { gap: 9px; }
-  header.site .brand { flex: 1 1 100%; }
-  header.site nav {
-    margin: -3px -14px;
-    padding: 3px 14px;
-    /* flex: none - the bell's rule below resets margin-right before the bell
-     * mounts; without this the strip would shrink by 14px and then grow. */
-    flex: none;
-    width: calc(100% + 28px);
-    flex-wrap: nowrap;
-    gap: 5px;
-    overflow-x: auto;
-    overflow-y: hidden;
-    -webkit-overflow-scrolling: touch;
-    overscroll-behavior-x: contain;
-    scroll-padding: 0 14px;
-    scrollbar-width: none;
+  header.site { margin-bottom: var(--sp-3); }
+  header.site > .wrap { min-height: 44px; }
+
+  /* The second row runs the full width in equal parts: two, three or four
+   * pages a group, never a sideways scroll. */
+  header.site nav.subnav .wrap {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 0;
+    min-height: 0;
+    padding: 0 var(--sp-1);
   }
-  header.site nav::-webkit-scrollbar { display: none; }
-  header.site nav a {
-    flex: none;
-    white-space: nowrap;
+  header.site nav.subnav a {
     display: flex;
     align-items: center;
     justify-content: center;
-    min-height: 38px;
-    padding: 6px 12px;
-    background: var(--panel-2);
+    min-height: 40px;
+    padding: 0 var(--sp-1);
   }
+  header.site nav.subnav .wrap > a:first-child { margin-left: 0; }
+
+  /* THE TABS, AT THE FOOT OF THE SCREEN. Five equal parts under the thumb, a
+   * small drawing over each word. `position: fixed` on the nav itself: it
+   * stays inside header.site in the markup (one nav, one place to edit, hidden
+   * with the header in the ESPN embed) and nothing above it is transformed, so
+   * it is pinned to the window.
+   *
+   * --tabbar-h is its whole height, the phone's home-indicator strip included
+   * (`viewport-fit=cover` in every page's viewport line is what makes that
+   * strip measurable). The page's bottom padding and every bottom sheet read
+   * the same variable. z-index 40: over the page and its sticky table heads
+   * (2, 3, 20, 30), under a pop-up, a sheet or a card (50 and up). */
+  :root { --tabbar-h: calc(56px + env(safe-area-inset-bottom, 0px)); }
+  header.site nav:not(.subnav) {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0;
+    height: var(--tabbar-h);
+    padding: 0 var(--sp-1) env(safe-area-inset-bottom, 0px);
+    background: var(--panel);
+    border-top: 1px solid var(--line);
+  }
+  header.site nav:not(.subnav) a {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 0;
+    border-radius: 0;
+    font-size: var(--fs-1);
+    font-weight: 600;
+    line-height: 1.2;
+  }
+  header.site nav:not(.subnav) a:hover { background: none; }
+  header.site nav:not(.subnav) a.here {
+    background: none;
+    box-shadow: inset 0 2px 0 var(--accent);
+  }
+  /* The drawings: one mask each, inked in the link's own colour, so the tab
+   * you are in turns green with its word. Keyed on the href, so the markup
+   * stays five plain links. */
+  header.site nav:not(.subnav) a::before {
+    content: "";
+    width: 22px;
+    height: 22px;
+    background-color: currentColor;
+    -webkit-mask: var(--tab-icon) center / contain no-repeat;
+    mask: var(--tab-icon) center / contain no-repeat;
+  }
+  header.site nav a[href="index.html"] { --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z'/%3E%3C/svg%3E"); }
+  header.site nav a[href="analysis.html"] { --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3C/svg%3E"); }
+  header.site nav a[href="trade.html"] { --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M17 2l4 4-4 4'/%3E%3Cpath d='M3 12v-2a4 4 0 0 1 4-4h14'/%3E%3Cpath d='M7 22l-4-4 4-4'/%3E%3Cpath d='M21 12v2a4 4 0 0 1-4 4H3'/%3E%3C/svg%3E"); }
+  header.site nav a[href="waivers.html"] { --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='12' cy='7' r='4'/%3E%3C/svg%3E"); }
+  header.site nav a[href="stats.html"] { --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 20V10'/%3E%3Cpath d='M12 20V4'/%3E%3Cpath d='M6 20v-6'/%3E%3C/svg%3E"); }
+
+  /* Whatever is pinned to the foot of the window sits on the bar, not under
+   * it: the stat card and the player card as a sheet (js/pop.js,
+   * js/player-card.js), a tapped title (js/touch-titles.js), and the pages'
+   * own sheets. `body` in front so this wins over a page's own copy of the
+   * rule, which says `bottom: 0` at the same weight further down the cascade. */
+  body .tipcard.sheet,
+  body .tipsheet,
+  body .dr-pop.sheet,
+  body .wkx-float.sheet,
+  body .wi-sheet { bottom: var(--tabbar-h); }
+  body .espn-outcome { bottom: calc(var(--tabbar-h) + var(--sp-4)); }
 
   /* --- form controls ---
    * (The 16px that stops iOS zooming on focus is in the `hover: none` block
@@ -1465,7 +1821,7 @@ code { background: #0d0f13; padding: 1px 5px; border-radius: var(--r-1); font-si
    * pages: a page's <style> comes after this file and wins the tie.) */
   .form-select, .form-narrow { width: 100%; flex: 1 1 100%; }
   .form-grow { flex: 1 1 100%; }
-  .row { gap: 9px; }
+  .row { gap: var(--sp-2); }
   .row.spread { justify-content: flex-start; }
 
   /* --- segmented controls ---
@@ -1488,7 +1844,7 @@ code { background: #0d0f13; padding: 1px 5px; border-radius: var(--r-1); font-si
   }
   .segmented button {
     background: var(--panel);
-    padding: 8px 6px;
+    padding: var(--sp-2) var(--sp-2);
     /* A grid item's `min-width` is `auto`, so a button whose longest word is
      * wider than its track overflows it — and the track is `overflow: hidden`,
      * which clips the word dead with no ellipsis rather than wrapping it.
@@ -1509,8 +1865,8 @@ code { background: #0d0f13; padding: 1px 5px; border-radius: var(--r-1); font-si
    * Denser type and tighter cells, because the width saved here is a column
    * that does not have to be scrolled to. Everything else about the table is
    * unchanged: it still scrolls sideways with the name frozen down the left. */
-  table { font-size: 12.5px; }
-  th, td { padding: 5px 7px; }
+  table { font-size: var(--fs-2); }
+  th, td { padding: var(--cell-y) var(--cell-x); }
   th { font-size: 10.5px; letter-spacing: 0.04em; }
   tr.colgroup th { font-size: 9.5px; }
 
@@ -1554,21 +1910,20 @@ code { background: #0d0f13; padding: 1px 5px; border-radius: var(--r-1); font-si
   }
 
   /* --- misc --- */
-  .stat-row { gap: 16px; }
-  .stat .v { font-size: 19px; }
-  .empty { padding: 20px 10px; }
-  .panel-note { font-size: 12.5px; }
-  .kv { gap: 5px 12px; font-size: 13.5px; }
+  .stat-row { gap: var(--sp-4); }
+  .stat .v { font-size: var(--fs-5); }
+  .empty { padding: var(--sp-4) var(--sp-3); }
+  .panel-note { font-size: var(--fs-2); }
+  .kv { gap: var(--sp-1) var(--sp-3); font-size: var(--fs-3); }
   /* debug.html prints raw ESPN JSON in here, whose lines are far wider than a
    * phone: it is the only horizontal scroller on the site that is not a table,
    * and it wants the same containment they get. */
-  pre { font-size: 11.5px; max-height: 260px; overscroll-behavior-x: contain; }
+  pre { font-size: var(--fs-1); max-height: 260px; overscroll-behavior-x: contain; }
 
   /* --- connection bar ---
    * Its 220px minimum is wider than the room left beside a Sync button, so the
    * bar reflows into a mess of one-word lines. Here the sentence takes a line
    * of its own and the controls share the one under it. */
-  .conn { padding: 10px 12px; gap: 8px 10px; }
   .conn-main { flex: 1 1 auto; min-width: 0; }
   .conn-input { width: auto; flex: 1 1 130px; min-width: 0; }
   .conn-team { flex: 1 1 100%; }
@@ -1582,7 +1937,7 @@ code { background: #0d0f13; padding: 1px 5px; border-radius: var(--r-1); font-si
    * "Squads 4 days ago" wraps to two words a line and stops being readable at
    * a glance, which is the only way it is any use. */
   .conn-chips, .conn-note { flex: 1 1 100%; }
-  .conn-chip { font-size: 12px; padding: 3px 9px; }
+  .conn-chip { font-size: var(--fs-2); padding: 3px var(--sp-2); }
 
   /* Sign in with Google is the widest label in the bar and on this screen it
    * is usually the ONLY thing to press, so it takes the row. Height comes
@@ -1591,6 +1946,13 @@ code { background: #0d0f13; padding: 1px 5px; border-radius: var(--r-1); font-si
    * being narrow, and a mouse on a 700px window does not need it. */
   .conn-btn-ghost { flex: 1 1 100%; }
 }
+
+/* No tab bar, no room held for one: the ESPN embed (css/espn-embed.css hides
+ * the header). The main menu has no nav and says the same in its own <style>.
+ * NOT `:root:not(:has(header.site nav))`: in WebKit that left <body> on Stats
+ * and Trade with no custom properties at all (measured 2026-12-01: --sp-5
+ * empty on body, 24px on html, so the body's bottom padding fell to 0). */
+html.espn-embed { --tabbar-h: 0px; }
 
 /* ------------------------------------------------ the tappable-title sheet
  *
@@ -1618,31 +1980,31 @@ code { background: #0d0f13; padding: 1px 5px; border-radius: var(--r-1); font-si
   max-height: 70vh;
   max-height: 66dvh;
   overflow-y: auto;
-  padding: 15px 16px 17px;
+  padding: var(--sp-4) var(--sp-4) var(--sp-4);
   background: var(--panel-2);
   border-top: 1px solid var(--line-2);
   border-radius: var(--r-4) var(--r-4) 0 0;
   box-shadow: 0 -14px 34px -10px rgba(0, 0, 0, 0.8);
   color: var(--text);
-  font-size: 13.5px;
+  font-size: var(--fs-3);
   line-height: 1.55;
 }
 /* What was tapped, so the reader can see the sheet is about the "S+L" they
  * pressed and not about anything else. */
 .tipsheet .ts-label {
   font-weight: 700;
-  font-size: 15px;
+  font-size: var(--fs-4);
   margin-bottom: 3px;
 }
 .tipsheet .ts-text { color: var(--text); }
 .tipsheet .ts-actions {
   display: flex;
   justify-content: flex-end;
-  margin-top: 12px;
-  padding-top: 11px;
+  margin-top: var(--sp-3);
+  padding-top: var(--sp-3);
   border-top: 1px solid var(--line);
 }
-.tipsheet .ts-close { min-height: 44px; padding: 8px 20px; }
+.tipsheet .ts-close { min-height: 44px; padding: var(--sp-2) var(--sp-4); }
 
 /* A phone turned sideways has about 320px of usable height, and 62% of that is
  * seven rows. The cap is RAISED rather than removed: the max-height is the only
@@ -1674,21 +2036,21 @@ code { background: #0d0f13; padding: 1px 5px; border-radius: var(--r-1); font-si
  * declarations), so the Trade page draws exactly as it did; no other page uses
  * these class names. Change one copy, change the other.
  * ------------------------------------------------------------------------ */
-.sbw { margin-top: 14px; }
-.sbw .sbw-who { margin-bottom: 10px; }
+.sbw { margin-top: var(--sp-3); }
+.sbw .sbw-who { margin-bottom: var(--sp-3); }
 .sbw-title {
-  font-size: 11px;
+  font-size: var(--fs-1);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--dim);
-  margin: 12px 0 6px;
+  margin: var(--sp-3) 0 var(--sp-2);
   font-weight: 650;
 }
-.sbw .sbw-scroll { margin-bottom: 4px; }
+.sbw .sbw-scroll { margin-bottom: var(--sp-1); }
 /* The hypothetical box's Hypothetical / Difference switch, on its title line. */
-.sbw-after-head { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 4px 14px; }
-.sbw-after-head .sbw-view { margin: 0 0 4px; }
-.sbw-after-head .sbw-view button { padding: 3px 10px; font-size: 12px; }
+.sbw-after-head { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); }
+.sbw-after-head .sbw-view { margin: 0 0 var(--sp-1); }
+.sbw-after-head .sbw-view button { padding: 3px var(--sp-3); font-size: var(--fs-2); }
 table.sbw-table td.d-up, table.sbw-table td.d-up a.pref { color: var(--accent); }
 table.sbw-table td.d-down, table.sbw-table td.d-down a.pref { color: var(--err); }
 table.sbw-table td.d-zero, table.sbw-table td.d-zero a.pref { color: var(--dim); }
@@ -1696,10 +2058,10 @@ table.sbw-table td.d-zero, table.sbw-table td.d-zero a.pref { color: var(--dim);
   display: inline-block;
   min-width: 42px;
   text-align: center;
-  font-size: 11px;
+  font-size: var(--fs-1);
   font-weight: 600;
   letter-spacing: 0.04em;
-  padding: 2px 6px;
+  padding: 2px var(--sp-2);
   border-radius: 5px;
   background: var(--panel-2);
   border: 1px solid var(--line);
@@ -1716,7 +2078,7 @@ table.sbw-table td.d-zero, table.sbw-table td.d-zero a.pref { color: var(--dim);
 }
 .sbw table tbody.split td.name { background-color: var(--panel-2); }
 .sbw tbody.split .split-label { font-weight: 650; letter-spacing: 0.02em; text-align: left; }
-.sbw tbody.split .split-total { font-weight: 700; font-size: 15px; }
+.sbw tbody.split .split-total { font-weight: 700; font-size: var(--fs-4); }
 .sbw tbody.split td.wk { font-weight: 700; font-size: 13.5px; }
 .sbw tbody.sbw-opp td.name { font-weight: 650; text-align: left; }
 .sbw tbody.sbw-opp td.opp { font-weight: 650; }
@@ -1757,7 +2119,7 @@ table.standings-table td.d-up, table.summary-table td.d-up { color: var(--accent
 table.standings-table td.d-down, table.summary-table td.d-down { color: var(--err); }
 table.standings-table td.d-zero, table.summary-table td.d-zero { color: var(--dim); }
 /* The two rules those tables take from their home pages' own <style>. */
-table.standings-table .pm { color: var(--dim); font-size: 10.5px; font-weight: 600; margin-left: 4px; }
+table.standings-table .pm { color: var(--dim); font-size: var(--fs-1); font-weight: 600; margin-left: var(--sp-1); }
 table.summary-table td.num, table.summary-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* AN ON/OFF SWITCH (decisions.html's "Display noise"). A real checkbox with
@@ -1773,17 +2135,17 @@ table.summary-table td.num, table.summary-table th.num { text-align: right; font
 .switch {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: var(--sp-2);
   min-height: 38px;
   margin: 0;
-  font-size: 14px;
+  font-size: var(--fs-3);
   color: var(--text);
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
 }
 /* Two switches in a row (Trade: Both teams gain, Bench value) keep apart. */
-.switch + .switch { margin-left: 18px; }
+.switch + .switch { margin-left: var(--sp-4); }
 .switch input {
   position: absolute;
   width: 1px;
@@ -1827,18 +2189,18 @@ table.summary-table td.num, table.summary-table th.num { text-align: right; font
  * The `.badge.live` look, sized to sit beside a week number: that week is
  * still being played, so some of what is shown for it is not final (the
  * Decisions page: js/decisions-page.js, js/actual-season-table.js). */
-.badge.live.wk-live { margin-left: 4px; padding: 0 4px; font-size: 9px; line-height: 1.5; letter-spacing: 0.03em; }
+.badge.live.wk-live { margin-left: var(--sp-1); padding: 0 var(--sp-1); font-size: var(--fs-mark); line-height: 1.5; letter-spacing: 0.03em; }
 /* PENDING MOVES (2026-10-22): the `.badge.demo` amber, sized like the LIVE tag
  * above. Home's lines under the deadlines (js/home-page.js renderPending) and
  * the Trade page's saved rows that ESPN lists as pending (js/trade-page.js). */
-.badge.demo.pend-badge { padding: 0 4px; font-size: 9px; line-height: 1.5; letter-spacing: 0.03em; vertical-align: 1px; }
-.pend-list { margin: 0 0 10px; font-size: 13px; color: var(--dim); }
+.badge.demo.pend-badge { padding: 0 var(--sp-1); font-size: var(--fs-mark); line-height: 1.5; letter-spacing: 0.03em; vertical-align: 1px; }
+.pend-list { margin: 0 0 var(--sp-3); font-size: var(--fs-3); color: var(--dim); }
 .pend-list .pend-line { padding: 2px 0; }
 .pend-list .pend-line a { color: var(--text); }
 /* SINCE YOU LAST LOOKED (Home): up to three small tables, side by side on a
  * laptop and stacked on a phone (js/home-page.js renderSince). */
-#sinceLede { margin-bottom: 8px; }
-#sinceBody { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 6px 28px; align-items: start; }
+#sinceLede { margin-bottom: var(--sp-2); }
+#sinceBody { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: var(--sp-2) var(--sp-5); align-items: start; }
 #sinceBody > * { min-width: 0; }
 #sinceBody:empty { display: none; }
 #sinceBody:empty + .explain { margin-top: 0; }
@@ -1846,8 +2208,8 @@ table.summary-table td.num, table.summary-table th.num { text-align: right; font
 .since-table th, .since-table td { padding: 3px 6px; }
 .since-table td.left { text-align: left; }
 .since-table.since-moves td { white-space: normal; vertical-align: top; }
-.since-table .since-set { display: inline-block; margin-right: 12px; }
-.cu-pend { display: block; margin-top: 4px; font-size: 11.5px; font-weight: 400; color: var(--dim); white-space: normal; line-height: 1.35; }
+.since-table .since-set { display: inline-block; margin-right: var(--sp-3); }
+.cu-pend { display: block; margin-top: var(--sp-1); font-size: var(--fs-1); font-weight: 400; color: var(--dim); white-space: normal; line-height: 1.35; }
 /* A man still playing: the number is his projection, not a score. */
 .sbw-actual td.wk.sbw-proj .sbw-pts { font-style: italic; font-weight: 400; }
 .sbw-actual:not([data-view="diff"]) td.wk.sbw-proj .sbw-pts { color: var(--dim); }
@@ -1878,7 +2240,7 @@ tr.hist-row th.hist-group {
   vertical-align: baseline;
 }
 @media (hover: hover) {
-  .hist-pick { font-size: 11.5px; }
+  .hist-pick { font-size: var(--fs-1); }
 }
 /* THE LINE, on the first week still to come — head, body and foot. Heavier
  * than `po-start` and in the accent, so the two read apart; when one column is
@@ -1964,40 +2326,40 @@ tfoot tr.league-row td { border-top: 2px solid var(--dim); }
  * NOTHING MOVES ON A TAP: picking a team redraws numbers in place (the two
  * tiles keep their room when a team has no steal or no miss), and a preview is
  * a card over the page, never a row pushed into it. */
-.dr-head { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; margin-bottom: 6px; }
+.dr-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3) var(--sp-4); flex-wrap: wrap; margin-bottom: var(--sp-2); }
 .dr-head h1 { margin: 0; }
-#reviewView > .sub { margin-bottom: 16px; min-height: 1.4em; }
+#reviewView > .sub { margin-bottom: var(--sp-4); min-height: 1.4em; }
 /* The draft room was laid out for the ordinary page width and keeps it. */
-#roomView { max-width: 1140px; margin: 14px auto 0; }
+#roomView { max-width: 1140px; margin: var(--sp-3) auto 0; }
 /* A read in progress, or why one failed; no room at all when there is nothing to say. */
-.dr-status { margin: 0 0 12px; }
+.dr-status { margin: 0 0 var(--sp-3); }
 .dr-status:empty { display: none; }
 /* Sample or league: under the draft (see draft.html). */
-.dr-source { margin: 14px 0 6px; }
-.dr-compare { margin: 0 0 12px; }
+.dr-source { margin: var(--sp-3) 0 var(--sp-2); }
+.dr-compare { margin: 0 0 var(--sp-3); }
 .dr-compare[hidden] { display: none; }
 /* WHOSE PICKS, on the panel that answers it. */
-.dr-team-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.dr-team-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-3); }
 /* (`section.panel > h2`, which this one no longer is a child for.) */
 .dr-team-head h2 {
   margin: 0; white-space: nowrap;
-  font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--dim); font-weight: 600;
+  font-size: var(--fs-2); text-transform: uppercase; letter-spacing: 0.08em; color: var(--dim); font-weight: 600;
 }
-.dr-team-head select { width: auto; min-width: 0; max-width: 60%; flex: 0 1 190px; padding-top: 6px; padding-bottom: 6px; }
+.dr-team-head select { width: auto; min-width: 0; max-width: 60%; flex: 0 1 190px; padding-top: var(--sp-2); padding-bottom: var(--sp-2); }
 /* WHAT "PERFECT" MAXIMISES, and that figure for the real draft and the perfect
  * one: under the board's own switch, only while Perfect draft is on. */
-.dr-goal { margin: 0 0 12px; }
+.dr-goal { margin: 0 0 var(--sp-3); }
 .dr-goal[hidden] { display: none; }
-.dr-goal .segmented { margin-bottom: 10px; }
-#perfectStats { flex-wrap: nowrap; gap: 26px; }
+.dr-goal .segmented { margin-bottom: var(--sp-3); }
+#perfectStats { flex-wrap: nowrap; gap: var(--sp-5); }
 
-.dr-main { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); gap: 16px; align-items: start; margin-bottom: 16px; }
+.dr-main { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); gap: var(--sp-4); align-items: start; margin-bottom: var(--sp-4); }
 .dr-main > section.panel { margin-bottom: 0; min-width: 0; }
 
 /* The two tiles: the number big, the man under it. */
-#teamStats { flex-wrap: nowrap; gap: 16px; margin-bottom: 12px; }
+#teamStats { flex-wrap: nowrap; gap: var(--sp-4); margin-bottom: var(--sp-3); }
 .dr-tile { flex: 1 1 0; min-width: 0; }
-.dr-tile .dr-who { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dr-tile .dr-who { font-size: var(--fs-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* A team's picks are read whole, not through a window. */
 #panelTeam .table-scroll { max-height: none; }
 /* Season by week: on a phone the cap hid the Starting lineup row. */
@@ -2034,11 +2396,11 @@ tfoot tr.league-row td { border-top: 2px solid var(--dim); }
 }
 .dr-board .dr-pick-team:hover:not(:disabled) { background: none; color: var(--text); }
 .dr-board .dr-top {
-  display: flex; justify-content: space-between; gap: 4px;
-  font-size: 10.5px; line-height: 1.35; color: var(--dim); text-decoration: none; white-space: nowrap;
+  display: flex; justify-content: space-between; gap: var(--sp-1);
+  font-size: var(--fs-1); line-height: 1.35; color: var(--dim); text-decoration: none; white-space: nowrap;
 }
 .dr-board .dr-top .dr-d { color: var(--text); font-weight: 600; text-decoration: underline dotted var(--line-2); text-underline-offset: 2px; }
-.dr-board .dr-name { display: block; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dr-board .dr-name { display: block; font-size: var(--fs-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* THE PICKED TEAM'S COLUMN: a line down each side in the site's "selected"
  * blue. A shadow, not a border or a background, so no cell changes size and
  * the red/green tint (a background-image) is left alone. */
@@ -2052,11 +2414,11 @@ tfoot tr.league-row td { border-top: 2px solid var(--dim); }
 .dr-pop {
   position: fixed; z-index: 60; min-width: 220px; max-width: calc(100vw - 16px);
   background: var(--panel); border: 1px solid var(--line-2); border-radius: 8px;
-  padding: 10px 12px; box-shadow: 0 8px 28px rgba(0, 0, 0, .5);
-  font-size: 13px; font-variant-numeric: tabular-nums;
+  padding: var(--sp-3) var(--sp-3); box-shadow: 0 8px 28px rgba(0, 0, 0, .5);
+  font-size: var(--fs-3); font-variant-numeric: tabular-nums;
 }
 .dr-pop[hidden] { display: none; }
-.dr-pop .op-h { font-weight: 650; margin-bottom: 6px; }
+.dr-pop .op-h { font-weight: 650; margin-bottom: var(--sp-2); }
 .dr-pop table { width: 100%; border-collapse: collapse; }
 .dr-pop td { padding: 3px 6px; border-bottom: 0; background: none; position: static; box-shadow: none; border-right: 0; font-weight: 400; }
 .dr-pop .num { text-align: right; white-space: nowrap; }
@@ -2066,17 +2428,17 @@ tfoot tr.league-row td { border-top: 2px solid var(--dim); }
 .dr-pop .op-close { display: none; }
 .dr-pop.sheet {
   left: 0; right: 0; bottom: 0; top: auto; max-width: none; border-radius: 12px 12px 0 0;
-  padding: 16px 16px 20px; font-size: 14.5px; max-height: 80vh; overflow-y: auto;
+  padding: var(--sp-4) var(--sp-4) var(--sp-4); font-size: var(--fs-4); max-height: 80vh; overflow-y: auto;
 }
-.dr-pop.sheet .op-close { display: block; margin: 12px 0 0 auto; }
+.dr-pop.sheet .op-close { display: block; margin: var(--sp-3) 0 0 auto; }
 
 /* Under ~1000px the two no longer fit side by side: one column, the team first. */
 @media (max-width: 1000px) {
-  .dr-main { grid-template-columns: minmax(0, 1fr); gap: 12px; margin-bottom: 12px; }
+  .dr-main { grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); margin-bottom: var(--sp-3); }
 }
 @media (max-width: 760px) {
   .dr-head .segmented { width: auto; flex: 1 1 190px; }
-  #reviewView > .sub { margin-bottom: 12px; }
+  #reviewView > .sub { margin-bottom: var(--sp-3); }
 }
 /* ====================================================== end of "Our draft" */
 
@@ -2124,7 +2486,7 @@ a.conn-chip.conn-saved { color: inherit; text-decoration: none; cursor: pointer;
  * width (on a phone a segmented control is otherwise a full-width grid: this
  * one keeps its two buttons side by side, as wide as their words). */
 .dr-box { flex: 0 0 auto; width: auto; grid-template-columns: repeat(2, auto); }
-.dr-box button { white-space: nowrap; padding-left: 12px; padding-right: 12px; }
+.dr-box button { white-space: nowrap; padding-left: var(--sp-3); padding-right: var(--sp-3); }
 .dr-box[hidden] { display: none; }
 .dr-board td.dr-own { box-shadow: inset 0 0 0 2px var(--good); }
 .dr-board.dr-own-on th.dr-mine { box-shadow: inset 0 0 0 2px var(--good); }
@@ -2154,7 +2516,7 @@ a.conn-chip.conn-saved { color: inherit; text-decoration: none; cursor: pointer;
   .dr-picks.dr-plain th.name, .dr-picks.dr-plain td.name { padding-left: 9px; padding-right: 6px; }
 }
 /* Start avg is one more column (2026-11-30): the same closer cells, in every view. */
-.dr-picks.dr-has-start { font-size: 12px; }
+.dr-picks.dr-has-start { font-size: var(--fs-2); }
 .dr-picks.dr-has-start th { letter-spacing: 0; }
 .dr-picks.dr-has-start th, .dr-picks.dr-has-start td { padding-left: 2px; padding-right: 3px; }
 .dr-picks.dr-has-start th.name, .dr-picks.dr-has-start td.name { padding-left: 2px; padding-right: 2px; }
@@ -2218,13 +2580,13 @@ body.nt-page {
   height: 100dvh;
   display: flex;
   flex-direction: column;
-  padding-bottom: 12px;
+  padding-bottom: calc(var(--sp-3) + env(safe-area-inset-bottom, 0px));
 }
 body.nt-page > header.site { flex: none; }
-body.nt-page > footer.site-stamp { flex: none; width: 100%; max-width: 1600px; margin-top: 10px; }
+body.nt-page > footer.site-stamp { flex: none; width: 100%; max-width: 1600px; margin-top: var(--sp-3); }
 .nt-wrap { flex: 0 1 auto; min-height: 0; width: 100%; display: flex; flex-direction: column; }
 .nt-wrap > * { flex: none; }
-.nt-wrap > h1 { margin-bottom: 10px; }
+.nt-wrap > h1 { margin-bottom: var(--sp-3); }
 .nt-wrap > .nt-panel {
   flex: 0 1 auto;
   min-height: 0;
@@ -2233,9 +2595,9 @@ body.nt-page > footer.site-stamp { flex: none; width: 100%; max-width: 1600px; m
   display: flex;
   flex-direction: column;
 }
-.nt-say { flex: none; margin: 0; font-size: 14px; color: var(--dim); }
+.nt-say { flex: none; margin: 0; font-size: var(--fs-3); color: var(--dim); }
 .nt-say.nt-bad, .nt-detail.nt-bad { color: var(--err); }
-.nt-say:not([hidden]) + .nt-list:not([hidden]) { margin-top: 12px; }
+.nt-say:not([hidden]) + .nt-list:not([hidden]) { margin-top: var(--sp-3); }
 .nt-list {
   flex: 0 1 auto;
   min-height: 0;
@@ -2246,10 +2608,10 @@ body.nt-page > footer.site-stamp { flex: none; width: 100%; max-width: 1600px; m
 }
 .nt-group {
   position: sticky; top: 0; z-index: 1;
-  padding: 4px 11px;
+  padding: var(--sp-1) var(--sp-3);
   background: var(--panel-2);
   border-bottom: 1px solid var(--line);
-  font-size: 11px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase;
+  font-size: var(--fs-1); font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase;
   color: var(--dim);
 }
 .nt-row {
@@ -2257,13 +2619,13 @@ body.nt-page > footer.site-stamp { flex: none; width: 100%; max-width: 1600px; m
   grid-template-columns: minmax(0, 22em) minmax(0, 1fr) 112px;
   grid-template-areas: "title detail go";
   align-items: center;
-  column-gap: 16px;
-  padding: 8px 11px;
+  column-gap: var(--sp-4);
+  padding: var(--sp-2) var(--sp-3);
   border-bottom: 1px solid var(--line);
 }
 .nt-row:last-child { border-bottom: none; }
 .nt-title { grid-area: title; min-width: 0; font-weight: 600; }
-.nt-detail { grid-area: detail; min-width: 0; font-size: 13px; color: var(--dim); }
+.nt-detail { grid-area: detail; min-width: 0; font-size: var(--fs-3); color: var(--dim); }
 .nt-title, .nt-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A trade's detail (who sent it, what for what, its deadline) wraps rather
  * than being cut, so the deal can be read on a phone (2026-10-22). */
@@ -2275,23 +2637,23 @@ body.nt-page > footer.site-stamp { flex: none; width: 100%; max-width: 1600px; m
 .nt-suggest {
   grid-area: suggest;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--fs-3);
   color: var(--accent-hi);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .nt-suggest::before { content: "\2192\00a0"; }
 /* This week's lines carry the site's amber at their edge. */
 .nt-row.nt-now { box-shadow: inset 3px 0 0 var(--warn); }
-.nt-wait { display: block; color: var(--dim); font-size: 13px; }
+.nt-wait { display: block; color: var(--dim); font-size: var(--fs-3); }
 /* The one button: a link drawn as the site's button, or the button itself. */
 .nt-go {
   grid-area: go;
   justify-self: stretch;
   text-align: center;
   white-space: nowrap;
-  padding: 7px 10px;
+  padding: var(--sp-2) var(--sp-3);
   font: inherit;
-  font-size: 13.5px;
+  font-size: var(--fs-3);
   line-height: 1.4;
   border-radius: var(--r-2);
 }
@@ -2303,17 +2665,18 @@ a.nt-go {
 }
 a.nt-go:hover { background: #2b3140; }
 /* An offer of yours that ended (2026-10-22): Follow up over Dismiss, in the button's column. */
-.nt-acts { grid-area: go; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.nt-acts { grid-area: go; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 @media (max-width: 760px) {
-  body.nt-page { padding-bottom: 8px; }
-  .nt-wrap > h1 { margin-bottom: 8px; }
-  .nt-wrap > .nt-panel { padding: 12px; }
+  /* The list stops above the tab bar. */
+  body.nt-page { padding-bottom: calc(var(--tabbar-h) + var(--sp-2)); }
+  .nt-wrap > h1 { margin-bottom: var(--sp-2); }
+  .nt-wrap > .nt-panel { padding: var(--sp-3); }
   .nt-row {
     grid-template-columns: minmax(0, 1fr) 104px;
     grid-template-areas: "title go" "detail go";
-    column-gap: 10px;
+    column-gap: var(--sp-3);
     row-gap: 1px;
-    padding: 8px 10px;
+    padding: var(--sp-2) var(--sp-3);
   }
   .nt-row:has(.nt-suggest) { grid-template-areas: "title go" "detail go" "suggest go"; }
   /* A swap names two men: the title may take a second line, the detail not. */
@@ -2331,10 +2694,9 @@ a.nt-go:hover { background: #2b3140; }
  * over its corner — over it, so the bell is the same width with or without a
  * number and nothing beside it moves when the number arrives.
  *
- * Wide: after the page links, at the far right; the room it takes is held open
- * before the script has run, so the links do not step sideways on every load.
- * Phone: on the brand's own line, at the right, no taller than that line — the
- * two rows of page links below are exactly where they were. */
+ * At the far right of the brand's line on every width (the tabs sit beside the
+ * brand on a laptop and at the foot of the screen on a phone), so nothing
+ * steps sideways when the script mounts it. */
 header.site .site-bell {
   order: 1;
   position: relative;
@@ -2344,7 +2706,7 @@ header.site .site-bell {
   justify-content: center;
   width: 34px;
   height: 33px;
-  margin-left: -12px;
+  margin-left: auto;
   color: var(--dim);
   border-radius: var(--r-2);
   text-decoration: none;
@@ -2359,11 +2721,11 @@ header.site .site-bell-count {
   box-sizing: border-box;
   min-width: 15px;
   height: 15px;
-  padding: 0 4px;
+  padding: 0 var(--sp-1);
   border-radius: 999px;
   background: var(--err);
   color: var(--bg);
-  font-size: 11px;
+  font-size: var(--fs-1);
   font-weight: 700;
   line-height: 15px;
   text-align: center;
@@ -2371,14 +2733,9 @@ header.site .site-bell-count {
   white-space: nowrap;
 }
 header.site .site-bell-count[hidden] { display: none; }
-header.site .wrap:not(:has(.site-bell)) nav { margin-right: 42px; }
 @media (max-width: 760px) {
-  header.site .brand { flex: 1 1 0; min-width: 0; }
-  header.site .site-bell { order: 0; height: 22px; margin-left: 0; }
-  /* A finger's worth of target round a 22px line. */
-  header.site .site-bell::before { content: ""; position: absolute; inset: -10px -8px -8px; }
-  header.site .site-bell-count { top: -5px; }
-  header.site .wrap:not(:has(.site-bell)) nav { margin-right: 0; }
+  /* A finger's worth of target round it: the line is 44px tall. */
+  header.site .site-bell::before { content: ""; position: absolute; inset: -6px -8px; }
 }
 /* ========================================================== end of the bell */
 
@@ -2396,11 +2753,11 @@ header.site .wrap:not(:has(.site-bell)) nav { margin-right: 42px; }
 .pvn-swap > [aria-hidden="true"] { visibility: hidden; }
 .pvn-swap > .pvn-list { height: 0; min-height: 100%; max-height: none; }
 .pvn-swap > .pvn-chart { min-height: 342px; }
-.pvn-head { gap: 10px 22px; margin-bottom: 10px; }
+.pvn-head { gap: var(--sp-3) var(--sp-5); margin-bottom: var(--sp-3); }
 /* The picker is as tall as the small segmented controls beside it. */
-.pvn-team select { width: 170px; height: 34px; padding: 0 10px; font-size: 13px; }
+.pvn-team select { width: 170px; height: 34px; padding: 0 var(--sp-3); font-size: var(--fs-3); }
 .pvn-team label { margin-bottom: 0; }
-.pvn-msg { margin: 8px 0 0; }
+.pvn-msg { margin: var(--sp-2) 0 0; }
 #preNowTable td.pvn-teamcol, #preNowTable th.pvn-teamcol { text-align: left; }
 /* A name is a link that reads as the text it is (as on Home and Analysis). */
 #preNowTable a.pref { color: inherit; text-decoration: none; }
@@ -2408,11 +2765,11 @@ header.site .wrap:not(:has(.site-bell)) nav { margin-right: 42px; }
 @media (max-width: 760px) {
   /* Position gets the whole line, seven across; Rostered the next; the user
    * picker and the Chart | List switch share the third. */
-  .pvn-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 9px; align-items: end; }
+  .pvn-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-2); align-items: end; }
   .pvn-head .pvn-pos, .pvn-head .pvn-ros { grid-column: 1 / -1; }
   .pvn-pos .segmented { grid-template-columns: repeat(7, minmax(0, 1fr)); }
   /* 16px: iOS zooms the page into a smaller form control when it is focused. */
-  .pvn-team select { width: 100%; height: auto; font-size: 16px; padding: 5px 10px; }
+  .pvn-team select { width: 100%; height: auto; font-size: var(--fs-input); padding: var(--sp-1) var(--sp-3); }
   /* A name column narrow enough to leave the numbers on screen. */
   /* Fixed columns: the numbers keep their width, the name takes what is left and
    * the team is cut short, so the list never scrolls sideways. */
@@ -2443,30 +2800,30 @@ header.site .wrap:not(:has(.site-bell)) nav { margin-right: 42px; }
  * suggestion list is the Trade page's value measurement list; colours are the
  * site's tokens only, the line ramp is --err -> --warn -> --accent.
  * ========================================================================== */
-.pa-find { position: relative; max-width: 360px; margin-bottom: 10px; }
+.pa-find { position: relative; max-width: 360px; margin-bottom: var(--sp-3); }
 .pa-find input { width: 100%; box-sizing: border-box; }
 .pa-list {
   position: absolute; z-index: 30; left: 0; right: 0; top: 100%;
-  margin: 2px 0 0; padding: 4px; list-style: none;
+  margin: 2px 0 0; padding: var(--sp-1); list-style: none;
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, .28);
 }
-.pa-list li { display: flex; gap: 6px; align-items: baseline; padding: 6px 7px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.pa-list li { display: flex; gap: var(--sp-2); align-items: baseline; padding: var(--sp-2) var(--sp-2); border-radius: 6px; cursor: pointer; font-size: var(--fs-3); }
 .pa-list li.on, .pa-list li:hover { background: var(--panel-2); }
 .pa-list li .nm { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pa-list li .ps { color: var(--dim); font-size: 11px; flex: 0 0 auto; }
+.pa-list li .ps { color: var(--dim); font-size: var(--fs-1); flex: 0 0 auto; }
 .pa-list li.none { cursor: default; color: var(--dim); }
-.pa-card { margin-bottom: 8px; }
-.pa-card .tc-glance { font-size: 11.5px; color: var(--dim); margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+.pa-card { margin-bottom: var(--sp-2); }
+.pa-card .tc-glance { font-size: var(--fs-1); color: var(--dim); margin-bottom: var(--sp-2); font-variant-numeric: tabular-nums; }
 .pa-card .tc-glance b { color: var(--text); font-weight: 600; }
-.pa-start { width: auto; margin-top: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.pa-start { width: auto; margin-top: var(--sp-2); font-size: var(--fs-2); font-variant-numeric: tabular-nums; }
 .pa-start th, .pa-start td { padding: 3px 10px; }
-#paGraphs h3 { margin: 12px 0 4px; }
+#paGraphs h3 { margin: var(--sp-3) 0 var(--sp-1); }
 .pa-chart { width: 100%; max-width: 720px; overflow: hidden; }
 .pa-svg { display: block; }
 .pa-svg .pa-grid { stroke: var(--line); stroke-width: 1; }
-.pa-svg .pa-tick { fill: var(--dim); font-size: 10.5px; font-variant-numeric: tabular-nums; }
-.pa-svg .pa-axis { fill: var(--dim); font-size: 11px; }
+.pa-svg .pa-tick { fill: var(--dim); font-size: var(--fs-1); font-variant-numeric: tabular-nums; }
+.pa-svg .pa-axis { fill: var(--dim); font-size: var(--fs-1); }
 .pa-svg .pa-line { fill: none; stroke: var(--accent); stroke-width: 2; }
 .pa-svg .pa-dot { fill: var(--accent); stroke: var(--panel); stroke-width: 1.5; }
 .pa-svg .pa-pt.now .pa-dot { fill: var(--text); }
@@ -2476,10 +2833,10 @@ header.site .wrap:not(:has(.site-bell)) nav { margin-right: 42px; }
 .pa-svg .pa-wk:hover .pa-hit, .pa-svg .pa-wk:focus-visible .pa-hit { fill: rgba(255, 255, 255, .05); }
 .pa-svg .pa-wline { fill: none; stroke-width: 1.75; }
 .pa-svg .pa-wline.now { stroke-width: 2.5; }
-.pa-key { display: flex; align-items: center; gap: 6px; }
+.pa-key { display: flex; align-items: center; gap: var(--sp-2); }
 .pa-ramp { display: inline-block; width: 44px; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--err), var(--warn), var(--accent)); }
 /* 16px: iOS zooms the page into a smaller form control when it is focused. */
-@media (max-width: 760px) { .pa-find { max-width: none; } .pa-find input { font-size: 16px; } }
+@media (max-width: 760px) { .pa-find { max-width: none; } .pa-find input { font-size: var(--fs-input); } }
 /* ====================================================== end of Player analysis */
 
 /* ==========================================================================
@@ -2501,14 +2858,14 @@ header.site .wrap:not(:has(.site-bell)) nav { margin-right: 42px; }
 .tv-svg .tv-tr.dim .tv-mark { opacity: .4; }
 .tv-svg .tv-mark { stroke: var(--panel); stroke-width: 1; }
 .tv-key { flex: 0 0 auto; }
-#teamValue .ff-scatter-legend { margin-top: 6px; }
+#teamValue .ff-scatter-legend { margin-top: var(--sp-2); }
 /* ====================================================== end of Team value by week */
 /* ============ AUTO-SET BEST LINEUP (notifications.html, 2026-10-31)
  * The switch sits in the panel above the list, with a few dim words beside it
  * when it cannot work here. Its line in "This week" lets the moves wrap so
  * every name can be read. */
-.nt-opts { flex: none; display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; margin-bottom: 8px; }
-.nt-why { font-size: 13px; color: var(--dim); }
+.nt-opts { flex: none; display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-3); margin-bottom: var(--sp-2); }
+.nt-why { font-size: var(--fs-3); color: var(--dim); }
 .nt-opts .switch:has(input:disabled) { cursor: default; opacity: 0.55; }
 .nt-row[data-kind="auto-lineup"] .nt-detail { white-space: normal; }
 /* AUTOPILOT (2026-11-30): its switch and the decisions' share the row and wrap
@@ -2516,20 +2873,20 @@ header.site .wrap:not(:has(.site-bell)) nav { margin-right: 42px; }
  * the lineup's line. The usual 18px between two switches is kept, but on the
  * RIGHT of the first, so a switch that wraps to a new line starts at the edge. */
 .nt-opts .switch + .switch { margin-left: 0; }
-.nt-opts .switch:has(+ .switch:not([hidden])) { margin-right: 6px; }
+.nt-opts .switch:has(+ .switch:not([hidden])) { margin-right: var(--sp-2); }
 .nt-row[data-kind="auto-pickup"] .nt-detail,
 .nt-row[data-kind="auto-drop"] .nt-detail,
 .nt-row[data-kind="auto-ir"] .nt-detail { white-space: normal; }
 /* HISTORY (2026-12-01): closed under the switches; its list scrolls inside
  * itself, so the page still never does. One line a row on a laptop. */
-details.nt-hist { flex: none; margin: 0 0 8px; padding-top: 0; border-top: none; }
+details.nt-hist { flex: none; margin: 0 0 var(--sp-2); padding-top: 0; border-top: none; }
 .nt-hist-list {
-  max-height: 34vh; margin-top: 6px; overflow-y: auto; overscroll-behavior: contain;
+  max-height: 34vh; margin-top: var(--sp-2); overflow-y: auto; overscroll-behavior: contain;
   border: 1px solid var(--line); border-radius: var(--r-2);
 }
 .nt-hist-row {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 16px; align-items: baseline;
-  padding: 6px 11px; border-bottom: 1px solid var(--line); font-size: 13px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: var(--sp-4); align-items: baseline;
+  padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--line); font-size: var(--fs-3);
 }
 .nt-hist-row:last-child { border-bottom: none; }
 .nt-hist-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2538,7 +2895,7 @@ details.nt-hist { flex: none; margin: 0 0 8px; padding-top: 0; border-top: none;
 .nt-gain { color: var(--accent-hi); font-weight: 600; white-space: nowrap; }
 .nt-cost { color: var(--err); font-weight: 600; white-space: nowrap; }
 @media (max-width: 760px) {
-  .nt-hist-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 1px; padding: 6px 10px; }
+  .nt-hist-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 1px; padding: var(--sp-2) var(--sp-3); }
   .nt-hist-what { grid-column: 1 / -1; white-space: normal; line-height: 1.3; }
   .nt-hist-when { grid-column: 1; grid-row: 2; }
   .nt-hist-got { grid-column: 2; grid-row: 2; }
@@ -2551,10 +2908,10 @@ details.nt-hist { flex: none; margin: 0 0 8px; padding-top: 0; border-top: none;
 /* ===================================== Trade: Tim's checklist (2026-10-31)
    The tag under a row's manager ("✓ 4/7", a near miss's gate, "Flip to …"):
    the cu-pend line's look; its card lists every check. */
-.fit-tag { display: block; margin-top: 4px; font-size: 11.5px; font-weight: 400; color: var(--dim); white-space: normal; line-height: 1.35; cursor: help; }
+.fit-tag { display: block; margin-top: var(--sp-1); font-size: var(--fs-1); font-weight: 400; color: var(--dim); white-space: normal; line-height: 1.35; cursor: help; }
 .fit-tag.flip { color: var(--text); }
-.near-line { margin: 14px 0 0; }
-#tradeNear .table-scroll { margin-top: 4px; }
+.near-line { margin: var(--sp-3) 0 0; }
+#tradeNear .table-scroll { margin-top: var(--sp-1); }
 #tradeNearTable tbody tr { opacity: 0.8; }
 /* ====================================================== end of checklist */
 
@@ -2572,7 +2929,7 @@ details.nt-hist { flex: none; margin: 0 0 8px; padding-top: 0; border-top: none;
  * ten the sort puts first: the box never scrolls. */
 #synPanel [hidden] { display: none; }
 #synPanel .ctl select { width: 100%; }
-#synPanel .panel-head { row-gap: 8px; }
+#synPanel .panel-head { row-gap: var(--sp-2); }
 .syn-table { width: auto; min-width: min(100%, 460px); }
 .syn-table tbody tr:nth-child(n + 11) { display: none; }
 table.syn-table .syn-own { text-align: left; }
@@ -2581,7 +2938,7 @@ table.syn-table.syn-free .syn-own { display: none; }
 .syn-table td.name small { font-size: 11px; font-weight: 400; color: var(--dim); }
 .syn-card.syn-long td { padding-top: 1px; padding-bottom: 1px; line-height: 1.2; }
 .syn-card.syn-long td small { display: inline; margin-left: 4px; }
-.syn-back { margin: 0 0 10px; font-size: 13px; color: var(--dim); }
+.syn-back { margin: 0 0 var(--sp-3); font-size: var(--fs-3); color: var(--dim); }
 .syn-back b { color: var(--text); font-weight: 600; }
 .syn-card td small { display: block; font-size: 10px; color: var(--dim); line-height: 1.1; }
 table.syn-card tfoot td.name { border-right: none; }
@@ -2592,7 +2949,7 @@ table.syn-card tfoot td.name { border-right: none; }
 /* ESPN'S PROJECTIONS (Stats, 2026-12-01, js/proj-accuracy-page.js). The three
  * views share one grid cell; the ones not showing are invisible, not removed. */
 #panelProjAcc [hidden] { display: none; }
-.pa-swap { display: grid; margin-top: 10px; align-items: start; }
+.pa-swap { display: grid; margin-top: var(--sp-3); align-items: start; }
 .pa-swap > * { grid-area: 1 / 1; min-width: 0; }
 .pa-swap > [aria-hidden="true"] { visibility: hidden; }
 .pa-swap td[data-pa] { cursor: help; }

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Player lab &middot; Fantasy Football</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Fantasy">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#0f1115">
+<script src="js/site-status.js" defer></script>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<!-- PLAYER LAB (2026-12-01, docs/redesign-plan.md): the page the redesign's
+     Players group links to as "Player lab". A stub until its own slice fills
+     it: the shell (header, tabs, second row, connection strip, bell) and one
+     quiet line. -->
+<body>
+
+<header class="site">
+  <div class="wrap wide">
+    <a class="brand" href="leagues.html">Fantasy Football</a>
+    <nav>
+      <a href="index.html">Home</a>
+      <a href="analysis.html">Team</a>
+      <a href="trade.html">Trade</a>
+      <a href="waivers.html" class="here">Players</a>
+      <a href="stats.html">League</a>
+    </nav>
+  </div>
+  <nav class="subnav" aria-label="Players pages">
+    <div class="wrap wide">
+      <a href="waivers.html">All players</a>
+      <a href="player.html" class="active" aria-current="page">Player lab</a>
+    </div>
+  </nav>
+</header>
+
+<main class="wrap wide">
+
+  <div id="connBar"></div>
+
+  <p class="empty-line">Player lab is being built.</p>
+
+</main>
+
+<script type="module" src="js/connection.js"></script>
+</body>
+</html>

@@ -54,6 +54,12 @@ html.espn-embed body {
  * page modules need them) and simply not drawn. Pop-ups and cards are <body>
  * children, outside .wrap, so they are unaffected. */
 html.espn-embed header.site { display: none !important; }
+/* The redesign's bars (2026-12-01): the five tabs (fixed at the foot of a
+ * phone), the second row and the section chips. All but the chips sit inside
+ * header.site already; said once more so a later move cannot bring them back. */
+html.espn-embed header.site nav,
+html.espn-embed nav.subnav,
+html.espn-embed .sec-chips { display: none !important; }
 /* The "Site updated" stamp sat below the frame's old cut-off; the frame now scrolls to it. */
 html.espn-embed footer.site-stamp { display: none !important; }
 html.espn-embed .wrap > :not(.ffx-keep) { display: none !important; }

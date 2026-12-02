@@ -216,7 +216,14 @@ function observeWidth(container, rerender) {
     const w = Math.round(entries[0] && entries[0].contentRect ? entries[0].contentRect.width : 0);
     if (!w || Math.abs(w - last) < 12) return;
     last = w;
-    rerender();
+    // Next frame, not inside the report: the redraw changes the container's
+    // height, and resizing what is watched inside its own callback is the
+    // browser's "ResizeObserver loop" error (seen when a section chip,
+    // js/sections.js, shows graphs that were drawn while hidden).
+    // A chart redrawn in between has its own observer; this one is then stale.
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => { if (container.__ffChartRO === ro) rerender(); });
+    } else rerender();
   });
   ro.observe(container);
   container.__ffChartRO = ro;

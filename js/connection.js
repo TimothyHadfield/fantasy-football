@@ -796,21 +796,28 @@ async function maybeCapture() {
  * recorded failure, provided that week is still missing.
  */
 function captureChip() {
-  if (!bridge.isAvailable() || !state.league || state.source !== 'espn') return '';
-  if (pastSeason()) return '';
+  const miss = captureMiss();
+  if (!miss) return '';
+  return `<a class="conn-chip is-stale" id="connCapture" href="schedule.html#timePanel">` +
+    `${miss.week ? `Week ${miss.week}` : 'This week'} NOT recorded</a>`;
+}
+
+/** The failed reading the loud chip speaks of ({week}), or null. The strip's one line says it too. */
+function captureMiss() {
+  if (!bridge.isAvailable() || !state.league || state.source !== 'espn') return null;
+  if (pastSeason()) return null;
   let week = null;
   const c = state.capture;
   if (c) {
-    if (c.recorded || !c.code || ['no-bridge', 'no-league', 'no-fetchers', 'season-over'].includes(c.code)) return '';
+    if (c.recorded || !c.code || ['no-bridge', 'no-league', 'no-fetchers', 'season-over'].includes(c.code)) return null;
     week = c.week ?? null;
   } else {
     const a = snapshots.lastAttempt(state.leagueId, state.season);
-    if (!a || a.ok) return '';
-    if (a.week && snapshots.get(state.leagueId, state.season, a.week)) return '';
+    if (!a || a.ok) return null;
+    if (a.week && snapshots.get(state.leagueId, state.season, a.week)) return null;
     week = a.week ?? null;
   }
-  return `<a class="conn-chip is-stale" id="connCapture" href="schedule.html#timePanel">` +
-    `${week ? `Week ${week}` : 'This week'} NOT recorded</a>`;
+  return { week };
 }
 
 /**
@@ -1257,12 +1264,108 @@ async function onSignedIn() {
   }
 }
 
+// ---------------------------------------------------------------- the one line
+//
+// THE STRIP IS ONE LINE (2026-12-01, docs/redesign-plan.md; Tim: "Make sure
+// everything is very clean ... wordinsss is removed or hidden"). A dot, the
+// league's name and a word for the state it is in: on a phone that is 44px
+// where the bar used to be 267px before a page had drawn anything. Everything
+// the bar held is still here, under the line, with the ids and the behaviour
+// it always had (the sentence, the league ID field, "You are", Sync now, the
+// chips, sign-in); a tap on the line opens it and a second tap shuts it.
+//
+// Whether it is open is kept here, not in what `render()` builds: the bar is
+// rebuilt on every change of state and must come back as the reader left it.
+// It opens itself for one thing only, an error, which has to be read.
+let stripOpen = false;
+
+/**
+ * A page that is reading a league the bar never connected to.
+ *
+ * The pages go live from the saved league id on their own (`savedConfig()`),
+ * and the bar connects only when the bridge or a signed-in account is there —
+ * so a public league, read directly, used to sit under a bar that said "Not
+ * connected". The page's own badge is the witness: it turns to `live` when
+ * the read has worked. Asks ESPN nothing.
+ *
+ * @returns {{leagueId:string, name:string}|null}
+ */
+function directLive() {
+  if (state.league) return null;
+  const badge = $('modeBadge');
+  if (!badge || !/(^|\s)live(\s|$)/.test(badge.getAttribute('class') || '')) return null;
+  const saved = savedConfig();
+  if (!saved) return null;
+  let name = '';
+  try {
+    name = (leagues.list().find((l) => String(l.leagueId) === saved.leagueId) || {}).name || '';
+  } catch { /* the id will do */ }
+  return { leagueId: saved.leagueId, name: name || `League ${saved.leagueId}` };
+}
+
+/** The line's two parts: the league (or that there is none) and its state. */
+function lineView({ connected, synced, stale, direct }) {
+  if (connected) {
+    const name = state.league.name || `League ${state.leagueId}`;
+    if (stale) return { name, state: 'Out of date', loud: true };
+    if (synced) return { name, state: 'Synced copy' };
+    const miss = captureMiss();
+    if (miss) return { name, state: `${miss.week ? `Week ${miss.week}` : 'This week'} not recorded`, loud: true };
+    const bits = [state.busy ? 'Syncing…' : 'Live'];
+    if (pastSeason()) bits.push(String(Number(state.season)));
+    else if (state.teamId == null && (state.league.teams || []).length > 1) bits.push('pick your team');
+    return { name, state: bits.join(' · ') };
+  }
+  if (state.busy) return { name: direct ? direct.name : 'Not connected', state: 'Connecting…' };
+  if (direct) return { name: direct.name, state: 'Live' };
+  if (state.extension) return { name: 'Not connected', state: 'Enter your league ID' };
+  const badge = $('modeBadge');
+  const demo = Boolean(badge && /(^|\s)demo(\s|$)/.test(badge.getAttribute('class') || ''));
+  return { name: 'Not connected', state: demo ? 'Demo data' : '' };
+}
+
+/** Open or shut what is under the line, without rebuilding it. */
+function showStrip(open) {
+  stripOpen = Boolean(open);
+  const el = $('connBar');
+  const more = $('connMore');
+  const toggle = $('connToggle');
+  if (!el || !more || !toggle) return;
+  if (stripOpen) more.removeAttribute('hidden'); else more.setAttribute('hidden', '');
+  toggle.setAttribute('aria-expanded', String(stripOpen));
+  el.classList.toggle('is-open', stripOpen);
+}
+
+/**
+ * The page's badge turned to Live or back: the line follows (`directLive`).
+ * Not while somebody is typing in the bar: a rebuild would take the field
+ * from under them, and the next change of state repaints it anyway.
+ */
+function watchPageBadge() {
+  const badge = $('modeBadge');
+  const Observer = typeof window !== 'undefined' ? window.MutationObserver : null;
+  if (!badge || typeof Observer !== 'function') return;
+  let was = Boolean(directLive());
+  try {
+    new Observer(() => {
+      const now = Boolean(directLive());
+      if (now === was) return;
+      was = now;
+      const bar = $('connBar');
+      const at = document.activeElement;
+      if (bar && at && at !== document.body && bar.contains(at) && /^(INPUT|SELECT)$/.test(at.tagName)) return;
+      render();
+    }).observe(badge, { attributes: true, attributeFilter: ['class'] });
+  } catch { /* no observer: the line is right at the next change of state */ }
+}
+
 function render() {
   const el = $('connBar');
   if (!el) return;
 
   const connected = Boolean(state.league);
   const synced = connected && state.source === 'cloud';
+  const direct = connected ? null : directLive();
   // Stale synced squads turn the WHOLE bar, not a corner of it. Everything
   // below the bar is being drawn from those numbers, and a reader who skims
   // past a quiet note and takes nine-day-old projections for today's has been
@@ -1271,7 +1374,7 @@ function render() {
   const stale = synced && Boolean(state.cloudAges && state.cloudAges.rosters && state.cloudAges.rosters.stale);
   const cls = stale
     ? 'conn stale'
-    : connected ? 'conn ok' : state.extension ? 'conn warn' : 'conn off';
+    : connected || direct ? 'conn ok' : state.extension ? 'conn warn' : 'conn off';
 
   let body;
   if (synced) {
@@ -1295,7 +1398,6 @@ function render() {
       : `<strong>Synced copy</strong> of ${leagueNameHtml('span')}, sent from your computer. ` +
         (coarsePointer() ? `Not live &mdash; a phone cannot read a private league.` : `Not live &mdash; the bridge extension is not answering in this browser. ${fixBridge}`);
     body = `
-      <span class="conn-dot"></span>
       <span class="conn-main">${lead}</span>
       ${ages()}
       <label class="conn-team">You are
@@ -1310,7 +1412,6 @@ function render() {
       .map((t) => `<option value="${t.id}"${t.id === state.teamId ? ' selected' : ''}>${esc(t.name)}</option>`)
       .join('');
     body = `
-      <span class="conn-dot"></span>
       <span class="conn-main">
         Connected to ${leagueNameHtml('strong')}${pastSeason() ? ` &middot; <strong class="conn-season">${Number(state.season)}</strong>` : ''}
         &middot; ${state.league.teams?.length || 0} teams
@@ -1326,9 +1427,17 @@ function render() {
       ${captureChip()}
       ${savedChip()}
       ${cloudControls()}`;
+  } else if (direct) {
+    // The page under the bar is reading this league already (`directLive`), so
+    // the bar says so. Connect is still here: it is how "You are" gets a team.
+    body = `
+      <span class="conn-main"><strong>Live.</strong> This page is reading ${esc(direct.name)}. Connect to choose your team:</span>
+      <input id="connLeague" class="conn-input" inputmode="numeric" placeholder="League ID"
+             value="${esc(state.leagueId || direct.leagueId)}">
+      <button type="button" id="connSync" class="conn-btn">${state.busy ? 'Connecting…' : 'Connect'}</button>
+      ${cloudControls()}`;
   } else if (state.extension) {
     body = `
-      <span class="conn-dot"></span>
       <span class="conn-main">
         Bridge extension detected. Enter your league ID to connect.
       </span>
@@ -1364,7 +1473,6 @@ function render() {
       ? ' If you have already opened the site on your computer, sign in below to read the copy it sent.'
       : '';
     body = `
-      <span class="conn-dot"></span>
       <span class="conn-main"><strong>Not connected.</strong> ${advice}${cloudLine}</span>
       <input id="connLeague" class="conn-input" inputmode="numeric" placeholder="League ID"
              value="${esc(state.leagueId)}">
@@ -1372,13 +1480,34 @@ function render() {
       ${cloudControls()}`;
   }
 
-  el.className = cls;
-  el.innerHTML = body + (state.error ? `<span class="conn-err">${esc(state.error)}</span>` : '');
+  // The line, and everything the bar held under it (see "the one line" above).
+  const line = lineView({ connected, synced, stale, direct });
+  if (state.error) stripOpen = true;
+  el.className = cls + (stripOpen ? ' is-open' : '');
+  el.innerHTML =
+    `<button type="button" class="conn-line" id="connToggle" aria-expanded="${stripOpen}" aria-controls="connMore">` +
+      `<span class="conn-dot"></span>` +
+      `<span class="conn-league">${esc(line.name)}</span>` +
+      (line.state ? `<span class="conn-state${line.loud ? ' is-loud' : ''}">${esc(line.state)}</span>` : '') +
+      `<span class="conn-caret" aria-hidden="true"></span>` +
+    `</button>` +
+    `<div class="conn-more" id="connMore"${stripOpen ? '' : ' hidden'}>` +
+      body + (state.error ? `<span class="conn-err">${esc(state.error)}</span>` : '') +
+    `</div>`;
+
+  $('connToggle').addEventListener('click', () => showStrip(!stripOpen));
+
+  // The field's own value is the league when the bar has none of its own yet
+  // (a page reading the saved league directly, `directLive`).
+  const typed = () => {
+    const field = $('connLeague');
+    if (field && !state.leagueId && field.value.trim()) state.leagueId = field.value.trim();
+  };
 
   // Connected already: the press means "read it again" (`resync`). Otherwise
   // it is the Connect button.
   const sync = $('connSync');
-  if (sync) sync.addEventListener('click', () => (state.league && !$('connLeague') ? resync() : connect()));
+  if (sync) sync.addEventListener('click', () => { typed(); return state.league && !$('connLeague') ? resync() : connect(); });
 
   // A real click, and only a real click — see `signIn()` for why that is a
   // hard requirement rather than a preference.
@@ -1396,7 +1525,7 @@ function render() {
   const input = $('connLeague');
   if (input) {
     input.addEventListener('input', (e) => { state.leagueId = e.target.value.trim(); });
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') connect(); });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { typed(); connect(); } });
   }
 
   const team = $('connTeam');
@@ -1540,27 +1669,17 @@ function scheduleBell() {
   bellTimer = { idle, id };
 }
 
-// On a phone the page links are one row that scrolls sideways (css/app.css,
-// narrow screens, "header"). The current page's link is brought into view,
-// centred where it can be. Only the strip's own scrollLeft moves - never the
-// page - and where the links all fit (a laptop) nothing happens at all.
-function showActiveNavLink() {
-  const nav = document.querySelector('header.site nav');
-  const a = nav && nav.querySelector('a.active');
-  if (!a || nav.scrollWidth <= nav.clientWidth) return;
-  const n = nav.getBoundingClientRect();
-  const r = a.getBoundingClientRect();
-  nav.scrollLeft += (r.left + r.width / 2) - (n.left + n.width / 2);
-}
+// (The page links no longer scroll sideways - five tabs and a second row,
+// css/app.css "THE SHELL" - so nothing here has to bring one into view.)
 
 async function init() {
-  showActiveNavLink();
   if (!$('connBar')) return;
   load();
   loadSyncRecord();
   render();
   wireLeagueCard();
   watchCloudAuth();
+  watchPageBadge();
 
   // The bell beside the page links, and its count whenever the league or the
   // "You are" team changes.

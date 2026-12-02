@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Stats &middot; Fantasy Football</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon.png">
@@ -164,6 +164,7 @@ div.panel-note > p:last-child { margin-bottom: 0; }
 </style>
 <!-- The ESPN tabs (extension): does nothing unless framed by ESPN as ?embed=espn. -->
 <script src="js/espn-embed-boot.js"></script>
+<script type="module" src="js/sections.js"></script>
 </head>
 <body>
 
@@ -172,17 +173,20 @@ div.panel-note > p:last-child { margin-bottom: 0; }
     <a class="brand" href="leagues.html">Fantasy Football</a>
     <nav>
       <a href="index.html">Home</a>
-      <a href="stats.html" class="active" aria-current="page">Stats</a>
-      <a href="analysis.html">Analysis</a>
-      <a href="schedule.html">Schedule</a>
-      <a href="playoffs.html">Playoffs</a>
-      <a href="waivers.html">Players</a>
+      <a href="analysis.html">Team</a>
       <a href="trade.html">Trade</a>
-      <a href="decisions.html">Decisions</a>
-      <a href="draft.html">Draft</a>
-      <a href="summary.html">Summary</a>
+      <a href="waivers.html">Players</a>
+      <a href="stats.html" class="here">League</a>
     </nav>
   </div>
+  <nav class="subnav" aria-label="League pages">
+    <div class="wrap wide">
+      <a href="stats.html" class="active" aria-current="page">Stats</a>
+      <a href="schedule.html">Schedule</a>
+      <a href="playoffs.html">Playoffs</a>
+      <a href="summary.html">Summary</a>
+    </div>
+  </nav>
 </header>
 
 
@@ -194,6 +198,8 @@ div.panel-note > p:last-child { margin-bottom: 0; }
 
   <h1>League Stats <span id="modeBadge" class="badge demo">Demo</span></h1>
   <p class="sub" id="pageSub">Showing generated sample data so you can see the layout with a full season in it.</p>
+
+  <div class="sec-chips" aria-label="Stats sections"></div>
 
   <section class="panel">
     <h2>Data source</h2>
@@ -216,12 +222,12 @@ div.panel-note > p:last-child { margin-bottom: 0; }
        paints each panel by id — so the only thing holding the order is the
        markup, and tests/stats-order.mjs reads the headings back to prove it. -->
 
-  <section class="panel">
+  <section class="panel" data-section="Standings">
     <h2>Season at a glance</h2>
     <div class="stat-row" id="glance"></div>
   </section>
 
-  <section class="panel">
+  <section class="panel" data-section="Standings">
     <h2>Standings &amp; season totals</h2>
     <p class="lede">Record, scoring, luck and skill per team. Tap a heading for its meaning; a tap also sorts.</p>
     <div class="table-scroll"><table id="mainTable">
@@ -269,7 +275,7 @@ div.panel-note > p:last-child { margin-bottom: 0; }
     </details>
   </section>
 
-  <section class="panel" id="panelWeekGrid">
+  <section class="panel" data-section="Weeks" id="panelWeekGrid">
     <h2>Week by week</h2>
     <p class="lede">Every team&rsquo;s weeks side by side, in whole points. Pick what to show.</p>
     <div class="row mb-12">
@@ -309,7 +315,7 @@ div.panel-note > p:last-child { margin-bottom: 0; }
        Schedule luck keeps its place in Tim's order; the two new boxes follow
        it. -->
   <div class="panel-row three">
-    <section class="panel" id="panelOppProj">
+    <section class="panel" data-section="Outlook" id="panelOppProj">
       <h2>Schedule luck &mdash; rest of season<span id="oppProjSpan"></span></h2>
       <p class="lede">Each team&rsquo;s average projected opponent over the weeks still to play, easiest first. The last figure is the gap from the league average: + is easier.</p>
       <div id="oppProjChart"></div>
@@ -320,7 +326,7 @@ div.panel-note > p:last-child { margin-bottom: 0; }
       </details>
     </section>
 
-    <section class="panel" id="panelStrength">
+    <section class="panel" data-section="Outlook" id="panelStrength">
       <h2>Roster strength<span id="strengthSpan"></span></h2>
       <p class="lede">Best lineup, averaged over weeks left.</p>
       <!-- PLAYOFFS (Tim, 2026-11-29: "make the roster strenght have a switch
@@ -341,7 +347,7 @@ div.panel-note > p:last-child { margin-bottom: 0; }
       </details>
     </section>
 
-    <section class="panel" id="panelProjDiff">
+    <section class="panel" data-section="Outlook" id="panelProjDiff">
       <h2>Future proj diff<span id="projDiffSpan"></span></h2>
       <p class="lede">Projection minus each opponent&rsquo;s, averaged.</p>
       <div id="projDiffChart"></div>
@@ -358,7 +364,7 @@ div.panel-note > p:last-child { margin-bottom: 0; }
        Under the three bars, in a row of its own so ESPN's projections can sit
        beside it. js/win-sources.js. -->
   <div class="panel-row">
-    <section class="panel" id="panelWins">
+    <section class="panel" data-section="Standings" id="panelWins">
       <h2>Where wins come from</h2>
       <p class="lede" id="winLede">Wins above average, by source.</p>
       <div class="table-scroll" id="winScroll"><table id="winTable">
@@ -377,7 +383,7 @@ div.panel-note > p:last-child { margin-bottom: 0; }
     </section>
     <!-- ESPN'S PROJECTIONS (same ask, phase F). The three views sit in one grid
          cell, so pressing the switch moves nothing. js/proj-accuracy-page.js. -->
-    <section class="panel" id="panelProjAcc">
+    <section class="panel" data-section="Projections" id="panelProjAcc">
       <h2>ESPN&rsquo;s projections</h2>
       <p class="lede" id="paLede">Scored minus projected, rostered players only.</p>
       <div id="paBody">
@@ -410,7 +416,7 @@ div.panel-note > p:last-child { margin-bottom: 0; }
     </section>
   </div>
 
-  <section class="panel" id="panelEarly" hidden>
+  <section class="panel" data-section="Projections" id="panelEarly" hidden>
     <h2>Early season</h2>
     <p class="lede" id="earlyNote"></p>
     <div class="chart" id="chartLeagueBox"></div>
@@ -468,7 +474,7 @@ div.panel-note > p:last-child { margin-bottom: 0; }
        in the markup, stacked in one cell, so the taller one holds the space
        and swapping them moves nothing. -->
   <div class="panel-row">
-    <section class="panel" id="panelWeekly">
+    <section class="panel" data-section="Weeks" id="panelWeekly">
       <h2>Weekly scores</h2>
       <p class="lede">Every team&rsquo;s score, week by week. Tap a team in the legend to pick out its line.</p>
       <div class="row mb-12">
@@ -481,7 +487,7 @@ div.panel-note > p:last-child { margin-bottom: 0; }
       </div>
       <div class="chart" id="chartWeekly"></div>
     </section>
-    <section class="panel" id="panelLuck">
+    <section class="panel" data-section="Weeks" id="panelLuck">
       <h2>Weekly luck &mdash; actual minus projected</h2>
       <div class="lede-swap">
         <p class="lede" id="luckLedeWeek">Each week&rsquo;s score minus its projection. Above the line means the team beat its projection that week.</p>
@@ -507,12 +513,12 @@ div.panel-note > p:last-child { margin-bottom: 0; }
   </div>
 
   <div class="panel-row">
-    <section class="panel">
+    <section class="panel" data-section="Weeks">
       <h2>Score distribution</h2>
       <p class="lede" id="distNote">Every team&rsquo;s weekly score, in ten-point buckets.</p>
       <div class="chart" id="chartDist"></div>
     </section>
-    <section class="panel">
+    <section class="panel" data-section="Projections">
       <h2>Projection accuracy</h2>
       <p class="lede">How often the higher projection won, split by how big the projected margin was.</p>
       <div class="table-scroll"><table id="accuracyTable">
@@ -545,7 +551,7 @@ div.panel-note > p:last-child { margin-bottom: 0; }
        figures only; what they mean is behind the toggle too. The group chips
        are drawn by charts.js under the chart. -->
   <div class="panel-row">
-    <section class="panel" id="panelFitTeams">
+    <section class="panel" data-section="Projections" id="panelFitTeams">
       <h2>Projected vs actual &mdash; teams</h2>
       <div class="row spread fit-head">
       <div class="dg-ctl">
@@ -564,7 +570,7 @@ div.panel-note > p:last-child { margin-bottom: 0; }
         <div class="panel-note" id="fitTeamsNote"></div>
       </details>
     </section>
-    <section class="panel" id="panelFitPlayers">
+    <section class="panel" data-section="Projections" id="panelFitPlayers">
       <h2>Projected vs actual &mdash; players</h2>
       <div class="row spread fit-head">
       <div class="dg-ctl">
@@ -597,7 +603,7 @@ div.panel-note > p:last-child { margin-bottom: 0; }
        pressing the switch moves nothing. Team is the LAST column so the three
        numbers are on a phone's screen and the team scrolls into view. No lede, as on the two graphs above:
        the axes and columns are labelled and the rest is behind the toggle. -->
-  <section class="panel" id="panelPreNow" hidden>
+  <section class="panel" data-section="Projections" id="panelPreNow" hidden>
     <h2>Preseason vs now &mdash; players</h2>
     <div class="row fit-head pvn-head">
       <div class="ctl pvn-pos">
@@ -657,7 +663,7 @@ div.panel-note > p:last-child { margin-bottom: 0; }
     </details>
   </section>
 
-  <section class="panel" id="panelBox">
+  <section class="panel" data-section="Weeks" id="panelBox">
     <h2>Score spread by team</h2>
     <p class="lede">How much each team&rsquo;s score moves week to week. The box is its middle half of weeks; the line is its median.</p>
     <p class="panel-note warn-line" id="boxEarly" hidden></p>
