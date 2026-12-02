@@ -1,0 +1,32 @@
+play_id,game_id,season,season_type,week,posteam,yardline_100,play_type,rush_attempt,pass_attempt,sack,two_point_attempt,qb_kneel,qb_spike,rusher_player_id,receiver_player_id,desc
+815,2026_12_ATL_MIN,2026,REG,12,ATL,17,run,1,0,0,0,0,0,00-0041129,,"(1:25) 38-J.Miller left end to MIN 18 for -1 yards (55-E.Wilson, 90-T.Ingram-Dawkins)."
+837,2026_12_ATL_MIN,2026,REG,12,ATL,18,pass,0,1,0,0,0,0,,00-0037238,(:42) (Shotgun) 74-A.Vorhees reported in as eligible. 9-M.Penix pass short right to 5-D.London to MIN 9 for 9 yards (7-B.Murphy).
+884,2026_12_ATL_MIN,2026,REG,12,ATL,9,run,1,0,0,0,0,0,00-0039917,,(15:00) 9-M.Penix up the middle to MIN 4 for 5 yards (0-I.Pace).
+913,2026_12_ATL_MIN,2026,REG,12,ATL,4,run,1,0,0,0,0,0,00-0038542,,(14:21) 7-B.Robinson right end to MIN 3 for 1 yard (0-I.Pace; 55-E.Wilson).
+935,2026_12_ATL_MIN,2026,REG,12,ATL,3,run,1,0,0,0,0,0,00-0038542,,"(13:41) 7-B.Robinson left end for 3 yards, TOUCHDOWN."
+958,2026_12_ATL_MIN,2026,REG,12,ATL,15,extra_point,0,0,0,0,0,0,,,"39-J.Moody extra point is GOOD, Center-49-L.McCullough, Holder-16-J.Bailey."
+2295,2026_12_ATL_MIN,2026,REG,12,ATL,11,run,1,0,0,0,0,0,00-0039917,,(13:10) (Shotgun) 9-M.Penix scrambles right tackle to MIN 8 for 3 yards (55-E.Wilson; 22-H.Smith).
+2317,2026_12_ATL_MIN,2026,REG,12,ATL,8,run,1,0,0,0,0,0,00-0038542,,(12:31) 7-B.Robinson up the middle to MIN 4 for 4 yards (97-D.Orange; 43-A.Van Ginkel).
+2339,2026_12_ATL_MIN,2026,REG,12,ATL,4,run,1,0,0,0,0,0,00-0038542,,(11:48) 74-A.Vorhees reported in as eligible. 7-B.Robinson left tackle to MIN 2 for 2 yards (44-J.Metellus).
+2372,2026_12_ATL_MIN,2026,REG,12,ATL,2,run,1,0,0,0,0,0,00-0039917,,(11:05) 9-M.Penix left guard to MIN 1 for 1 yard (0-I.Pace).
+2394,2026_12_ATL_MIN,2026,REG,12,ATL,1,run,1,0,0,0,0,0,00-0039917,,"(10:25) 9-M.Penix up the middle for 1 yard, TOUCHDOWN."
+2417,2026_12_ATL_MIN,2026,REG,12,ATL,15,extra_point,0,0,0,0,0,0,,,"39-J.Moody extra point is GOOD, Center-49-L.McCullough, Holder-16-J.Bailey."
+281,2026_12_PHI_DAL,2026,REG,12,DAL,25,no_play,0,0,0,0,0,0,,,"(11:22) (Shotgun) 4-D.Prescott scrambles right end to PHI 11 for 14 yards (11-J.Campbell). PENALTY on DAL-78-T.Steele, Offensive Holding, 10 yards, enforced at PHI 25 - No Play."
+339,2026_12_PHI_DAL,2026,REG,12,DAL,7,run,1,0,0,0,0,0,00-0036997,,(10:12) 33-J.Williams right tackle to PHI 3 for 4 yards (52-J.Greenard).
+361,2026_12_PHI_DAL,2026,REG,12,DAL,3,run,1,0,0,0,0,0,00-0036997,,(9:37) (Shotgun) 33-J.Williams up the middle to PHI 1 for 2 yards (95-T.Robinson; 29-M.Epps).
+383,2026_12_PHI_DAL,2026,REG,12,DAL,1,run,1,0,0,0,0,0,00-0036997,,"(8:53) 77-B.Jones reported in as eligible. 33-J.Williams left guard for 1 yard, TOUCHDOWN."
+413,2026_12_PHI_DAL,2026,REG,12,DAL,15,extra_point,0,0,0,0,0,0,,,"17-B.Aubrey extra point is GOOD, Center-44-T.Sieg, Holder-5-B.Anger."
+969,2026_12_PHI_DAL,2026,REG,12,DAL,15,extra_point,0,0,0,0,0,0,,,"17-B.Aubrey extra point is GOOD, Center-44-T.Sieg, Holder-5-B.Anger."
+1727,2026_12_PHI_DAL,2026,REG,12,DAL,12,run,1,0,0,0,0,0,00-0036997,,"(5:13) 33-J.Williams right guard for 12 yards, TOUCHDOWN."
+1750,2026_12_PHI_DAL,2026,REG,12,DAL,15,extra_point,0,0,0,0,0,0,,,"17-B.Aubrey extra point is GOOD, Center-44-T.Sieg, Holder-5-B.Anger."
+2153,2026_12_PHI_DAL,2026,REG,12,DAL,1,run,1,0,0,0,0,0,00-0036997,,"(1:01) 77-B.Jones reported in as eligible. 33-J.Williams up the middle to PHI 2 for -1 yards (95-T.Robinson, 54-J.Trotter)."
+2189,2026_12_PHI_DAL,2026,REG,12,DAL,2,pass,0,1,0,0,0,0,,00-0036358,(:20) (Shotgun) 4-D.Prescott pass incomplete short right to 88-C.Lamb.
+2219,2026_12_PHI_DAL,2026,REG,12,DAL,2,no_play,0,0,0,0,0,0,,,"(:16) (Shotgun) 4-D.Prescott pass short right to 89-B.Spann-Ford for 2 yards, TOUCHDOWN NULLIFIED by Penalty. PENALTY on DAL-88-C.Lamb, Offensive Pass Interference, 10 yards, enforced at PHI 2 - No Play."
+2256,2026_12_PHI_DAL,2026,REG,12,DAL,12,pass,0,1,0,0,0,0,,00-0036997,"(:12) (Shotgun) 4-D.Prescott pass short right to 33-J.Williams for 12 yards, TOUCHDOWN."
+2289,2026_12_PHI_DAL,2026,REG,12,DAL,15,extra_point,0,0,0,0,0,0,,,"17-B.Aubrey extra point is GOOD, Center-44-T.Sieg, Holder-5-B.Anger."
+3522,2026_12_PHI_DAL,2026,REG,12,DAL,18,run,1,0,0,0,0,0,00-0036997,,(10:57) 77-B.Jones reported in as eligible. 33-J.Williams left tackle to PHI 14 for 4 yards (24-A.Mukuba).
+3546,2026_12_PHI_DAL,2026,REG,12,DAL,14,run,1,0,0,0,0,0,00-0033077,,"(10:19) 4-D.Prescott scrambles left end for 14 yards, TOUCHDOWN."
+3574,2026_12_PHI_DAL,2026,REG,12,DAL,15,no_play,0,0,0,0,0,0,,,"(Kick formation) PENALTY on DAL-56-C.Beebe, False Start, 5 yards, enforced at PHI 15 - No Play."
+3600,2026_12_PHI_DAL,2026,REG,12,DAL,20,extra_point,0,0,0,0,0,0,,,"17-B.Aubrey extra point is GOOD, Center-44-T.Sieg, Holder-5-B.Anger."
+4183,2026_12_PHI_DAL,2026,REG,12,DAL,25,pass,0,1,0,0,0,0,,00-0038738,(4:14) (Shotgun) 4-D.Prescott pass short right to 30-H.Luepke to PHI 22 for 3 yards (54-J.Trotter).
+4208,2026_12_PHI_DAL,2026,REG,12,DAL,22,field_goal,0,0,0,0,0,0,,,"(3:27) 17-B.Aubrey 40 yard field goal is No Good, Wide Left, Center-44-T.Sieg, Holder-5-B.Anger."

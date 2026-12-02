@@ -276,7 +276,10 @@ ok(withNav === grouped.length + OUTSIDE.length, 'every page in the map carries t
   ok(/body \{ padding-bottom: calc\(var\(--tabbar-h\) \+ var\(--sp-5\)\); \}/.test(flat), 'app.css: the page’s bottom padding holds the bar’s height');
   ok(/body \.tipcard\.sheet, body \.tipsheet, body \.dr-pop\.sheet, body \.wkx-float\.sheet, body \.wi-sheet \{ bottom: var\(--tabbar-h\); \}/.test(flat),
     'app.css: every bottom sheet sits on the bar, not under it');
-  ok(/:root:not\(:has\(header\.site nav\)\), html\.espn-embed \{ --tabbar-h: 0px; \}/.test(flat), 'app.css: no bar, no room held: the main menu and the ESPN embed');
+  // Not `:root:not(:has(header.site nav))`: in WebKit that left <body> with no
+  // custom properties on Stats and Trade (2026-12-01), so each says it itself.
+  ok(/html\.espn-embed \{ --tabbar-h: 0px; \}/.test(flat) && !/:root:not\(:has\(/.test(flat), 'app.css: no bar, no room held: the ESPN embed (and no :root:has rule)');
+  ok(/:root \{ --tabbar-h: 0px; \}/.test(fs.readFileSync(path.join(REPO, 'leagues.html'), 'utf8')), 'leagues.html: no bar, no room held: the main menu');
   const sub = rule('header.site nav.subnav .wrap');
   ok(/grid-auto-columns: minmax\(0, 1fr\);/.test(flat) && sub.length > 0, 'app.css: the second row is equal parts on a phone, never a sideways scroll');
   ok(!/header\.site nav[^{]*\{[^}]*overflow-x: auto/.test(flat), 'app.css: no header nav scrolls sideways');
