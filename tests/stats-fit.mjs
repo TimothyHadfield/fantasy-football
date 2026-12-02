@@ -533,11 +533,26 @@ eq(generateDemoSchedule().weeks.length >= 13, true, 'sanity: the demo schedule c
   const name = rule('#weeklyTable .name');
   ok(/width:\s*100%/.test(name) && px(name, 'max-width') >= 56 && px(name, 'max-width') <= 72,
     'phone: its name column takes what is left, down to a floor that six weeks leave room for', name);
-  ok(/display:\s*flex/.test(rule('#weeklyMetric')) && /flex-wrap:\s*wrap/.test(rule('#weeklyMetric')) &&
-    /flex:\s*1 1/.test(rule('#weeklyMetric button')),
-    'phone: the measure buttons share their last row, no empty cell', rule('#weeklyMetric'));
+  // REDESIGN 2026-12-01 (docs/redesign-plan.md, Stats: "seven buttons in two
+  // rows -> one select on the phone"). The buttons are hidden on the phone and
+  // one select with the same seven measures shows instead; on a laptop the
+  // select is hidden and the buttons are as they were.
+  ok(/display:\s*none/.test(rule('#weeklyMetric')) && /display:\s*flex/.test(rule('#weeklyMeasureWrap')) &&
+    /display:\s*none/.test((wide.match(/#weeklyMeasureWrap\s*\{([^}]*)\}/) || ['', ''])[1]),
+    'phone: one measure select in place of the seven buttons; laptop: the buttons', rule('#weeklyMetric'));
   ok(!/#weeklyTable|#weeklyMetric/.test(wide), 'and none of it applies at laptop width');
   eq(all($('weeklyMetric'), 'button').length, 7, 'seven measures to lay out');
+  eq(all($('weeklyMeasure'), 'option').map((o) => o.getAttribute('value')).join(','),
+    all($('weeklyMetric'), 'button').map((b) => b.getAttribute('data-metric')).join(','),
+    'the select offers the same seven measures, in the same order');
+  // And it is the same choice: picking Margin in the select presses Margin,
+  // and pressing a button moves the select.
+  const onBtn = () => (all($('weeklyMetric'), 'button').find((b) => b.classList.contains('on')) || {}).dataset?.metric;
+  setSel('weeklyMeasure', 'actualDiff');
+  eq(onBtn(), 'actualDiff', 'the select presses the matching button');
+  press($('weeklyMetric').querySelector('button[data-metric="actual"]'));
+  eq(onBtn(), 'actual', 'a button press is the choice');
+  eq($('weeklyMeasure').value, 'actual', 'and the select follows it');
   ok($('weeklyTable').closest('.table-scroll'), 'past six weeks the table scrolls inside its own box');
 }
 

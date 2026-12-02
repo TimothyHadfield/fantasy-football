@@ -112,6 +112,20 @@ td[data-wk], td[data-wkavg], td.name[data-team], tfoot td[data-week],
 #mainTable td[data-cell]:focus-visible, td[data-team]:focus-visible, td[data-week]:focus-visible, #accuracyTable td[data-acc]:focus-visible,
 #glance .stat[data-glance]:focus-visible, .fit-stats .stat:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 
+/* Redesign 2026-12-01. The pickers row holds the page line and My team on one
+   line, label beside its select. The phone's measure select is phone-only. */
+.st-head { display: flex; align-items: center; gap: var(--sp-2) var(--sp-3); margin: 0 0 var(--sp-2); }
+/* 40px under a finger, as in .controls (app.css): it shares a line. */
+@media (hover: none) { .st-team select { min-height: 40px; height: 40px; padding-top: 0; padding-bottom: 0; line-height: 40px; } }
+.st-head > h1 { margin: 0; flex: none; }
+.st-bar { margin: 0 0 0 auto; align-items: center; flex-wrap: nowrap; min-width: 0; }
+.st-team { flex-direction: row; align-items: center; gap: var(--sp-2); min-width: 0; }
+.st-team .ctl-label { margin: 0; white-space: nowrap; }
+.st-team select { min-width: 0; max-width: 220px; }
+.page-foot > .sub { margin: 0; flex: 1 1 100%; font-size: var(--fs-2); }
+#weeklyMeasureWrap { display: none; flex-direction: row; align-items: center; gap: var(--sp-2); }
+#weeklyMeasureWrap .ctl-label { margin: 0; }
+
 /* ------------------------------------------------------------------- phone
    Five things on one line — rank, team, bar, value, gap — and the bar is the
    only one that can be squeezed to nothing while the row still looks intact,
@@ -138,10 +152,15 @@ td[data-wk], td[data-wkavg], td.name[data-team], tfoot td[data-week],
      table scrolls inside its own box, as every wide table here does. */
   #weeklyTable th, #weeklyTable td { padding-left: 2px; padding-right: 2px; }
   #weeklyTable .name { width: 100%; max-width: 64px; padding-left: 0; }
-  /* Seven measures on a four-wide grid left an empty grey eighth cell. Wrapped
-     as a flex row instead, whatever lands on the last line shares all of it. */
-  #weeklyMetric { display: flex; flex-wrap: wrap; }
-  #weeklyMetric button { flex: 1 1 72px; }
+  /* Seven measures were two rows of buttons on a phone; one select instead
+     (redesign 2026-12-01). The buttons stay in the page for a laptop. */
+  #weeklyMetric { display: none; }
+  #weeklyMeasureWrap { display: flex; flex: 1 1 100%; }
+
+  /* My team shares the title's line; the select takes what is left of it. */
+  .st-head > .st-bar { flex: 1 1 auto; justify-content: flex-end; }
+  .st-bar > .st-team { flex: 0 1 auto; }
+  .st-team select { width: auto; flex: 1 1 auto; max-width: 160px; }
 }
 
 /* ------------------------------------------------------- reading aids
@@ -196,25 +215,21 @@ div.panel-note > p:last-child { margin-bottom: 0; }
   <div id="connBar"></div>
 
 
-  <h1>League Stats <span id="modeBadge" class="badge demo">Demo</span></h1>
-  <p class="sub" id="pageSub">Showing generated sample data so you can see the layout with a full season in it.</p>
-
-  <div class="sec-chips" aria-label="Stats sections"></div>
-
-  <section class="panel">
-    <h2>Data source</h2>
-    <div class="row spread">
-      <div class="segmented" id="sourceToggle">
-        <button type="button" data-src="demo" class="on">Demo data</button>
-        <button type="button" data-src="live">My ESPN league</button>
-      </div>
-      <div class="form-select">
-        <label for="highlightTeam">My team</label>
+  <!-- TITLE AND PICKERS ROW (redesign 2026-12-01): My team sits on the title's
+       line, so the first panel starts high on a phone. The page line (league,
+       season, weeks played) and Demo / My ESPN league are in .page-foot at the
+       bottom, same ids. -->
+  <div class="st-head">
+    <h1>League Stats <span id="modeBadge" class="badge demo">Demo</span></h1>
+    <div class="page-bar st-bar">
+      <div class="ctl st-team">
+        <label class="ctl-label" for="highlightTeam">My team</label>
         <select id="highlightTeam"></select>
       </div>
     </div>
-    <div id="sourceStatus" class="panel-note"></div>
-  </section>
+  </div>
+
+  <div class="sec-chips" aria-label="Stats sections"></div>
 
   <!-- PANEL ORDER IS TIM'S, 2026-09-17, most useful first: Season at a glance,
        Standings & season totals, Week by week, then everything else in the order
@@ -229,7 +244,7 @@ div.panel-note > p:last-child { margin-bottom: 0; }
 
   <section class="panel" data-section="Standings">
     <h2>Standings &amp; season totals</h2>
-    <p class="lede">Record, scoring, luck and skill per team. Tap a heading for its meaning; a tap also sorts.</p>
+    <p class="lede">Record, scoring, luck and skill per team.</p>
     <div class="table-scroll"><table id="mainTable">
       <thead>
         <!-- Group row. Deliberately NOT sticky and NOT data-sort: sortable.js
@@ -271,14 +286,29 @@ div.panel-note > p:last-child { margin-bottom: 0; }
     <p class="table-status" id="mainTableStatus"></p>
     <details class="explain">
       <summary>What the columns mean</summary>
+      <p class="panel-note">Tap a heading for its meaning; a tap also sorts.</p>
       <div class="panel-note" id="mainTableNote"></div>
     </details>
   </section>
 
   <section class="panel" data-section="Weeks" id="panelWeekGrid">
     <h2>Week by week</h2>
-    <p class="lede">Every team&rsquo;s weeks side by side, in whole points. Pick what to show.</p>
-    <div class="row mb-12">
+    <p class="lede">Every team&rsquo;s weeks side by side, in whole points.</p>
+    <!-- Seven buttons on a laptop; one select on the phone (same choice, kept
+         in step by js/stats-page.js "the phone's measure picker"). -->
+    <div class="controls">
+      <div class="ctl" id="weeklyMeasureWrap">
+        <label class="ctl-label" for="weeklyMeasure">Show</label>
+        <select id="weeklyMeasure">
+          <option value="actual" selected>Actual</option>
+          <option value="projected">Projected</option>
+          <option value="luck">Luck</option>
+          <option value="luckProj">Act&minus;Proj</option>
+          <option value="luckOpp">Opp scoring</option>
+          <option value="luckClose">Close game</option>
+          <option value="actualDiff">Margin</option>
+        </select>
+      </div>
       <div class="segmented" id="weeklyMetric">
         <button type="button" data-metric="actual" class="on">Actual</button>
         <button type="button" data-metric="projected">Projected</button>
@@ -314,14 +344,19 @@ div.panel-note > p:last-child { margin-bottom: 0; }
        column floor so they share a line on a laptop; on a phone they stack.
        Schedule luck keeps its place in Tim's order; the two new boxes follow
        it. -->
-  <div class="panel-row three">
+  <!-- A finished season leaves all three boxes below with nothing but "No
+       weeks left to play.": then this one quiet line shows instead of the row
+       (js/stats-page.js "one quiet line for a finished season"). -->
+  <p class="empty-line" id="outlookDone" data-section="Outlook" hidden>Rest of season: no weeks left to play.</p>
+  <div class="panel-row three" id="outlookRow">
     <section class="panel" data-section="Outlook" id="panelOppProj">
       <h2>Schedule luck &mdash; rest of season<span id="oppProjSpan"></span></h2>
-      <p class="lede">Each team&rsquo;s average projected opponent over the weeks still to play, easiest first. The last figure is the gap from the league average: + is easier.</p>
+      <p class="lede">Average projected opponent, weeks left. + is easier.</p>
       <div id="oppProjChart"></div>
       <p class="panel-note" id="oppProjWarn" hidden></p>
       <details class="explain">
         <summary>How this works</summary>
+        <p class="panel-note">Each team&rsquo;s average projected opponent over the weeks still to play, easiest first. The last figure is the gap from the league average: + is easier.</p>
         <div class="panel-note" id="oppProjNote"></div>
       </details>
     </section>
@@ -420,10 +455,13 @@ div.panel-note > p:last-child { margin-bottom: 0; }
     <h2>Early season</h2>
     <p class="lede" id="earlyNote"></p>
     <div class="chart" id="chartLeagueBox"></div>
-    <p class="panel-note">
-      Every score so far as one box: what a normal week looks like, before there
-      is enough season to split it by team.
-    </p>
+    <details class="explain">
+      <summary>How this works</summary>
+      <p class="panel-note">
+        Every score so far as one box: what a normal week looks like, before there
+        is enough season to split it by team.
+      </p>
+    </details>
   </section>
 
   <!-- The five charts and the accuracy table pair off two to a line (Tim,
@@ -476,8 +514,8 @@ div.panel-note > p:last-child { margin-bottom: 0; }
   <div class="panel-row">
     <section class="panel" data-section="Weeks" id="panelWeekly">
       <h2>Weekly scores</h2>
-      <p class="lede">Every team&rsquo;s score, week by week. Tap a team in the legend to pick out its line.</p>
-      <div class="row mb-12">
+      <p class="lede">Every team&rsquo;s score, week by week.</p>
+      <div class="controls">
         <div class="segmented seg-sm" id="scoresView" role="group" aria-label="Weekly scores, shown as">
           <button type="button" data-view="week" class="on" aria-pressed="true">Per week</button>
           <button type="button" data-view="total" aria-pressed="false">Running total</button>
@@ -486,14 +524,15 @@ div.panel-note > p:last-child { margin-bottom: 0; }
         </div>
       </div>
       <div class="chart" id="chartWeekly"></div>
+      <p class="key-line">Tap a name to pick out its line.</p>
     </section>
     <section class="panel" data-section="Weeks" id="panelLuck">
       <h2>Weekly luck &mdash; actual minus projected</h2>
       <div class="lede-swap">
-        <p class="lede" id="luckLedeWeek">Each week&rsquo;s score minus its projection. Above the line means the team beat its projection that week.</p>
-        <p class="lede" id="luckLedeTotal" aria-hidden="true">Luck for the season so far, after each week. Above zero means the season has broken your way.</p>
+        <p class="lede" id="luckLedeWeek">Each week&rsquo;s score minus its projection.</p>
+        <p class="lede" id="luckLedeTotal" aria-hidden="true">Luck for the season so far, after each week.</p>
       </div>
-      <div class="row mb-12">
+      <div class="controls">
         <div class="segmented seg-sm" id="luckView" role="group" aria-label="Weekly luck, shown as">
           <button type="button" data-view="week" class="on" aria-pressed="true">Per week</button>
           <button type="button" data-view="total" aria-pressed="false">Running total</button>
@@ -502,6 +541,10 @@ div.panel-note > p:last-child { margin-bottom: 0; }
       <div class="chart" id="chartLuck"></div>
       <details class="explain">
         <summary>How this works</summary>
+        <p class="panel-note">
+          Per week: above the line means the team beat its projection that week.
+          Running total: above zero means the season has broken your way.
+        </p>
         <p class="panel-note">
           Running total is the luck score as it stood after each week. Each point
           is computed from every week up to that one, not from that week alone, so
@@ -520,7 +563,7 @@ div.panel-note > p:last-child { margin-bottom: 0; }
     </section>
     <section class="panel" data-section="Projections">
       <h2>Projection accuracy</h2>
-      <p class="lede">How often the higher projection won, split by how big the projected margin was.</p>
+      <p class="lede">How often the higher projection won, by margin.</p>
       <div class="table-scroll"><table id="accuracyTable">
         <thead><tr>
           <th class="name" data-sort>Margin</th><th data-sort>Games</th>
@@ -665,7 +708,7 @@ div.panel-note > p:last-child { margin-bottom: 0; }
 
   <section class="panel" data-section="Weeks" id="panelBox">
     <h2>Score spread by team</h2>
-    <p class="lede">How much each team&rsquo;s score moves week to week. The box is its middle half of weeks; the line is its median.</p>
+    <p class="lede">How much each team&rsquo;s score moves week to week.</p>
     <p class="panel-note warn-line" id="boxEarly" hidden></p>
       <div class="dg-ctl">
         <div class="ctl"><label class="ctl-label" for="spreadView">Show</label><select id="spreadView"><option value="boxes" selected>Boxes</option><option value="dots">Dots</option></select></div>
@@ -676,6 +719,7 @@ div.panel-note > p:last-child { margin-bottom: 0; }
     <div class="chart" id="chartBox"></div>
     <details class="explain">
       <summary>How to read it</summary>
+      <p class="panel-note">The box is a team&rsquo;s middle half of weeks; the line is its median.</p>
       <div class="panel-note" id="spreadNote"></div>
       <p class="panel-note">
         Dots are outlier weeks beyond 1.5&times; the interquartile range (the width
@@ -683,6 +727,15 @@ div.panel-note > p:last-child { margin-bottom: 0; }
       </p>
     </details>
   </section>
+
+  <div class="page-foot">
+    <div class="segmented" id="sourceToggle">
+      <button type="button" data-src="demo" class="on">Demo data</button>
+      <button type="button" data-src="live">My ESPN league</button>
+    </div>
+    <div id="sourceStatus" class="panel-note"></div>
+    <p class="sub" id="pageSub">Sample season, to show the layout.</p>
+  </div>
 
 </div>
 

@@ -379,6 +379,44 @@ const WEEKS = new Map([
   card.showCard(key, $('pPlain'));
   ok(open('tipCard') && !open('statCard'), 'and the reverse');
   reset();
+
+  // THE PLAYER LAB LINK (2026-12-01, the redesign wave: "player names open the
+  // lab from the player card"). Every card for a man with an ESPN id carries
+  // one small "Player lab" link to player.html?p=<id>; what a click on the name
+  // does is unchanged (asserted above: waivers.html?player=77).
+  const labOf = () => $('tipCard').querySelector('a.tc-lab');
+  fire($('pPlain'), 'mouseover');
+  ok(labOf() && labOf().getAttribute('href') === 'player.html?p=77' && /^Player lab/.test(labOf().textContent),
+    'the hover card carries a Player lab link to player.html?p=<id>', $('tipCard').innerHTML.slice(-300));
+  ok(!$('tipCard').querySelector('.tc-actions'), '…and still no button row on a hover card');
+  // Moving onto the card (the link, or the card once it is held) keeps it open.
+  const e1 = new window.Event('mouseout', { bubbles: true });
+  e1.relatedTarget = labOf();
+  $('pPlain').dispatchEvent(e1);
+  ok(open('tipCard'), 'moving from the name onto the card keeps the card open');
+  await new Promise((r) => setTimeout(r, 700));
+  ok($('tipCard').classList.contains('tc-held'), 'a card rested on for a moment is held (it can be moved into)');
+  const e2 = new window.Event('mouseleave', { bubbles: false });
+  e2.relatedTarget = host;
+  $('tipCard').dispatchEvent(e2);
+  ok(!open('tipCard') && !$('tipCard').classList.contains('tc-held'), 'leaving the held card closes it');
+  // A quick pass does not hold it: a sweep down a column is unchanged.
+  fire($('pPlain'), 'mouseover');
+  fire($('pPlain'), 'mouseout');
+  ok(!open('tipCard'), 'moving off the name to the page still closes it at once');
+  await new Promise((r) => setTimeout(r, 700));
+  ok(!$('tipCard').classList.contains('tc-held'), '…and a closed card is never held later');
+  coarse = true;
+  fire($('pGo'), 'click');
+  const sheetLab = $('tipCard').querySelector('.tc-actions a.tc-lab');
+  ok(sheetLab && sheetLab.getAttribute('href') === 'player.html?p=77', 'the sheet carries it in its button row', $('tipCard').innerHTML.slice(-400));
+  ok($('tipCard').querySelector('.tc-actions a.tc-open')?.getAttribute('href') === 'waivers.html?player=77', '…beside the name’s own link, unchanged');
+  const bare = card.registerRun({ ident: 'No Id · K' }, 'home');
+  card.hideTip();
+  card.showCard(bare, $('pPlain'), { sheet: true });
+  ok(!$('tipCard').querySelector('a.tc-lab'), 'a man with no ESPN id gets no lab link');
+  coarse = false;
+  reset();
 }
 
 // ================================================= the player card's Value

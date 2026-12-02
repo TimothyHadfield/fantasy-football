@@ -120,7 +120,7 @@
       "scenarios": 7
     },
     "stats-order.mjs": {
-      "assertions": 1208
+      "assertions": 1209
     },
     "opp-check.mjs": {
       "scenarios": 7
@@ -295,7 +295,7 @@
       "assertions": 76
     },
     "stats-fit.mjs": {
-      "assertions": 170
+      "assertions": 174
     },
     "roster-link-check.mjs": {
       "assertions": 107,
@@ -397,13 +397,16 @@
       "assertions": 242
     },
     "draft-review-check.mjs": {
-      "assertions": 654
+      "assertions": 692
     },
     "test-perfect-draft.mjs": {
       "assertions": 179
     },
     "test-draft-whatif.mjs": {
       "assertions": 58
+    },
+    "test-draft-board.mjs": {
+      "assertions": 18
     },
     "draft-whatif-check.mjs": {
       "assertions": 60

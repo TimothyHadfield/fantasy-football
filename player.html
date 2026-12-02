@@ -44,13 +44,17 @@
 
   <div class="lab-top">
     <h1>Player lab <span id="modeBadge" class="badge demo">Demo</span></h1>
+  </div>
+  <p class="sub" id="pageSub">A generated sample league.</p>
+
+  <!-- The page's picker (the shell's .page-bar). -->
+  <div class="page-bar">
     <div class="pa-find lab-find">
       <input id="labFind" type="search" placeholder="Search a player" autocomplete="off"
              aria-label="Search a player" role="combobox" aria-expanded="false" aria-controls="labList">
       <ul class="pa-list" id="labList" role="listbox" hidden></ul>
     </div>
   </div>
-  <p class="sub" id="pageSub">A generated sample league.</p>
 
   <!-- The player: name, team, position and his headline numbers. -->
   <section class="panel lab-hero" id="labHero">
@@ -60,14 +64,14 @@
     <p class="lab-quiet" id="labQuiet" hidden></p>
   </section>
 
-  <div class="lab-panels" id="labBody" hidden>
+  <div class="lab-panels grid-2" id="labBody" hidden>
 
     <!-- 1. Usage log -->
     <section class="panel" id="labLogPanel">
       <h2>Usage log</h2>
       <p class="lede">What he was given each week.</p>
       <div id="labLog"></div>
-      <p class="panel-note">Bar = share of his best week. Dot = did not play.</p>
+      <p class="panel-note key-line"><span>Bar = share of his best week.</span><span>Dot = did not play.</span></p>
       <details class="explain">
         <summary>How this works</summary>
         <div class="panel-note">
@@ -85,7 +89,7 @@
       <div class="lab-ubody">
         <div class="lab-tiles lab-shares lab-utiles" id="labSnapTiles"></div>
         <div id="labSnaps"></div>
-        <p class="panel-note" id="labSnapKey"></p>
+        <p class="panel-note key-line" id="labSnapKey"></p>
       </div>
       <details class="explain">
         <summary>How this works</summary>
@@ -100,9 +104,9 @@
     <section class="panel" id="labGridPanel">
       <h2>Opportunity</h2>
       <p class="lede">The busiest players at his position, week by week.</p>
-      <div class="lab-ctl"><div class="segmented" id="labGridMode"></div></div>
+      <div class="lab-ctl controls"><div class="segmented" id="labGridMode"></div></div>
       <div id="labGrid"></div>
-      <p class="panel-note" id="labGridKey"></p>
+      <p class="panel-note key-line" id="labGridKey"></p>
       <details class="explain">
         <summary>How this works</summary>
         <div class="panel-note">
@@ -122,7 +126,7 @@
         <div id="labAirBody">
           <div class="lab-tiles lab-shares lab-utiles" id="labAirTiles"></div>
           <div id="labAir"></div>
-          <p class="panel-note lab-chips">
+          <p class="panel-note key-line lab-chips">
             <span class="lab-chip lab-ts-chip"><i></i>Target share</span>
             <span class="lab-chip lab-ays-chip"><i></i>Air-yards share</span>
           </p>
@@ -145,7 +149,7 @@
       <div class="lab-ubody">
         <div class="lab-tiles lab-shares lab-utiles" id="labRzTiles"></div>
         <div id="labRz"></div>
-        <p class="panel-note lab-chips">
+        <p class="panel-note key-line lab-chips">
           <span class="lab-chip lab-rz-car-chip"><i></i>Carries</span>
           <span class="lab-chip lab-rz-tgt-chip"><i></i>Targets</span>
         </p>
@@ -173,7 +177,7 @@
       <p class="lede">Each week&rsquo;s score, split by what earned it.</p>
       <div class="lab-tiles lab-shares" id="labShares"></div>
       <div id="labSources"></div>
-      <p class="panel-note lab-chips">
+      <p class="panel-note key-line lab-chips">
         <span class="lab-chip lab-src-yards"><i></i>Yardage</span>
         <span class="lab-chip lab-src-catches"><i></i>Catches</span>
         <span class="lab-chip lab-src-tds"><i></i>Touchdowns</span>
@@ -193,7 +197,7 @@
       <h2>Boom / bust</h2>
       <p class="lede">Each score against its projection, with his usual range.</p>
       <div id="labBoom"></div>
-      <p class="panel-note" id="labBoomKey"></p>
+      <p class="panel-note key-line" id="labBoomKey"></p>
       <details class="explain">
         <summary>How this works</summary>
         <div class="panel-note">
@@ -208,7 +212,7 @@
       <h2>Efficiency</h2>
       <p class="lede">What he does with each chance, against the position&rsquo;s middle.</p>
       <div id="labEff"></div>
-      <p class="panel-note">Tick = the position&rsquo;s middle. Green above it, red below.</p>
+      <p class="panel-note key-line"><span>Tick = the position&rsquo;s middle.</span><span>Green above it, red below.</span></p>
       <details class="explain">
         <summary>How this works</summary>
         <div class="panel-note">
@@ -223,7 +227,7 @@
       <h2>Usage vs points</h2>
       <p class="lede">Touches a game against points a game.</p>
       <div id="labScatter"></div>
-      <p class="panel-note" id="labScatterKey"></p>
+      <p class="panel-note key-line" id="labScatterKey"></p>
       <details class="explain">
         <summary>How this works</summary>
         <div class="panel-note">
@@ -237,9 +241,9 @@
     <section class="panel" id="labRadarPanel">
       <h2>Compare</h2>
       <p class="lede">Rank within the position. The rim is first.</p>
-      <div class="lab-ctl">
-        <div class="form-select"><label for="labCmp1">Against</label><select id="labCmp1"></select></div>
-        <div class="form-select"><label for="labCmp2">And</label><select id="labCmp2"></select></div>
+      <div class="lab-ctl controls">
+        <div class="form-select ctl"><label class="ctl-label" for="labCmp1">Against</label><select id="labCmp1"></select></div>
+        <div class="form-select ctl"><label class="ctl-label" for="labCmp2">And</label><select id="labCmp2"></select></div>
       </div>
       <div id="labRadar"></div>
       <details class="explain">
@@ -253,15 +257,15 @@
 
   </div>
 
-  <section class="panel" id="sourcePanel">
-    <h2>Data source</h2>
+  <!-- Demo / live and the credit line (the shell's .page-foot). -->
+  <div class="page-foot" id="sourcePanel">
     <div class="segmented" id="sourceToggle">
       <button type="button" data-src="demo" class="on">Demo data</button>
       <button type="button" data-src="live">My ESPN league</button>
     </div>
     <div id="sourceStatus" class="panel-note"></div>
     <p class="panel-note lab-credit" id="labCredit">Usage data: <a href="https://github.com/nflverse/nflverse-data" rel="noopener">nflverse</a> (CC-BY 4.0)<span id="labCreditAsOf"></span></p>
-  </section>
+  </div>
 
 </div>
 

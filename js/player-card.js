@@ -1353,7 +1353,77 @@ function cardNode() {
   cardEl.setAttribute('role', 'tooltip');
   cardEl.hidden = true;
   document.body.appendChild(cardEl);
+  labStyle();
+  // Leaving a HELD hover card (see `holdSoon`) closes it, unless the pointer
+  // went back to the name it came from.
+  cardEl.addEventListener('mouseleave', (e) => {
+    if (asSheet) return;
+    if (heldCell && e.relatedTarget && heldCell.contains && heldCell.contains(e.relatedTarget)) return;
+    hideTip();
+  });
   return cardEl;
+}
+
+// ------------------------------------------------------- the Player lab link
+//
+// The redesign wave (2026-12-01; docs/redesign-plan.md, "After the wave":
+// "player names open the lab from the player card"). Every card for a man ESPN
+// gives an id carries ONE small "Player lab" link to player.html?p=<id>. What a
+// click on the name does is unchanged: it still follows the card's href.
+//
+//   sheet (a finger): the link sits in the button row, between the name's own
+//         link and Close.
+//   hover (a mouse):  the link floats in the card's top-right corner. A hover
+//         card ignores the pointer (`pointer-events: none`, the flicker rule),
+//         so two things make the link reachable without changing a sweep down
+//         a column: the link itself takes the pointer, and a card the pointer
+//         has RESTED on for HOLD_MS is "held": it takes the pointer too, with
+//         an invisible bridge over the 8px gap, so you can move into it. A
+//         quick pass never holds a card, so sweeping row to row is as before.
+//
+// Its few rules are added once to <head> here because css/app.css was frozen
+// for this wave; they belong beside `.tc-actions` in app.css and can move.
+const HOLD_MS = 450;
+let holdTimer = null;
+let holdKey = null;
+let heldCell = null;
+
+/** The ESPN id behind a card: off its href (waivers.html?player=<id>), else its playerId. */
+function labIdOf({ href = null, playerId = null } = {}) {
+  const m = typeof href === 'string' ? /[?&]player=(\d+)/.exec(href) : null;
+  if (m) return m[1];
+  return playerId !== null && playerId !== undefined && /^\d+$/.test(String(playerId)) ? String(playerId) : null;
+}
+const labHref = (id) => `player.html?p=${id}`;
+
+function labStyle() {
+  if (typeof document.getElementById !== 'function' || document.getElementById('tcLabStyle')) return;
+  const head = document.head || document.querySelector('head');
+  if (!head) return;
+  const s = document.createElement('style');
+  s.id = 'tcLabStyle';
+  s.textContent =
+    '.tipcard .tc-lab{color:var(--accent-hi);font-size:var(--fs-2);font-weight:600;text-decoration:none;white-space:nowrap;pointer-events:auto}' +
+    '.tipcard .tc-lab:hover{text-decoration:underline;text-underline-offset:2px}' +
+    '.tipcard .tc-lab-float{position:absolute;top:var(--sp-3);right:var(--sp-3);line-height:1.4}' +
+    '.tipcard.tc-has-lab:not(.sheet) .tc-ident{padding-right:80px}' +
+    '.tipcard.tc-held{pointer-events:auto}' +
+    '.tipcard.tc-held::before{content:"";position:absolute;left:0;right:0;top:-10px;height:10px}' +
+    '.tipcard.tc-held.tc-above::before{top:auto;bottom:-10px}' +
+    '.tipcard.sheet .tc-lab{flex:0 0 auto;display:inline-flex;align-items:center;min-height:44px;padding:0 var(--sp-2);font-size:var(--fs-3)}';
+  head.appendChild(s);
+}
+
+/** Hold this hover card if the pointer is still on its name in a moment. */
+function holdSoon(key, cell) {
+  if (holdKey === key) return;            // already counting (or held) for this name
+  clearTimeout(holdTimer);
+  holdKey = key;
+  holdTimer = setTimeout(() => {
+    if (!cardEl || cardEl.hidden || asSheet || openKey !== key) return;
+    heldCell = cell;
+    cardEl.classList.add('tc-held');
+  }, HOLD_MS);
 }
 
 // ----------------------------------------------------------- drawing the card
@@ -1367,12 +1437,13 @@ function cardNode() {
  * from a long-press. The Close button is beside it because a sheet that can
  * only be dismissed by guessing where "outside" is is a trap.
  */
-function actionsHtml(href, openLabel = null) {
+function actionsHtml(href, openLabel = null, labId = null) {
   if (!asSheet) return '';
   const open = href
     ? `<a class="tc-open" href="${esc(href)}">${openLabel ? esc(openLabel) : 'Their next 13 weeks'} &rarr;</a>`
     : '<span class="tc-open tc-open-off">ESPN gives this man no id to look up</span>';
-  return `<div class="tc-actions">${open}<button type="button" class="tc-close">Close</button></div>`;
+  const lab = labId ? `<a class="tc-lab" href="${esc(labHref(labId))}">Player lab</a>` : '';
+  return `<div class="tc-actions">${open}${lab}<button type="button" class="tc-close">Close</button></div>`;
 }
 
 // THE RUN WRAPS; IT NEVER SCROLLS. Tim's ask, in his words: "For the preview,
@@ -1555,8 +1626,12 @@ function cardHtml({ ident, run, href, openLabel, glance, playerId, value, start 
   // The name, and right under it his Value and ESPN's Avg / Proj / rank
   // (glanceHtml). The Value is read now, as the card opens — see setValueSource.
   const head = `<div class="tc-ident">${esc(ident)}</div>${glanceHtml(projFor(glance, playerId), valueFor({ value, playerId }), start === undefined ? startFor(run, playerId) : start)}`;
-  if (!run) return `${head}${actionsHtml(href, openLabel)}`;
-  return `${head}${runBody(run, perLine(sheet))}${actionsHtml(href, openLabel)}`;
+  // The Player lab link: in the sheet's button row, or floated top-right on a
+  // hover card (last in the markup, so the card still opens with his name).
+  const labId = labIdOf({ href, playerId });
+  const float = labId && !sheet ? `<a class="tc-lab tc-lab-float" href="${esc(labHref(labId))}">Player lab</a>` : '';
+  if (!run) return `${head}${actionsHtml(href, openLabel, labId)}${float}`;
+  return `${head}${runBody(run, perLine(sheet))}${actionsHtml(href, openLabel, labId)}${float}`;
 }
 
 /**
@@ -1661,6 +1736,9 @@ export function showCard(key, cell, { sheet = false } = {}) {
   if (!data || !cell) return false;
   hidePop();                              // one card open at a time, site-wide
   const el = cardNode();
+  // Another man's card, or a sheet: not held (see `holdSoon`).
+  if (key !== openKey || sheet) { clearTimeout(holdTimer); holdKey = null; heldCell = null; el.classList.remove('tc-held'); }
+  el.classList.toggle('tc-has-lab', Boolean(labIdOf(data)));
   asSheet = sheet;                        // read by cardHtml, so set it first
   openId = data.id ?? null;
   openKey = key;
@@ -1691,7 +1769,10 @@ export function showCard(key, cell, { sheet = false } = {}) {
 
 /** Close whatever is open. */
 export function hideTip() {
-  if (cardEl) cardEl.hidden = true;
+  clearTimeout(holdTimer);
+  holdKey = null;
+  heldCell = null;
+  if (cardEl) { cardEl.hidden = true; cardEl.classList.remove('tc-held'); }
   asSheet = false;
   openId = null;
   openKey = null;
@@ -1752,6 +1833,8 @@ function placeTip(cell) {
     // for a row near the foot of a ten-team grid.
     let top = c.bottom + gap;
     if (top + t.height > vh - gap) top = Math.max(gap, c.top - t.height - gap);
+    // Which side the held card's bridge goes on (the Player lab link).
+    if (el.classList) el.classList.toggle('tc-above', top < c.top);
 
     // Left-aligned to the cell, then pulled back inside the window rather than
     // allowed to run off the right of a wide table.
@@ -1793,10 +1876,14 @@ export function wireTips(el) {
   el.addEventListener('mouseover', (e) => {
     const cell = cellOf(e);
     // A phone fires a mouseover on every tap; a hover-only cell ignores it.
-    if (cell && !asSheet && !touchSkips(cell)) showTip(cell);
+    if (cell && !asSheet && !touchSkips(cell) && showTip(cell) && !coarsePointer()) {
+      holdSoon(cell.getAttribute(TIP_ATTR), cell);
+    }
   });
   el.addEventListener('mouseout', (e) => {
     if (asSheet) return;   // a sheet is dismissed deliberately, never by drift
+    // Onto the card itself (its Player lab link, or a held card): stays open.
+    if (cardEl && e.relatedTarget && cardEl.contains(e.relatedTarget)) return;
     const cell = cellOf(e);
     // Still inside the same cell — moving onto the link within it — is not a
     // leave, and treating it as one is what makes a card flicker.

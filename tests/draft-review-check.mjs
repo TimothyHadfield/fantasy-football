@@ -725,6 +725,14 @@ const CHILDREN = {
       note: text(p.$('pastNote')),
       roster: text(p.$('rosterNote')),
       after: (() => { const prev = p.$('pastBox') && p.$('pastBox').previousElementSibling; return prev ? text(prev.querySelector('h2')) : ''; })(),
+      // Tim, 2026-12-02: the player table under the roster as soon as I have a pick, and the board by position.
+      played: playedOf(p, 'roomPlayedBox', 'roomPlayed'),
+      sameStack: Boolean(p.$('roomPlayedBox') && p.$('pastBox') && p.$('roomPlayedBox').parentElement === p.$('pastBox').parentElement),
+      counts: [...document.querySelectorAll('#posCounts span')].map(text),
+      logged: document.querySelectorAll('#pickLog .log-pick').length,
+      cells: document.querySelectorAll('#dboardGrid td.dbd-c[data-pos]').length,
+      myCells: document.querySelectorAll('#dboardGrid td.dbd-me[data-pos]').length,
+      cols: document.querySelectorAll('#dboardGrid thead th').length - 1,
     });
     // My men, off the room's own pick log (a practice draft is not stored), first pick first.
     const mine = () => [...document.querySelectorAll('#pickLog .log-pick.mine')]
@@ -2104,8 +2112,38 @@ function checkAvg(page, name, figure, said, rounds) {
     eq([r.again.calls.schedule, r.again.calls.squads, r.again.calls.loose || 0], [r.calls.schedule, r.calls.squads, r.calls.loose || 0], 'weeks: a second practice draft reads nothing again');
     eq([r.again.hidden, r.again.tiles.map((t) => t[1])], [false, ['0.0', '0.0', '0.0', '0.0', '0.0']], 'weeks: and starts from 0.0');
 
-    // POINTS EACH WEEK: only once the draft is over, the same totals as the tiles.
-    eq(r.early, null, 'weeks: no player table while the draft is on');
+    // POINTS EACH WEEK: as soon as I have a pick (Tim, 2026-12-02: "I still can't
+    // see the real week-by-week results after the draft room"; until then it
+    // showed only once the draft was over), right under the roster, the same
+    // totals as the tiles, each man's real score.
+    eq(r.early, null, 'weeks: no player table before my first pick');
+    r.steps.forEach((s, i) => {
+      ok(s.played, `weeks: mid-draft, after pick ${i + 1}, the player table shows`);
+      eq(s.sameStack, true, `weeks: after pick ${i + 1}, it sits under the roster, beside the tiles`);
+      if (!s.played) return;
+      eq(s.played.rows[0].cells.slice(2), s.tiles.slice(1).map((t) => t[1]), `weeks: after pick ${i + 1}, its team row is the tiles’ weeks`);
+      eq(s.played.rows.filter((x) => x.pid).map((x) => Number(x.pid)), s.mine, `weeks: after pick ${i + 1}, one row a man of mine, in pick order`);
+    });
+    {
+      const s = last;
+      const men = s.played ? s.played.rows.filter((x) => x.pid) : [];
+      eq(men.filter((x) => FX.finished.some((w, i) => { const l = lineOf(Number(x.pid), w); return l && x.cells[i + 2] !== l.act.toFixed(1) && x.cells[i + 2] !== 'BYE'; })).length, 0, 'weeks: mid-draft, each man’s real score each week');
+    }
+
+    // THE BOARD BY POSITION (Tim, 2026-12-02: "show a draft board or something so
+    // I can easily see how many players from each position I've already drafted").
+    const NEED = [['QB', 'QB', 1], ['RB', 'RB', 2], ['WR', 'WR', 2], ['TE', 'TE', 1], ['FLEX', null, 1], ['K', 'K', 1], ['D/ST', 'DST', 1]];
+    const countsOf = (ids) => {
+      const n = {};
+      for (const id of ids) n[pool.get(id).pos] = (n[pool.get(id).pos] || 0) + 1;
+      const flex = ['RB', 'WR', 'TE'].reduce((a, q) => a + Math.max(0, (n[q] || 0) - ({ RB: 2, WR: 2, TE: 1 })[q]), 0);
+      return NEED.map(([label, pos, need]) => `${label} ${pos ? n[pos] || 0 : flex}/${need}`);
+    };
+    eq(r.start.counts, countsOf([]), 'board: before my first pick, every position 0 of its slots');
+    r.steps.forEach((s, i) => {
+      eq(s.counts, countsOf(s.mine), `board: after pick ${i + 1}, my men by position against the slots`);
+      eq([s.cols, s.cells, s.myCells], [10, s.logged, s.mine.length], `board: after pick ${i + 1}, ten teams across, one cell a pick made, mine in my column`);
+    });
     ok(r.finish.results && r.finish.played, 'weeks: the finished practice draft shows it');
     if (r.finish.played) {
       eq(r.finish.played.rows[0].cells.slice(2), r.finish.tiles.slice(1).map((t) => t[1]), 'weeks: its team row is the tiles’ weeks');
@@ -2167,7 +2205,8 @@ function checkAvg(page, name, figure, said, rounds) {
         eq(s.tiles, want(mine, lineOfId), `follow, ${how}, ${when}: “Your weeks so far” is that roster, week by week`);
         eq(s.note, SAYS + (noneId.length ? ` No weekly numbers: ${noneId.join(', ')}.` : ''), `follow, ${how}, ${when}: the note`);
       }
-      eq(f.first.played, null, `follow, ${how}: no player table while the draft is on`);
+      // Tim, 2026-12-02: the player table while the draft is still on, not only once it is over.
+      eq(f.first.played && [f.first.played.rows.filter((x) => x.pid).map((x) => Number(x.pid)), f.first.played.rows[0].cells.slice(2)], [teamMen(teamId, 60), f.first.tiles.slice(1).map((t) => t[1])], `follow, ${how}: 60 picks in, the player table already shows my men and the tiles’ weeks`);
       eq(f.last.played && [f.last.played.rows.filter((x) => x.pid).map((x) => Number(x.pid)), f.last.played.rows[0].cells.slice(2)], [teamMen(teamId, 170), f.last.tiles.slice(1).map((t) => t[1])], `follow, ${how}: the draft over, every man of mine and the tiles’ weeks`);
       ok(teamMen(teamId, 170).length > teamMen(teamId, 60).length, `follow, ${how}: (more of them at the end than after 60 picks)`);
       // The turn line: my team's slot in ESPN's order when it is the connected

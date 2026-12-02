@@ -44,6 +44,7 @@ import { savedConfig, onConnection, coarsePointer } from './connection.js';
 import * as popCard from './pop.js';
 import * as links from './links.js';
 import { drawRoom as drawSynergy } from './synergy-draft.js';
+import { drawBoard as drawPosBoard } from './draft-board.js';
 
 const $ =(id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => (
@@ -701,6 +702,8 @@ function render() {
   renderWait();
   renderBoard();
   renderLog();
+  drawPosBoard({ drafted: state.drafted, teams: state.teams, rounds: state.rounds, slot: state.slot,
+    current: currentPick(), playerOf: playerById, cardAttr: (id) => dcard('p', id) });
   renderPast();
   askPast();
   drawSynergy({ players: state.players, mine: myPlayerIds(), available: state.board.available, teams: state.teams,
@@ -745,7 +748,7 @@ function loadPast() {
   const lg = pastLeague();
   const key = lg ? `${lg.leagueId}-${lg.season}-${state.source}` : null;
   if (key && past.key === key && (past.ready || past.loading)) return past.loading;
-  Object.assign(past, { key, league: lg, ready: false, loading: null, weeks: [], slots: [], squads: new Map(), names: null, asked: new Set() });
+  Object.assign(past, { key, league: lg, ready: false, loading: null, failed: false, weeks: [], slots: [], squads: new Map(), names: null, asked: new Set() });
   renderPast();
   if (!lg) return null;
   past.loading = (async () => {
@@ -783,7 +786,10 @@ function loadPast() {
       const lineupWeek = [...done].reverse().find((w) => (rosters.get(w) || []).length);
       const slots = draftReview.slotsFromLineups(rosters.get(lineupWeek) || []);
       Object.assign(past, { weeks: done, squads, names, slots: slots.length ? slots : ROOM_SLOTS, ready: true });
-    } catch { /* no weeks to be had: the room stays as it was */ } finally {
+    } catch {
+      // No weeks to be had: the tiles stay shut; the player table says so (`renderPast`).
+      if (past.key === key) past.failed = true;
+    } finally {
       if (past.key === key) past.loading = null;
       renderPast();
       askPast();
@@ -851,8 +857,23 @@ function renderPast() {
   const box = $('pastBox');
   if (!box) return;
   const on = past.ready && past.weeks.length > 0;
+  const have = myPlayerIds().length > 0;
   box.hidden = !on;
-  if (!on) { for (const id of ['roomPlayedBox', 'resultPlayedBox']) $(id).hidden = true; return; }
+  // THE PLAYER TABLE comes under the roster as soon as I have a pick (Tim,
+  // 2026-12-02: "I still can't see the real week-by-week results after the
+  // draft room"; it used to wait for the draft to be over). Until the weeks
+  // are in, one line says why there is no table yet.
+  const wait = !have || on ? ''
+    : past.loading ? 'Reading finished weeks…'
+    : !past.league ? 'Connect a league for real weekly points.'
+    : past.failed ? 'Couldn’t read the league’s weeks.' : '';
+  if ($('roomPlayedWait')) $('roomPlayedWait').textContent = wait;
+  if (!on) {
+    $('roomPlayed').innerHTML = '';
+    $('roomPlayedBox').hidden = !wait;
+    $('resultPlayedBox').hidden = true;
+    return;
+  }
   configure(past.league);
   const got = draftReview.playedWeeks(myPlayerIds(), pastMan, past.weeks, past.slots);
   const tile = (tag, v) => `<div class="slot"><span class="slot-tag">${esc(tag)}</span>` +
@@ -862,7 +883,7 @@ function renderPast() {
   const none = past.asking ? [] : got.without.map(playerById).filter(Boolean).map((p) => p.name);
   $('pastNote').textContent = 'Each finished week, the best lineup by projection and what it really scored.' +
     (none.length ? ` No weekly numbers: ${none.join(', ')}.` : '');
-  for (const id of ['roomPlayed', 'resultPlayed']) $(id).innerHTML = !draftIsOver() ? '' : weeksTable({
+  for (const id of ['roomPlayed', 'resultPlayed']) $(id).innerHTML = !have ? '' : weeksTable({
     ids: myPlayerIds(), weeks: past.weeks, slots: past.slots, manOf: pastMan, first: 'You',
     nameCell: (pid) => {
       const p = playerById(pid);
@@ -870,7 +891,8 @@ function renderPast() {
     },
     byeOf: (pid) => { const p = playerById(pid); return p && p.bye ? Number(p.bye) : null; },
   });
-  for (const id of ['roomPlayedBox', 'resultPlayedBox']) $(id).hidden = !draftIsOver();
+  $('roomPlayedBox').hidden = !have;
+  $('resultPlayedBox').hidden = !have || !draftIsOver();
 }
 
 // -------------------------------------------------- every player, every week
@@ -1113,6 +1135,8 @@ async function syncDraft() {
       .map((p) => ({
         playerId: p.playerId,
         overall: p.overallPickNumber,
+        // The board's columns (js/draft-board.js): ESPN's team, snake or auction.
+        teamId: p.teamId ?? null,
         mine: mineTeamId != null && Number(p.teamId) === mineTeamId,
       }));
     state.syncMode = 'live';
