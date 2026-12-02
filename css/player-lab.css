@@ -14,7 +14,8 @@
 .page-bar .lab-find { flex: 0 1 360px; margin-bottom: 0; }
 
 .lab-hero { padding-top: var(--sp-3); }
-.lab-name { font-size: var(--fs-6); line-height: 1.15; letter-spacing: -0.01em; margin: 0 0 2px; }
+/* .lab-hero in front: the shell's `.panel h2` (small capitals) would win otherwise. */
+.lab-hero .lab-name { font-size: var(--fs-6); line-height: 1.15; letter-spacing: -0.01em; text-transform: none; color: var(--text); margin: 0 0 2px; }
 .lab-meta { color: var(--dim); font-size: var(--fs-3); margin: 0 0 var(--sp-3); min-height: 1.3em; }
 .lab-quiet { color: var(--dim); font-size: var(--fs-3); margin: 0; }
 
@@ -27,6 +28,8 @@
   background-color: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r-3);
   padding: var(--sp-2) var(--sp-3); min-width: 0;
 }
+/* Labels stay in plain case: in capitals "Touches a game" no longer fits a phone tile. */
+.lab-tile .k { text-transform: none; letter-spacing: 0; }
 .lab-tile .k, .lab-tile small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lab-tile .v { display: block; font-size: var(--fs-5); line-height: 1.3; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lab-tile small { font-size: var(--fs-1); color: var(--dim); font-weight: 400; }
