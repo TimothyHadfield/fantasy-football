@@ -12,6 +12,12 @@ Last updated: 2026-12-01 (checkpoint; lines shortened that day are in full in `d
    - **F "ESPN's projections" BUILT + live** (Stats; findings and hand check in `docs/december-wave-plan.md` F). Not verified: iPhone, synced copy.
    - **Synergy Backup line FIXED (12-01, ff-backup):** 80 pairs → 12 on 1241838 (Johnson/Walker shows). Rule, the two bounded reads, counts: `docs/synergy-plan.md` "The Backup rule". Each week's NFL team is kept as `gameTeam` (wire + rosters); `proTeamId` is still today's. Old stored weeks are re-read once (also fixes the bye rule's stored zeros).
 
+**REDESIGN WAVE IN PROGRESS (started 2026-12-01 evening; the pause above is over).** Tim's ask, verbatim, and the whole plan: `docs/redesign-plan.md` (design freedom for this pass; **nothing removed**, removals only recommended to him at the end; no maths changes). Shared builder brief: `C:/Users/timha/AppData/Local/Temp/claude/wt/_fantasy_redesign_brief.md`.
+   - Integration branch **`redesign`** (pushed; the live site stays on `main` until the manager has looked at every page at 393 and 1440, then merge to main + `deploy-now.yml`).
+   - Running since ~21:00: slice 0 shell (`wt/fantasy-football-shell`, branch `rd-shell` → pushes to `redesign`), slice 7a Player lab displays 1–7 (`wt/fantasy-football-lab`, `rd-lab` → `redesign`), slice 7b nightly nflverse usage file + Action (`wt/fantasy-football-usage`, `usage-data` → pushes to **main**, new files only).
+   - Next: when slice 0 is on `redesign`, start slices 1–6 (Home + light pages, Stats, Schedule + Playoffs, Analysis, Players, Trade), at most five builders at once, each in `wt/fantasy-football-<name>` cut from `redesign`. Then: player names open the lab, 393 WebKit sweep, merge, deploy, `/checkpoint`, report to Tim with the plan's "Recommend removing" list and its questions a–f (defaults taken).
+   - All eleven older branches are merged into main (checked 12-01); their worktrees are leftovers for the weekly sweep.
+
 Read-before-touching (sections of `docs/archive/progress-2026-09-21.md` unless noted):
 - Trade engine / finder → "The Trade page", "Per-week trade valuation", "2026-09-21 — the Trade page opens on a goal"; `js/trade.js`, `js/trade-odds.js` headers.
 - Trade ranks, ties, wording, precision → `docs/trade-rework-plan.md` "BUILT 2026-09-23" + rule 19. Do not touch `EPS` or `TIE_BAND` without reading both.
