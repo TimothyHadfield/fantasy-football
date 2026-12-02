@@ -173,12 +173,16 @@ assert(titles.indexOf('Data source') === -1, 'the Data source panel is gone from
   const bar = document.querySelector('.page-bar');
   const foot = document.querySelector('.page-foot');
   const chips = document.querySelector('.sec-chips');
+  // Document order by index (linkedom's compareDocumentPosition is unreliable
+  // across nesting depths).
+  const every = [...document.querySelectorAll('*')];
+  const at = (el) => every.indexOf(el);
   assert(bar && bar.contains(document.getElementById('highlightTeam')) &&
-    chips && (bar.compareDocumentPosition(chips) & 4),
+    chips && at(bar) < at(chips),
     'My team sits in the pickers row, above the section chips');
   const last = [...document.querySelectorAll('section.panel')].pop();
   assert(foot && foot.contains(document.getElementById('sourceToggle')) &&
-    foot.contains(document.getElementById('sourceStatus')) && (last.compareDocumentPosition(foot) & 4),
+    foot.contains(document.getElementById('sourceStatus')) && at(last) < at(foot),
     'Demo / My ESPN league and its status line sit in the foot row, after every panel');
 }
 TIMS_TOP.forEach((want, i) => {
