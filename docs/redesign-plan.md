@@ -215,3 +215,9 @@ f. Any of the six "Recommend removing" items? · recommended: the Demo / live sw
 - `docs/usage-data-research.md` (ESPN stat ids, nflverse and Sleeper, measured 2026-12-01)
 - `tests/text-ceilings.json`, `tests/nav-check.mjs`, `tests/text-audit.mjs`
 - Audit screenshots and `metrics-*.json` in the scratchpad folder above
+
+## BUILT 2026-12-02 (partial; stopped by Tim)
+- **Shipped (main aac3daa, deploy-now 46842366590):** slice 0 shell, 7a Player lab + card links, 7b nightly usage file (main since 12-01), Stats, Schedule + Playoffs, Players (64b09ed), plus Tim's draft-room asks (weeks from pick 1, position counts, board grid).
+- **Not shipped:** Home, Analysis, Trade slices: stopped mid-work on Tim's "finish up now … stop running all the agents"; uncommitted in `wt/fantasy-football-rd-{home,analysis,trade}`.
+- **Where the plan was wrong:** it assumed builders could run in parallel at normal speed; with ~20 agents on the laptop (games wave too) the CPU sat at 100% and slices took hours. Run 2–3 at a time.
+- **Verified:** builders' suites per slice; manager headless WebKit 393 of five pages on the merged tree. CI red on test-cloud-wiring, touch-check, wv-start-check (fix next). Removal list + questions a–f not yet reported to Tim.
