@@ -109,6 +109,8 @@ import { teamHref, playerHref, weekHref, tradeManHref } from './links.js';
 // The preseason arrows by a name (Tim, 2026-09-30) — see js/proj-trend.js.
 import * as trend from './proj-trend.js';
 import { scope } from './prefs.js';
+import * as mv from './mini-viz.js';
+import { meanOf as plainMean } from './charts.js';
 // The ONE definition of which weeks are the playoffs — the league's last
 // regular week plus one per round — shared with the Schedule page's bracket.
 import { playoffWeeks as leaguePlayoffWeeks } from './capture.js';
@@ -4822,6 +4824,7 @@ function renderTable(weeks) {
     const why = state.mark !== 'ALL' && all.some(matchesFilter) ? MARK_EMPTY : emptyReason(all.length);
     tbody.innerHTML = `<tr class="empty-row"><td colspan="${cols}">${esc(why)}</td></tr>`;
     setTrendKey('waiverTrendKey', '');
+    drawLadder([], []);
     resort(table);
     return;
   }
@@ -4833,9 +4836,59 @@ function renderTable(weeks) {
     available.map((r) => wireRow(r, weeks, lineup, avgScales, weekScales)).join('') +
     mine.map((r) => mineRow(r, weeks, avgScales, weekScales)).join('');
   setTrendKey('waiverTrendKey', tbody.innerHTML);
+  drawLadder(available, mine);
 
   // Keep whatever sort the user picked when the row set changes.
   resort(table);
+}
+
+/**
+ * THE LADDER (docs/visuals-plan.md, 2026-12-09): the rows of the table above
+ * as dots, one line a position, placed by the Avg column as printed (Proj or
+ * Value, over the weeks picked). Free agents are filled, your own men are
+ * rings, so a dot right of a ring is a free agent averaging more than one of
+ * yours. The dashed mark is the free agents' average at that position. Follows
+ * the position and mark filters and "Show my players", as the table does.
+ */
+const LADDER_ORDER = ['QB', 'RB', 'WR', 'TE', 'K', 'D/ST', 'DST'];
+function drawLadder(available, mine) {
+  const box = $('waiverLadder');
+  if (!box) return;
+  const panel = box.closest('section');
+  mv.wireViewSwitch(panel, panel.querySelector('.mv-switch[data-mv-box="ladder"]'), { store: prefs, fallback: 'table' });
+  const item = (r, own) => ({ key: `${own ? 'm' : 'w'}:${r.p.playerId}`, name: r.p.name, value: r.shownAvg, mine: own, r });
+  const items = [...available.map((r) => item(r, false)), ...mine.map((r) => item(r, true))]
+    .filter((it) => typeof it.value === 'number' && Number.isFinite(it.value));
+  if (!items.length) { box.innerHTML = ''; return; }
+  const posOf = (it) => it.r.p.position;
+  const groups = [...new Set(items.map(posOf))]
+    .sort((a, b) => (LADDER_ORDER.indexOf(a) + 1 || 99) - (LADDER_ORDER.indexOf(b) + 1 || 99))
+    .map((pos) => ({ pos, items: items.filter((it) => posOf(it) === pos) }));
+  const vals = items.map((it) => it.value);
+  const lo = Math.max(0, Math.floor(Math.min(...vals)) - 1);
+  const hi = Math.ceil(Math.max(...vals));
+  const step = hi - lo > 20 ? 5 : hi - lo > 8 ? 2 : 1;
+  const ticks = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(v);
+  const avgOf = (g) => plainMean(g.items.filter((it) => !it.mine).map((it) => it.value));
+  box.innerHTML = mv.laddersHtml(groups, { lo, hi, width: 600, r: 5, avgOf, ticks: ticks.length > 8 ? ticks.filter((_, i) => i % 2 === 0) : ticks }) +
+    '<div class="mv-key" aria-hidden="true"><span><i class="mv-key-dot"></i>Free agent</span>' +
+    '<span><i class="mv-key-ring"></i>Yours</span><span><i class="mv-key-ref"></i>Avg</span></div>';
+  const byKey = new Map(items.map((it) => [it.key, it]));
+  wirePops(box, {
+    selector: '.mv-dot[data-key]',
+    card: (el) => {
+      const it = byKey.get(el.dataset.key);
+      if (!it) return null;
+      const g = groups.find((x) => x.pos === posOf(it));
+      return {
+        title: it.name,
+        sub: `${posOf(it)}${it.mine ? ' · yours' : ''}`,
+        rows: [{ label: valueOn() ? 'Value' : 'Avg', value: it.value }],
+        totals: g && avgOf(g) !== null ? [{ label: 'Free agents’ avg', value: avgOf(g) }] : [],
+      };
+    },
+  });
 }
 
 /**

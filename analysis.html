@@ -970,12 +970,19 @@
     </div>
     <!-- Head rendered by the module: the bench is as many columns as the
          deepest bench in the league, so it cannot be written here. -->
-    <div class="table-scroll" id="overviewWrap"><table id="overviewTable" class="grid">
+    <!-- TABLE | GRAPH (docs/visuals-plan.md, 2026-12-09): each squad's lineup
+         as one bar built from its slots, read off the table's own cells. -->
+    <div class="mv-bar"><div class="segmented seg-sm mv-switch" role="group" data-mv-box="lineup" aria-label="Show as">
+      <button type="button" data-mv-view="table" class="on" aria-pressed="true">Table</button>
+      <button type="button" data-mv-view="graph" aria-pressed="false">Graph</button>
+    </div></div>
+    <div id="overviewGraph" data-mv-of="lineup" data-mv-pane="graph" hidden></div>
+    <div class="table-scroll" id="overviewWrap" data-mv-of="lineup" data-mv-pane="table"><table id="overviewTable" class="grid">
       <thead><tr></tr></thead>
       <tbody></tbody>
     </table></div>
     <div class="empty hidden" id="overviewEmpty">No roster data for this week.</div>
-    <p class="key-line" id="overviewLegend"></p>
+    <p class="key-line" id="overviewLegend" data-mv-of="lineup" data-mv-pane="table"></p>
     <details class="explain">
       <summary>How this grid works</summary>
       <div class="panel-note" id="overviewNote"></div>
@@ -1004,7 +1011,14 @@
         <select id="totalsOppOf"></select>
       </div>
     </div>
-    <div class="table-scroll" id="totalsWrap"><table id="totalsTable">
+    <!-- TABLE | RANKS (docs/visuals-plan.md, 2026-12-09): each week's column
+         as a place, 1 = the week's top total, one line a squad. -->
+    <div class="mv-bar"><div class="segmented seg-sm mv-switch" role="group" data-mv-box="totals" aria-label="Show as">
+      <button type="button" data-mv-view="table" class="on" aria-pressed="true">Table</button>
+      <button type="button" data-mv-view="graph" aria-pressed="false">Ranks</button>
+    </div></div>
+    <div id="totalsGraph" data-mv-of="totals" data-mv-pane="graph" hidden></div>
+    <div class="table-scroll" id="totalsWrap" data-mv-of="totals" data-mv-pane="table"><table id="totalsTable">
       <thead><tr></tr></thead>
       <tbody></tbody>
       <!-- The league average, in a tfoot so sorting never files it among the teams. -->

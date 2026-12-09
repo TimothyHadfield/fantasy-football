@@ -207,6 +207,11 @@ function snap(d) {
     takenMarkOn: d.querySelector('#takenMarkFilter button.on')?.getAttribute('data-mark') ?? null,
     outlookKey: !isHidden(d.querySelector('#waiverLegend .key[data-when="span.outlook"]')),
     empty: d.querySelector('#waiverTable tbody tr.empty-row')?.textContent.trim() || '',
+    // The Ladder view (Tim, 2026-12-09, "more visuals"): one dot per listed man.
+    ladderSwitch: Boolean(d.querySelector('.mv-switch[data-mv-box="ladder"]')),
+    // Keys are "w:<playerId>" (free agent) or "m:<playerId>" (yours).
+    ladderIds: [...d.querySelectorAll('#waiverLadder .mv-dot[data-key]')].map((el) => el.getAttribute('data-key').slice(2)),
+    ladderMine: [...d.querySelectorAll('#waiverLadder .mv-dot.mine[data-key]')].map((el) => el.getAttribute('data-key').slice(2)),
   };
 }
 
@@ -262,6 +267,15 @@ async function check(scenario, { document: d, window: w, errors, rejections, sto
     c.ok('the key line for the marks is shown while marks are drawn', s.outlookKey, 'hidden');
     c.ok('THE FILTER is shown on both tables, on All', s.markCtl && s.takenMarkCtl && s.markOn === 'ALL' && s.takenMarkOn === 'ALL',
       JSON.stringify([s.markCtl, s.takenMarkCtl, s.markOn, s.takenMarkOn]));
+    // THE LADDER: a dot for every listed man with an Avg, rings for your own.
+    const withAvg = s.wire.filter((r) => s.ladderIds.includes(r.id));
+    c.ok('THE LADDER has its Table | Ladder switch and a dot per listed man, no extras',
+      s.ladderSwitch && s.ladderIds.length > 0 && s.ladderIds.every((id) => s.wire.some((r) => r.id === id)) &&
+      withAvg.length >= s.wire.length - 2, `${s.ladderIds.length} dots, ${s.wire.length} rows`);
+    c.ok('its rings are exactly your own listed men',
+      s.ladderMine.length > 0 &&
+      s.ladderMine.sort().join() === withAvg.filter((r) => r.mine).map((r) => r.id).sort().join(),
+      JSON.stringify([s.ladderMine, withAvg.filter((r) => r.mine).map((r) => r.id)]));
     const buttons = [...d.querySelectorAll('#markFilter button')].map((b) => b.getAttribute('data-mark'));
     c.ok('its buttons are All, Diamonds, Coins, Neither', buttons.join(',') === 'ALL,diamond,coin,none', buttons.join(','));
 

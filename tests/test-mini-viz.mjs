@@ -105,8 +105,13 @@ near(mv.sharedMax([0, 0]), 1, 'sharedMax of zeros falls back to 1');
   ok(by.c.row === 0, 'a dot with room stays on the line');
   const { document } = parseHTML('<div id="r"></div>');
   document.getElementById('r').innerHTML = mv.laddersHtml([{ pos: 'RB', items }], { lo: 0, hi: 20, width: 210, avgOf: () => 10, ticks: [0, 10, 20] });
-  ok(document.querySelectorAll('circle.mv-dot').length === 3 && document.querySelectorAll('circle.mine').length === 1, 'dots and my ring');
-  ok(document.querySelector('line.ff-ref').getAttribute('x1') === '105.0', 'the Avg mark at 10');
+  const dotsEls = [...document.querySelectorAll('.mv-dot')];
+  ok(dotsEls.length === 3 && document.querySelectorAll('.mv-dot.mine').length === 1, 'dots and my ring');
+  const left = (el) => parseFloat(el.getAttribute('style').match(/left:([\d.]+)%/)[1]);
+  near(left(document.querySelector('[data-key="c"]')), 100, 'the man at 20 sits at the right end of 0..20');
+  near(left(document.querySelector('[data-key="a"]')), 50, 'the man at 10 sits in the middle');
+  ok(/bottom:13px/.test(document.querySelector('[data-key="b"]').getAttribute('style')), 'the overlapping dot is one row up');
+  near(left(document.querySelector('.mv-ladder-avg')), 50, 'the Avg mark at 10');
   ok(document.querySelectorAll('.mv-ladder-tickrow span').length === 3, 'ticks');
 }
 
@@ -125,6 +130,21 @@ near(mv.sharedMax([0, 0]), 1, 'sharedMax of zeros falls back to 1');
   ok(document.querySelectorAll('.mv-stack-row').length === 2, 'a row a team');
   ok(document.querySelectorAll('.mv-stack-row')[0].querySelectorAll('.mv-seg').length === 3, 'three parts drawn for A');
   ok(document.querySelector('.mv-stack-avg').getAttribute('style') === 'left:75%', 'Avg 75 of a 100 scale');
+}
+
+// ------------------------------------------------------------ a grid read as drawn
+{
+  const { document } = parseHTML(`<table id="g"><thead><tr><th>Team</th><th>Depth</th><th>QB</th><th>RB1</th><th>FLEX</th><th class="grid-total">Total</th><th>B1</th></tr></thead>
+    <tbody><tr data-team="4" class="me"><td class="name">Ann</td><td>1.0</td><td>20.5 ▲</td><td>−</td><td>9.0</td><td class="grid-total"><strong>129.5</strong></td><td>7.0</td></tr>
+    <tr data-team="5"><td class="name">Bo</td><td>0.0</td><td>18.0</td><td>14.0</td><td>Bye</td><td class="grid-total">1,032.0</td><td>3.0</td></tr></tbody></table>`);
+  const { slots, rows } = mv.stackRowsFromTable(document.getElementById('g'), { skip: ['Depth'] });
+  ok(slots.join() === 'QB,RB1,FLEX', `slots between Team and Total, Depth and bench left out: ${slots}`);
+  ok(rows[0].parts.map((p) => p.value).join() === '20.5,,9', `printed numbers read, a dash is none: ${rows[0].parts.map((p) => p.value)}`);
+  ok(rows[0].total === 129.5 && rows[1].total === 1032 && rows[0].me && rows[0].id === '4', 'total, me and id read');
+  ok(rows[1].parts[2].value === null, 'a Bye cell is no number');
+  ok(mv.slotColor('RB2') === mv.slotColor('RB1') && mv.slotColor('D/ST') !== mv.slotColor('QB') && mv.slotColor('RB/WR') === mv.slotColor('FLEX'), 'one colour a position');
+  const pl = mv.placesOf(new Map([[1, 100], [2, 120], [3, 100], [4, null]]));
+  ok(pl.get(2) === 1 && pl.get(1) === 2 && pl.get(3) === 2 && !pl.has(4), 'places: the top is 1, a tie shares, no number no place');
 }
 
 // ------------------------------------------------------------ the switch

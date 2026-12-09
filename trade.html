@@ -1816,12 +1816,18 @@
     </div>
     <h2 id="projAvgTitle">All teams · proj avg</h2>
     <p class="lede">Every squad&rsquo;s lineup slots, averaged over the weeks still to come.</p>
-    <div class="table-scroll" id="projAvgWrap"><table id="projAvgTable" class="grid">
+    <!-- TABLE | GRAPH (docs/visuals-plan.md, 2026-12-09): js/lineup-build.js. -->
+    <div class="mv-bar"><div class="segmented seg-sm mv-switch" role="group" data-mv-box="lineup" aria-label="Show as">
+      <button type="button" data-mv-view="table" class="on" aria-pressed="true">Table</button>
+      <button type="button" data-mv-view="graph" aria-pressed="false">Graph</button>
+    </div></div>
+    <div id="projAvgGraph" data-mv-of="lineup" data-mv-pane="graph" hidden></div>
+    <div class="table-scroll" id="projAvgWrap" data-mv-of="lineup" data-mv-pane="table"><table id="projAvgTable" class="grid">
       <thead><tr></tr></thead>
       <tbody></tbody>
     </table></div>
     <div class="empty hidden" id="projAvgEmpty">No roster data for this week.</div>
-    <p class="pa-key" id="projAvgLegend"></p>
+    <p class="pa-key" id="projAvgLegend" data-mv-of="lineup" data-mv-pane="table"></p>
     <details class="explain">
       <summary>How this grid works</summary>
       <div class="panel-note" id="projAvgNote"></div>

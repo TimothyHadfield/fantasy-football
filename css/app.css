@@ -3024,15 +3024,14 @@ table.syn-card tfoot td.name { border-right: none; }
 .mv-split .b { background: var(--line-2); }
 
 /* The wire as dots on one line a position (Players: Ladder). */
-.mv-ladder-row { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: var(--sp-2); align-items: end; border-bottom: 1px solid var(--line); padding: 4px 0; }
+.mv-ladder-row { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: var(--sp-2); align-items: end; padding: 5px 0; }
 .mv-ladder-pos { font-weight: 600; font-size: 12px; color: var(--dim); align-self: center; }
-.mv-ladder { display: block; width: 100%; overflow: visible; }
-.mv-ladder-axis { stroke: var(--line-2); stroke-width: 1; }
-.mv-dot { fill: var(--dim); fill-opacity: 0.75; }
-.mv-dot.mine { fill: var(--panel); fill-opacity: 1; stroke: var(--accent); stroke-width: 2; }
-.mv-dot.best { fill: var(--good); fill-opacity: 1; }
+.mv-ladder { position: relative; display: block; border-bottom: 1px solid var(--line-2); margin: 0 6px; }
+.mv-dot { position: absolute; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--dim); opacity: 0.8; }
+.mv-dot.mine { background: var(--panel); opacity: 1; box-shadow: inset 0 0 0 2px var(--accent); z-index: 1; }
+.mv-ladder-avg { position: absolute; top: -5px; bottom: 0; width: 0; border-left: 1.5px dashed var(--text); opacity: 0.75; pointer-events: none; }
 .mv-ladder-ticks { border-bottom: none; padding: 0; }
-.mv-ladder-tickrow { position: relative; height: 14px; font-size: 10px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.mv-ladder-tickrow { position: relative; margin: 0 6px; height: 14px; font-size: 10px; color: var(--dim); font-variant-numeric: tabular-nums; }
 .mv-ladder-tickrow > span { position: absolute; transform: translateX(-50%); }
 
 /* A total built from its parts (Analysis: a lineup from its slots). */
@@ -3055,3 +3054,6 @@ table.syn-card tfoot td.name { border-right: none; }
   .mv-dg-row { min-height: 34px; }
 }
 .rc-game > .mv-split { border-radius: 0; height: 3px; }
+.mv-key-ref { background: none !important; border-top: 1.5px dashed var(--text); height: 0 !important; width: 12px !important; vertical-align: 3px !important; opacity: 0.75; }
+.mv-key-dot { background: var(--dim) !important; border-radius: 50% !important; }
+.mv-key-ring { background: none !important; border: 2px solid var(--accent); border-radius: 50% !important; width: 8px !important; height: 8px !important; }

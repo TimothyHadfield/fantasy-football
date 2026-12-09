@@ -89,6 +89,7 @@ import { slotCountsFromLineups } from './projection.js';
 import { enableSort, resort, sortBy } from './sortable.js';
 import { savedConfig, onConnection, coarsePointer } from './connection.js';
 import { scope } from './prefs.js';
+import { drawLineupBuild } from './lineup-build.js';
 import * as espn from './espn.js';
 import { movesFor } from './trade-moves.js';
 import { pastTradeBars, undoesPastTrade } from './past-trades.js';
@@ -3242,6 +3243,7 @@ function renderProjAvg() {
     $('projAvgBars').innerHTML = '';
     $('projAvgNote').innerHTML = '';
     bodyOf(table).innerHTML = '';
+    if ($('projAvgGraph')) $('projAvgGraph').innerHTML = '';
     return;
   }
 
@@ -3267,6 +3269,8 @@ function renderProjAvg() {
   $('projAvgLegend').innerHTML = keyHtml(keyItems(bodyOf(table), g.bandCols),
     'Tap or hover a number for who fills that slot');
   $('projAvgBars').innerHTML = heatBandsHtml(g.bandCols, undefined, { titled: false });
+  // The same rows as one bar a squad (docs/visuals-plan.md): read off the grid.
+  drawLineupBuild({ table, box: $('projAvgGraph'), panel: $('projAvgGraph')?.closest('section'), store: prefs, skip: ['Depth'] });
 
   const ahead = projAvgWeeks(weeks).filter((w) => !state.poWeeks.includes(w));
   $('projAvgNote').innerHTML =

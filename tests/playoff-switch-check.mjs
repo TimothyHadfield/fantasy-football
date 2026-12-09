@@ -220,6 +220,12 @@ function readGrid(document) {
     slotGrid: Boolean(document.querySelector('#overviewTable td.slot-avg')),
     rows,
     note: clean(document.getElementById('overviewNote')?.textContent),
+    // The Graph view (docs/visuals-plan.md, 2026-12-09), read off the same grid.
+    graph: [...document.querySelectorAll('#overviewGraph .mv-stack-row')].map((r) => ({
+      name: clean(r.querySelector('.mv-stack-name')?.textContent), num: clean(r.querySelector('.mv-stack-num')?.textContent),
+      segs: r.querySelectorAll('.mv-seg').length,
+    })),
+    ranks: document.querySelectorAll('#totalsGraph svg').length,
   };
 }
 
@@ -366,6 +372,17 @@ if (!MODE) {
     ok('Analysis: no network call', N.fetchCalls.length === 0, N.fetchCalls.slice(0, 2).join(' | '));
     ok('Analysis: All teams has the switch in its toolbar, worded "Playoffs"',
       N.first.sw.there && N.first.sw.inPanel && N.first.inToolbar && N.first.sw.text === 'Playoffs' && N.first.sw.role === 'switch', JSON.stringify(N.first.sw));
+    // THE GRAPH VIEWS (2026-12-09): a bar a squad whose number is its Total, on
+    // both measures and after the switch; the Ranks chart is drawn.
+    for (const [label, g] of [['A week', N.week], ['Proj avg', N.first], ['Proj avg + playoffs', N.flipped]]) {
+      if (!g) continue;
+      const tableTotals = Object.fromEntries(g.rows.map((r) => [r.name, r.total.replace(/\s*[▲▼]$/, '')]));
+      ok(`Analysis graph (${label}): a bar a squad`, g.graph.length === g.rows.length && g.graph.length >= 4, `${g.graph.length} vs ${g.rows.length}`);
+      ok(`Analysis graph (${label}): each bar's number is that squad's Total`, g.graph.every((b) => tableTotals[b.name] === b.num),
+        JSON.stringify(g.graph.map((b) => [b.name, b.num, tableTotals[b.name]])).slice(0, 300));
+      ok(`Analysis graph (${label}): every bar has its slots`, g.graph.every((b) => b.segs >= 5), JSON.stringify(g.graph.map((b) => b.segs)));
+    }
+    ok('Analysis: the Ranks chart is drawn', N.first.ranks === 1, String(N.first.ranks));
     ok('Analysis: hidden on A week (nothing there is an average)', N.week.sw.there && N.week.sw.hidden === true && !N.week.slotGrid, JSON.stringify(N.week.sw));
     ok('Analysis: shown on Proj avg, off by default', N.first.sw.there && !N.first.sw.hidden && N.first.sw.checked === false && N.first.slotGrid, JSON.stringify(N.first.sw));
     ok('Analysis off: the Totals are Roster strength’s figures', N.first.rows.length >= 4 && same(totals(N.first), bars(statsOff)),

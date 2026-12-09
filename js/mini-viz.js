@@ -19,7 +19,7 @@
 // The layout maths are exported and pure (tests/test-mini-viz.mjs); the
 // markup builders return strings; `wireViewSwitch` is the one DOM helper.
 
-import { REF, refLine, refLabel } from './charts.js';
+import { REF, refLabel } from './charts.js';
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 export const esc = (s) =>
@@ -250,27 +250,26 @@ export function ladderLayout(items, { lo, hi, width = 300, r = 5 } = {}) {
  * The best free agent and the reader's worst starter-level man are what the
  * eye compares, so the free agents are filled dots and the reader's are rings.
  */
-export function laddersHtml(groups, { lo, hi, width = 600, r = 5, avgOf = null, ticks = [] } = {}) {
+export function laddersHtml(groups, { lo, hi, width = 300, r = 5, avgOf = null, ticks = [] } = {}) {
+  // HTML, not SVG: the line stretches with the box and a dot must stay round.
+  // `width` is the narrowest line expected (a phone), which decides stacking.
   const rowH = r * 2 + 2;
+  const span = hi - lo || 1;
+  const at = (v) => ((v - lo) / span) * 100;
   const parts = groups.map((g) => {
     const dots = ladderLayout(g.items, { lo, hi, width, r });
     const rows = Math.max(1, ...dots.map((d) => d.row + 1));
-    const h = rows * rowH + 4;
-    const base = h - r - 2;
     const avg = avgOf ? avgOf(g) : null;
-    const span = hi - lo || 1;
-    const ax = (v) => r + ((v - lo) / span) * (width - 2 * r);
     return `<div class="mv-ladder-row"><span class="mv-ladder-pos">${esc(g.pos)}</span>` +
-      `<svg class="mv-ladder" viewBox="0 0 ${width} ${h}" width="100%" height="${h}" preserveAspectRatio="none" role="img" aria-label="${esc(g.pos)}">` +
-      `<line x1="0" x2="${width}" y1="${base + r + 1}" y2="${base + r + 1}" class="mv-ladder-axis"/>` +
-      (isNum(avg) ? refLine(ax(avg), 0, ax(avg), h, 'ff-ref') : '') +
-      dots.map((d) => `<circle class="mv-dot${d.mine ? ' mine' : ''}" cx="${d.cx.toFixed(1)}" cy="${(base - d.row * rowH).toFixed(1)}" r="${r}" tabindex="0"${attrs({ key: d.key })}/>`).join('') +
-      '</svg></div>';
+      `<span class="mv-ladder" style="height:${rows * rowH + 2}px" role="img" aria-label="${esc(g.pos)}">` +
+      (isNum(avg) ? `<span class="mv-ladder-avg" style="left:${pct(at(avg))}"></span>` : '') +
+      dots.map((d) => `<span class="mv-dot${d.mine ? ' mine' : ''}" style="left:${pct(at(d.value))};bottom:${d.row * rowH + 1}px" ` +
+        `tabindex="0"${attrs({ key: d.key })}></span>`).join('') +
+      '</span></div>';
   });
-  const span = hi - lo || 1;
   const axis = ticks.length
     ? `<div class="mv-ladder-row mv-ladder-ticks"><span class="mv-ladder-pos"></span><span class="mv-ladder-tickrow">` +
-      ticks.map((t) => `<span style="left:${pct(((t - lo) / span) * 100)}">${esc(t)}</span>`).join('') + '</span></div>'
+      ticks.map((t) => `<span style="left:${pct(at(t))}">${esc(t)}</span>`).join('') + '</span></div>'
     : '';
   return `<div class="mv-ladders" data-viz>${parts.join('')}${axis}</div>`;
 }
@@ -312,6 +311,69 @@ export function stackRowsHtml(rows, { colorOf, max = null, text = (v) => String(
         : '').join('')}${avgMark}</span>` +
       `<span class="mv-stack-num">${esc(text(r.total))}</span></div>`;
   }).join('') + '</div>';
+}
+
+/**
+ * Places in a column: id -> 1 + how many have MORE (a tie shares the place);
+ * a missing number has no place. `values` = Map id -> number|null.
+ */
+export function placesOf(values) {
+  const got = [...values].filter(([, v]) => isNum(v));
+  return new Map(got.map(([id, v]) => [id, 1 + got.filter(([, o]) => o > v).length]));
+}
+
+/**
+ * The rows of a lineup grid AS DRAWN (Analysis "All teams", Trade "All teams ·
+ * proj avg"): every column between Team and the `.grid-total` column is a
+ * lineup slot, read off the cell's own printed number, so the picture can never
+ * disagree with the table beside it. `skip` names header labels that are not
+ * slots (the Trade page's Depth). Bench columns sit after Total and are left out.
+ * @returns {{slots:string[], rows:Array<{id, name, me, total, parts:[{key, value}]}>}}
+ */
+export function stackRowsFromTable(table, { skip = [] } = {}) {
+  const heads = table ? [...table.querySelectorAll('thead tr')] : [];
+  const ths = heads.length ? [...heads[heads.length - 1].children] : [];
+  const totalAt = ths.findIndex((th) => th.classList.contains('grid-total'));
+  if (totalAt < 2) return { slots: [], rows: [] };
+  const label = (th) => (th.textContent || '').replace(/[▲▼]/g, '').trim();
+  const cols = [];
+  for (let i = 1; i < totalAt; i++) if (!skip.includes(label(ths[i]))) cols.push([i, label(ths[i])]);
+  const num = (td) => {
+    const v = td ? parseFloat(String(td.textContent).replace(/[−–]/g, '-').replace(/,/g, '')) : NaN;
+    return Number.isFinite(v) ? v : null;
+  };
+  const rows = [...table.querySelectorAll('tbody tr')].map((tr) => {
+    const td = [...tr.children];
+    const nameCell = td[0];
+    return {
+      id: tr.getAttribute('data-team') || '',
+      name: nameCell ? (nameCell.getAttribute('data-name') || nameCell.textContent || '').replace(/\s+/g, ' ').trim() : '',
+      me: tr.classList.contains('me') || tr.classList.contains('picked'),
+      total: num(td[totalAt]),
+      parts: cols.map(([i, key]) => ({ key, value: num(td[i]) })),
+    };
+  }).filter((r) => r.parts.some((p) => p.value !== null));
+  return { slots: cols.map(([, k]) => k), rows };
+}
+
+/** A lineup slot's colour: one hue a position, the same on every page. */
+export function slotColor(key) {
+  const k = String(key).toUpperCase();
+  const pos = /^(D\/ST|DST|DEF)/.test(k) ? 6
+    : /^QB\d*$/.test(k) ? 1 : /^RB\d*$/.test(k) ? 3 : /^WR\d*$/.test(k) ? 2 : /^TE\d*$/.test(k) ? 4
+      : /^K\d*$/.test(k) ? 8 : 5; // FLEX, RB/WR, OP and the like
+  return `var(--series-${pos})`;
+}
+
+/** The colour key under a stacked picture: one swatch a position family. */
+export function slotKeyHtml(slots) {
+  const fam = [];
+  for (const s of slots) {
+    const name = String(s).replace(/\d+$/, '');
+    if (!fam.some(([n]) => n === name)) fam.push([name, slotColor(s)]);
+  }
+  return `<div class="mv-key" aria-hidden="true">${fam.map(([n, c]) => `<span><i style="background:${c}"></i>${esc(n)}</span>`).join('')}` +
+    '<span><i class="mv-key-ref"></i>Avg</span></div>';
 }
 
 export { refLabel };

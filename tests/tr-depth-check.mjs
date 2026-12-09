@@ -179,7 +179,18 @@ SCENARIOS.grid = async function grid() {
       slotCells: tr.querySelectorAll('td.slot-avg').length,
     };
   });
-  return { errors, heads, rows, bars: text(document.getElementById('projAvgBars')) };
+  // The Graph view (docs/visuals-plan.md): its bars, and the table cells they are drawn from.
+  const slotsOf = [...t.querySelectorAll('tbody tr')].map((tr) => ({
+    team: text(tr.querySelector('td.name')),
+    slots: [...tr.querySelectorAll('td.slot-avg')].map((td) => parseFloat(text(td))),
+    total: text(tr.querySelector('td.grid-total')).replace(/\s*[▲▼]$/, ''),
+  }));
+  const graph = [...document.querySelectorAll('#projAvgGraph .mv-stack-row')].map((r) => ({
+    team: text(r.querySelector('.mv-stack-name')), num: text(r.querySelector('.mv-stack-num')),
+    segs: [...r.querySelectorAll('.mv-seg')].map((s) => parseFloat(s.getAttribute('style').match(/width:([\d.]+)%/)[1])),
+  }));
+  const graphHidden = document.getElementById('projAvgGraph').hasAttribute('hidden');
+  return { errors, heads, rows, bars: text(document.getElementById('projAvgBars')), slotsOf, graph, graphHidden };
 };
 
 // --------------------------------------------------------------------- driver
@@ -266,6 +277,27 @@ if (!process.argv[2]) {
   ok('Depth is on the full-colour strip like the other columns', /Depth/.test(got.bars), got.bars);
 
   // No Value lines: a dash, never a 0.
+  // THE GRAPH VIEW (2026-12-09): a squad's bar is its slot cells as printed,
+  // one segment each, on one scale = the longest squad; its number is Total.
+  {
+    const g = run('grid');
+    ok('graph: Table stays the default view', g.graphHidden === true);
+    ok('graph: a bar a squad', g.graph.length === g.slotsOf.length && g.graph.length > 0, `${g.graph.length} vs ${g.slotsOf.length}`);
+    const sums = g.slotsOf.map((r) => r.slots.filter((v) => v > 0).reduce((a, v) => a + v, 0));
+    const max = Math.max(...sums);
+    for (const bar of g.graph) {
+      const row = g.slotsOf.find((r) => r.team === bar.team);
+      ok(`graph: ${bar.team} is in the table`, Boolean(row));
+      if (!row) continue;
+      const want = row.slots.filter((v) => v > 0).map((v) => (v / max) * 100);
+      ok(`graph: ${bar.team} has a segment a slot`, bar.segs.length === want.length, `${bar.segs.length} vs ${want.length}`);
+      ok(`graph: ${bar.team}'s segments are its cells`, bar.segs.every((w, i) => Math.abs(w - want[i]) < 0.02), `${bar.segs} vs ${want}`);
+      ok(`graph: ${bar.team}'s number is its Total`, bar.num === row.total, `${bar.num} vs ${row.total}`);
+    }
+    const order = g.graph.map((b) => parseFloat(b.num));
+    ok('graph: best Total first', order.every((v, i) => i === 0 || order[i - 1] >= v), order.join());
+  }
+
   const none = run('grid');
   ok('no lines: boots clean', none.errors.length === 0, none.errors.join(' | '));
   ok('no lines: every Depth cell is a dash', none.rows.length === 4 && none.rows.every((r) => r.txt === '—' && r.v === null),

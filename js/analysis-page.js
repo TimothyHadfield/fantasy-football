@@ -52,6 +52,9 @@ import './loose-weeks.js';
 // from js/season.js. See the "Proj | Value" block below.
 import { valueOf, runValue } from './value.js';
 import { scope } from './prefs.js';
+import { drawLineupBuild } from './lineup-build.js';
+import * as mv from './mini-viz.js';
+import { lineChart, SERIES_COLORS } from './charts.js';
 import { optimalLineup, slotsFromCounts } from './forecast.js';
 import { typicalWeek, setSeasonClock } from './trade.js';
 import { slotCountsFromLineups } from './projection.js';
@@ -1968,6 +1971,8 @@ function renderOverview() {
   clearPops('ov');
   renderMeasureToggle(grid);
   renderGrid(grid);
+  // The same rows as one bar a squad (docs/visuals-plan.md): read off the grid.
+  drawLineupBuild({ table: $(`${grid.id}Table`), box: $(`${grid.id}Graph`), panel: $(`${grid.id}Graph`)?.closest('section'), store: prefs });
   renderOverviewNote(grid);
   settlePops();
   // NOT hideTip() before the repaint any more. This runs once per batch while
@@ -3917,6 +3922,36 @@ function paintTotals() {
   }
   resort(table);
   settlePops();
+  drawTotalsRanks(teams, weeks, totals, hist);
+}
+
+/**
+ * Weekly totals as RANKS (docs/visuals-plan.md, 2026-12-09): each week's
+ * column of the table turned into places, 1 = that week's top total, one line
+ * a squad. A week still being played has no place (as it has no colour).
+ */
+function drawTotalsRanks(teams, weeks, totals, hist) {
+  const box = $('totalsGraph');
+  if (!box) return;
+  const panel = box.closest('section');
+  mv.wireViewSwitch(panel, panel.querySelector('.mv-switch'), { store: prefs, fallback: 'table' });
+  const used = weeks.filter((w) => !partScores(w, hist));
+  if (!teams.length || !used.length) { box.innerHTML = ''; return; }
+  const places = new Map(used.map((w) => [w, mv.placesOf(new Map(teams.map((t) => [t.id, (totals.get(w) || new Map()).get(t.id) ?? null])))]));
+  const n = teams.length;
+  const series = teams.map((t, i) => ({
+    id: t.id, name: t.name, color: SERIES_COLORS[i % SERIES_COLORS.length],
+    values: used.map((w) => places.get(w).get(t.id) ?? null),
+  }));
+  const ticks = n <= 6 ? Array.from({ length: n }, (_, i) => i + 1) : [1, Math.round(n / 2), n];
+  lineChart(box, {
+    series, xLabels: used.map(String), yLabel: 'Place', height: 260,
+    yReverse: true, yDomain: [1, n], yTicks: ticks,
+    // The page's picked team stands out (ten lines are a tangle otherwise);
+    // a tap on another name in the legend lights that one instead.
+    highlight: state.teamId ?? (!state.isDemo ? state.myTeamId : undefined) ?? undefined,
+    tipTitle: (i) => `Week ${used[i]}${hist.has(used[i]) ? '' : ' · projected'}`,
+  });
 }
 
 function paintSeason() {
