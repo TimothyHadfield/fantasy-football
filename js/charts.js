@@ -18,6 +18,8 @@
  *                                   the least-squares line; dots open a link
  *   leastSquares(points)            the line's maths, pure
  *   offPerfect(points, fit)         mean gap between that line and y = x, pure
+ *   REF, refLine, refPath, refLabel the one look of an average/median mark
+ *   meanOf, medianOf, meanAcross, meansByX   their maths, pure
  */
 
 /* ------------------------------------------------------------------ *
@@ -78,6 +80,113 @@ const C = {
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 const TICK_SIZE = 11; // px floor for legibility
 const LABEL_SIZE = 12;
+
+/* ------------------------------------------------------------------ *
+ * Reference marks: averages and medians (Tim, 2026-12-09: "I want graphs to
+ * have a little more advanced details, such as averages or medians shown for
+ * specific things depending on the settings").
+ *
+ * ONE LOOK FOR EVERY GRAPH ON THE SITE: a dashed line in the text ink, a
+ * little see-through, never a new colour, and a plain label ("Avg",
+ * "Median"). The other drawing modules (js/usage-charts.js,
+ * js/player-history.js, js/team-value-history.js, js/schedule-page.js) import
+ * these too, so a reference reads the same wherever it is.
+ * ------------------------------------------------------------------ */
+export const REF = { stroke: C.text, width: 1.5, dash: '6 4', opacity: 0.75 };
+
+const refAttrs = (cls, fade = 1) =>
+  `class="${cls}" fill="none" stroke="${REF.stroke}" stroke-width="${REF.width}" ` +
+  `stroke-dasharray="${REF.dash}" opacity="${+(REF.opacity * fade).toFixed(2)}" pointer-events="none"`;
+
+/** A dashed reference line from (x1, y1) to (x2, y2); `fade` scales its opacity (a dimmed row). */
+export function refLine(x1, y1, x2, y2, cls = 'ff-ref', fade = 1) {
+  return `<line ${refAttrs(cls, fade)} x1="${(+x1).toFixed(1)}" y1="${(+y1).toFixed(1)}" ` +
+    `x2="${(+x2).toFixed(1)}" y2="${(+y2).toFixed(1)}"/>`;
+}
+
+/** A dashed reference path (`d` already built; gaps are new M commands). */
+export function refPath(d, cls = 'ff-ref') {
+  return d ? `<path ${refAttrs(cls)} d="${d}"/>` : '';
+}
+
+/** The reference's label: small, in the text ink, with a surface halo so it
+ *  reads over grid lines and dots. */
+export function refLabel(x, y, text, anchor = 'start', cls = 'ff-ref-label') {
+  return `<text class="${cls}" x="${(+x).toFixed(1)}" y="${(+y).toFixed(1)}" text-anchor="${anchor}" ` +
+    `fill="${C.text}" font-size="${TICK_SIZE}" stroke="${C.surface}" stroke-width="3" ` +
+    `paint-order="stroke" stroke-linejoin="round" pointer-events="none" ` +
+    `style="font-variant-numeric:tabular-nums;font-family:${FONT}">${esc(text)}</text>`;
+}
+
+/** Mean of the finite numbers in a list; null when there are none. */
+export function meanOf(values) {
+  let s = 0, n = 0;
+  for (const v of values || []) if (isNum(v)) { s += v; n++; }
+  return n ? s / n : null;
+}
+
+/** Median of the finite numbers in a list; null when there are none. */
+export function medianOf(values) {
+  const v = (values || []).filter(isNum).sort((a, b) => a - b);
+  if (!v.length) return null;
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+}
+
+/**
+ * The mean across several series at each x position: [{ values }] -> number[]
+ * (null where no series has a number). `skip(i)` leaves a position out (a
+ * week still being played).
+ */
+export function meanAcross(series, skip = null) {
+  const list = (series || []).filter((s) => s && Array.isArray(s.values));
+  const n = Math.max(0, ...list.map((s) => s.values.length));
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    out.push(skip && skip(i) ? null : meanOf(list.map((s) => s.values[i])));
+  }
+  return out;
+}
+
+/**
+ * Average up the chart for each place along it (Tim's "the avg act per num of
+ * TDs"). Points [{ x, y }].
+ *   whole = true  one group per distinct x (a count: TDs, weeks)
+ *   whole = false the points sorted by x and cut into up to `bins` groups of
+ *                 equal size (at least `per` points each), each drawn at its
+ *                 own mean x
+ * @returns {Array<{x:number, y:number, n:number, lo:number, hi:number}>} by x
+ */
+export function meansByX(points, { whole = false, bins = 8, per = 6 } = {}) {
+  const pts = (points || []).filter((p) => p && isNum(p.x) && isNum(p.y));
+  if (!pts.length) return [];
+  if (whole) {
+    const by = new Map();
+    for (const p of pts) {
+      const a = by.get(p.x) || { sx: 0, sy: 0, n: 0 };
+      a.sy += p.y; a.n++;
+      by.set(p.x, a);
+    }
+    return [...by].sort((a, b) => a[0] - b[0])
+      .map(([x, a]) => ({ x, y: a.sy / a.n, n: a.n, lo: x, hi: x }));
+  }
+  const k = Math.min(bins, Math.floor(pts.length / per));
+  if (k < 2) return [];
+  const sorted = pts.slice().sort((a, b) => a.x - b.x);
+  const out = [];
+  for (let b = 0; b < k; b++) {
+    const part = sorted.slice(Math.round((b * sorted.length) / k), Math.round(((b + 1) * sorted.length) / k));
+    if (!part.length) continue;
+    out.push({
+      x: meanOf(part.map((p) => p.x)),
+      y: meanOf(part.map((p) => p.y)),
+      n: part.length,
+      lo: part[0].x,
+      hi: part[part.length - 1].x,
+    });
+  }
+  return out;
+}
 
 /* ------------------------------------------------------------------ *
  * Small helpers
@@ -311,11 +420,14 @@ function createTooltip(container, { navigate = null } = {}) {
     for (const r of rows) {
       const line = document.createElement('div');
       line.style.cssText = 'display:flex;align-items:center;gap:6px';
-      if (r.color) {
+      if (r.color || r.ref) {
         const key = document.createElement('span');
         // a short stroke, not a filled box - a swatch is too much ink at this density
+        // (a reference row's stroke is dashed, as its line is)
         key.style.cssText = 'display:inline-block;width:10px;height:2px;border-radius:1px;' +
-          'flex:0 0 auto;background:' + r.color;
+          'flex:0 0 auto;background:' + (r.ref
+          ? 'repeating-linear-gradient(90deg,var(--text,#e6e8ec) 0 3px,transparent 3px 5px)'
+          : r.color);
         line.appendChild(key);
       }
       const val = document.createElement('strong');
@@ -447,6 +559,11 @@ function pointerPos(svg, container, evt) {
  * @param {Function} [opts.tipTitle] (index, xLabel) -> the tooltip's heading
  * @param {Function} [opts.tipExtra] (index, xLabel) -> [{ name, value, color? }]
  *                                   rows added under the series in the tooltip
+ * @param {{values:number[], label?:string}} [opts.ref]  a reference line, one
+ *                                   value per x (null = a gap): the dashed
+ *                                   REF line, named at its end ("Avg") and in
+ *                                   the tooltip in its place among the series.
+ *                                   On the svg as `__ffRef`.
  * @returns {SVGElement|null}
  */
 export function lineChart(container, opts) {
@@ -488,6 +605,11 @@ export function lineChart(container, opts) {
   const M = { top: 14, right: 16, bottom: 30, left: 54 };
   const plotW = Math.max(10, W - M.left - M.right);
   const plotH = Math.max(40, height - M.top - M.bottom);
+
+  // The reference line's values (inside the series' range by nature: a mean of them).
+  const ref = o.ref && Array.isArray(o.ref.values) && o.ref.values.some(isNum)
+    ? { label: String(o.ref.label || 'Avg'), values: o.ref.values.map((v) => (isNum(v) ? v : NaN)) }
+    : null;
 
   // --- y scale ------------------------------------------------------------
   let lo = Infinity, hi = -Infinity;
@@ -615,7 +737,31 @@ export function lineChart(container, opts) {
   });
 
   // dimmed series first, so the emphasized one paints on top of them
-  parts.push(...backParts, ...frontParts, ...dotParts, ...labelParts);
+  parts.push(...backParts, ...frontParts);
+
+  // The reference line over the series (it is thin and dashed, so it hides
+  // nothing), named just above its last point, inside the plot.
+  if (ref) {
+    let d = '', open = false, last = -1;
+    for (let i = 0; i < nPoints; i++) {
+      const v = ref.values[i];
+      if (!isNum(v)) { open = false; continue; }
+      d += (open ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(v).toFixed(1);
+      open = true;
+      last = i;
+    }
+    // A lone point has no line to dash: a short level dash marks it instead.
+    if (d.indexOf('L') === -1 && last >= 0) {
+      d = `M${(x(last) - 8).toFixed(1)},${y(ref.values[last]).toFixed(1)}L${(x(last) + 8).toFixed(1)},${y(ref.values[last]).toFixed(1)}`;
+    }
+    parts.push(refPath(d, 'ff-ref'));
+    if (last >= 0) {
+      const lx = x(last), ly = y(ref.values[last]);
+      const wide = lx - M.left > textWidth(ref.label, TICK_SIZE) + 8;
+      parts.push(refLabel(wide ? lx - 4 : lx + 4, ly - 6, ref.label, wide ? 'end' : 'start'));
+    }
+  }
+  parts.push(...dotParts, ...labelParts);
 
   // --- crosshair + hover markers (hidden until the pointer enters) ---------
   parts.push(
@@ -684,6 +830,7 @@ export function lineChart(container, opts) {
 
   const svg = mount(container, markup);
   if (!svg) return null;
+  svg.__ffRef = ref ? ref.values.map((v) => (isNum(v) ? v : null)) : null;
 
   // --- interactivity ------------------------------------------------------
   const tip = createTooltip(container, { navigate: o.navigate });
@@ -718,6 +865,9 @@ export function lineChart(container, opts) {
         }
         rows.push({ color: s.color, name: s.name, value: fmt(v) });
       }
+      // The reference takes its place among the teams, so the card shows who
+      // was over it and who under.
+      if (ref && isNum(ref.values[i])) rows.push({ ref: true, name: ref.label, value: fmt(ref.values[i]) });
       focus.innerHTML = markers;
       focus.setAttribute('opacity', '1');
       // Top of the chart first: the biggest value, or rank 1 on a turned axis.
@@ -786,6 +936,13 @@ export function lineChart(container, opts) {
  *                                   ("Finishes 1st" / "2.3%" "of seasons").
  *                                   Without it: the bin, the count, yLabel.
  * @param {Function} [opts.navigate] (href, event) - replaces the navigation
+ * @param {{at:number, label:string, value?:string, name?:string}} [opts.ref]
+ *                                   a dashed REF line across the bars at `at`,
+ *                                   in bins from the left edge (2.5 = the
+ *                                   middle of the third bin); `label` above it
+ *                                   ("Avg 112.3") and, with `value`, a row
+ *                                   "value name" (name default "Avg") in every
+ *                                   bar's tooltip
  * @returns {SVGElement|null}
  */
 export function histogram(container, opts) {
@@ -884,6 +1041,18 @@ export function histogram(container, opts) {
     `stroke="${C.axis}" stroke-width="1"/>`
   );
 
+  // The reference, over the bars, its words at the top of the plot.
+  const ref = o.ref && isNum(o.ref.at) && o.ref.at >= 0 && o.ref.at <= n ? o.ref : null;
+  if (ref) {
+    const rx = M.left + band * ref.at;
+    const label = String(ref.label || 'Avg');
+    const right = rx + 4 + textWidth(label, TICK_SIZE) <= M.left + plotW;
+    parts.push(
+      refLine(rx, M.top, rx, M.top + plotH, 'ff-ref'),
+      refLabel(right ? rx + 4 : rx - 4, M.top + 9, label, right ? 'start' : 'end')
+    );
+  }
+
   const markup =
     `<svg viewBox="0 0 ${W} ${height}" width="100%" role="img" ` +
     `aria-label="${esc((o.yLabel || 'Count') + ' by bin')}" ` +
@@ -908,11 +1077,11 @@ export function histogram(container, opts) {
         const p = pointerPos(svg, container, evt);
         if (bar) bar.setAttribute('opacity', '0.8');
         const said = tipFor ? tipFor(+i, bins[+i], counts[+i]) : null;
-        tip.show(said ? said.title : bins[+i],
-          [said
-            ? { color, name: said.name || '', value: said.value == null ? fmt(counts[+i]) : String(said.value) }
-            : { color, name: (o.yLabel || 'count'), value: fmt(counts[+i]) }],
-          p.px, p.py, hrefFor ? hrefFor(+i, bins[+i]) : null);
+        const rows = [said
+          ? { color, name: said.name || '', value: said.value == null ? fmt(counts[+i]) : String(said.value) }
+          : { color, name: (o.yLabel || 'count'), value: fmt(counts[+i]) }];
+        if (ref && ref.value != null) rows.push({ ref: true, name: ref.name || 'Avg', value: String(ref.value) });
+        tip.show(said ? said.title : bins[+i], rows, p.px, p.py, hrefFor ? hrefFor(+i, bins[+i]) : null);
       };
       hit.addEventListener('pointermove', enter);
       // A finger produces no `pointermove` before it lands, so on a phone a tap
@@ -970,6 +1139,10 @@ export function histogram(container, opts) {
  * @param {string|number} [opts.highlight] row id (or name, for a row with
  *                                    no id) to emphasize; the others dim,
  *                                    matching lineChart's legend behaviour
+ * @param {string}  [opts.sideLabel='Avg']  a row's `side` (a number) is printed
+ *                                    in a column right of the plot, headed by
+ *                                    this word on the axis line, with a small
+ *                                    dashed REF tick at that value on the row
  * @returns {SVGElement|null}
  */
 export function boxPlot(container, opts) {
@@ -991,6 +1164,7 @@ export function boxPlot(container, opts) {
       key: r.id != null ? String(r.id) : name,
       min: sorted[0], q1: sorted[1], median: sorted[2], q3: sorted[3], max: sorted[4],
       outliers,
+      side: isNum(r.side) ? r.side : null,
       // Prefer the caller's colour. Box-plot rows normally arrive sorted by
       // median, so colouring by position here handed a team a different colour
       // than the line charts gave it (which index the team list) - breaking the
@@ -1030,8 +1204,11 @@ export function boxPlot(container, opts) {
   const nameSize = narrow ? TICK_SIZE : LABEL_SIZE;
   const longest = rows.reduce((m, r) => Math.max(m, textWidth(r.name, nameSize)), 0);
   const gutter = Math.min(Math.max(64, longest + 12), W * (narrow ? 0.32 : 0.38));
+  // The side column (a row's average): room for "999.9" right of the plot.
+  const sided = rows.some((r) => r.side !== null);
+  const sideW = sided ? Math.max(34, Math.ceil(textWidth('999.9', TICK_SIZE)) + 10) : 0;
   // 42 under the plot, not 34: the axis label used to touch the tick numbers.
-  const M = { top: 12, right: 18, bottom: 42, left: gutter };
+  const M = { top: 12, right: 18 + sideW, bottom: 42, left: gutter };
   const plotW = Math.max(10, W - M.left - M.right);
   const plotH = rows.length * rowH;
   const height = isNum(o.height) && o.height > 60 ? o.height : M.top + plotH + M.bottom;
@@ -1152,6 +1329,20 @@ export function boxPlot(container, opts) {
       );
     }
 
+    // The row's side number (its average) right of the plot, and a short dashed
+    // tick at that value on the row, so it can be read against the box.
+    if (r.side !== null) {
+      const sx = x(r.side);
+      if (sx >= M.left - 0.5 && sx <= M.left + plotW + 0.5) {
+        parts.push(refLine(sx, cy - boxH / 2 - 3, sx, cy + boxH / 2 + 3, 'ff-ref ff-side-tick', rowOp));
+      }
+      parts.push(
+        `<text class="ff-side" x="${(W - 6).toFixed(1)}" y="${(cy + 4).toFixed(1)}" text-anchor="end" ` +
+        `fill="${isDim ? C.dim : C.text}" font-size="${TICK_SIZE}" style="font-variant-numeric:tabular-nums">` +
+        `${esc(fmt(r.side))}</text>`
+      );
+    }
+
     // Row label in the gutter, in text ink - the colored box beside it carries
     // identity. Truncated (never clipped) if the gutter is too narrow; the full
     // name stays in the row's <title>.
@@ -1179,6 +1370,14 @@ export function boxPlot(container, opts) {
     );
   });
 
+  // The side column's heading, on the tick line under it.
+  if (sided) {
+    parts.push(
+      `<text class="ff-side-head" x="${(W - 6).toFixed(1)}" y="${M.top + scaleH + 18}" text-anchor="end" ` +
+      `fill="${C.dim}" font-size="${TICK_SIZE}">${esc(o.sideLabel || 'Avg')}</text>`
+    );
+  }
+
   // The ring for the week being read (dots only), above the marks and under no hit band's way.
   if (dotMode) {
     parts.push(
@@ -1194,6 +1393,7 @@ export function boxPlot(container, opts) {
 
   const svg = mount(container, markup);
   if (!svg) return null;
+  svg.__ffSide = rows.map((r) => ({ key: r.key, side: r.side }));
 
   // The same shared tooltip the line chart and the histogram use, so a box
   // plot's numbers arrive looking like every other number on the site. Five
@@ -1238,6 +1438,7 @@ export function boxPlot(container, opts) {
           { color: r.color, name: 'median', value: fmt(r.median) },
           { name: 'Q1 – Q3', value: `${fmt(r.q1)} – ${fmt(r.q3)}` },
           { name: 'min – max', value: `${fmt(r.min)} – ${fmt(r.max)}` },
+          ...(r.side !== null ? [{ ref: true, name: (o.sideLabel || 'Avg').toLowerCase(), value: fmt(r.side) }] : []),
         ], p.px, p.py, r.href || null);
       };
       hit.addEventListener('pointermove', enter);
@@ -1491,9 +1692,18 @@ const tenth = (v) => (Math.round(v * 10) / 10).toFixed(1);
  *                                 click-through to `href` do not change. This
  *                                 file imports nothing: the page hands the
  *                                 card in.
+ * @param {string}  [opts.means]   'whole': the average up the chart at each
+ *                                 value across (a count, like TDs); 'bins':
+ *                                 the dots cut by their across value into up
+ *                                 to 8 equal groups, each group's average.
+ *                                 Drawn as the dashed REF line through hollow
+ *                                 markers, each with its number when there is
+ *                                 room, over the same dots the solid line is
+ *                                 fitted to (a focused group alone). A dot's
+ *                                 preview adds its group's average.
  * @returns {SVGElement|null}  on the svg: `__ffFit` (the line, or null),
  *   `__ffFitPoints` (the points it was fitted to: all of them, or the focused
- *   group) and `__ffGap` (offPerfect of those)
+ *   group), `__ffGap` (offPerfect of those) and `__ffMeans` (meansByX of them)
  */
 export function scatterChart(container, opts) {
   if (!container || typeof container !== 'object') return null;
@@ -1672,27 +1882,68 @@ export function scatterChart(container, opts) {
     );
   }
 
+  // --- the averages along the chart (Tim, 2026-12-09: "if I have X axis TDs
+  //     and Y axis actual, I'd like somewhere to show the avg act per num of
+  //     TDs"). Over the same dots as the solid line, raw values (no nudge).
+  const meansKind = o.means === 'whole' || o.means === 'bins' ? o.means : null;
+  const means = meansKind ? meansByX(fitPts, { whole: meansKind === 'whole' }) : [];
+  // Drawn only where it is inside the window (a zoomed axis can cut one off).
+  const inWin = (m) => m.x >= SX.lo && m.x <= SX.hi && m.y >= SY.lo && m.y <= SY.hi;
+  const shownMeans = means.filter(inWin);
+  if (shownMeans.length) {
+    const d = shownMeans.map((m, k) => `${k ? 'L' : 'M'}${x(m.x).toFixed(1)},${y(m.y).toFixed(1)}`).join('');
+    if (shownMeans.length > 1) parts.push(refPath(d, 'ff-ref ff-means'));
+    // A marker's number is drawn when it clears the last one drawn (groups of
+    // equal size bunch up where the dots are thick); every number is in the
+    // dots' previews either way.
+    let lastLabel = -Infinity;
+    for (const m of shownMeans) {
+      const mx = x(m.x), my = y(m.y);
+      parts.push(
+        `<circle class="ff-mean" cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="3.5" fill="${C.surface}" ` +
+        `stroke="${C.text}" stroke-width="1.5" pointer-events="none"/>`
+      );
+      if (mx - lastLabel >= textWidth(tenth(m.y), TICK_SIZE) + 6) {
+        lastLabel = mx;
+        const above = my - 8 > M.top + 8;
+        parts.push(refLabel(mx, above ? my - 8 : my + 16, tenth(m.y), 'middle', 'ff-ref-label ff-mean-label'));
+      }
+    }
+  }
+
   // the ring that marks the dot a preview belongs to
   parts.push(
     `<circle class="ff-scatter-focus" cx="0" cy="0" r="${r + 3.5}" fill="none" stroke="${C.text}" ` +
     `stroke-width="2" opacity="0" pointer-events="none"/>`
   );
 
-  // --- key: which line is which ------------------------------------------
-  const ky = height + 8;
+  // --- key: which line is which (a second row when a phone runs out) ------
+  let ky = height + 8;
   let kx = 4;
-  const keyItem = (label, dashed) => {
+  let keyRows = 1;
+  const keyItem = (label, style) => {
+    const w = 26 + textWidth(label, LABEL_SIZE) + 18;
+    if (kx > 4 && kx + w - 18 > W - 4) { kx = 4; ky += 20; keyRows++; }
+    const stroke = style === 'dotted'
+      ? `stroke="${C.dim}" stroke-width="2" stroke-linecap="round" stroke-dasharray="1 6"`
+      : style === 'ref'
+        ? `stroke="${REF.stroke}" stroke-width="${REF.width}" stroke-dasharray="${REF.dash}" opacity="${REF.opacity}"`
+        : `stroke="${C.text}" stroke-width="2" stroke-linecap="round"`;
     const out =
-      `<line x1="${kx}" y1="${ky}" x2="${kx + 20}" y2="${ky}" stroke="${dashed ? C.dim : C.text}" ` +
-      `stroke-width="2" stroke-linecap="round"${dashed ? ' stroke-dasharray="1 6"' : ''}/>` +
+      `<line x1="${kx}" y1="${ky}" x2="${kx + 20}" y2="${ky}" ${stroke}/>` +
       `<text x="${kx + 26}" y="${ky + 4}" fill="${C.text}" font-size="${LABEL_SIZE}">${esc(label)}</text>`;
-    kx += 26 + textWidth(label, LABEL_SIZE) + 18;
+    kx += w;
     return out;
   };
-  if (o.perfect !== false) parts.push(keyItem(o.perfectLabel || 'Perfect projection', true));
-  if (seg) parts.push(keyItem(o.fitLabel || 'Best-fit line', false));
+  if (o.perfect !== false) parts.push(keyItem(o.perfectLabel || 'Perfect projection', 'dotted'));
+  if (seg) parts.push(keyItem(o.fitLabel || 'Best-fit line', 'solid'));
+  if (shownMeans.length) {
+    parts.push(keyItem(meansKind === 'whole'
+      ? `Avg by ${o.xLabel || 'value'}`
+      : `Avg by ${o.xLabel || 'value'} (${shownMeans.length} groups)`, 'ref'));
+  }
 
-  const totalH = height + 22;
+  const totalH = height + 22 + (keyRows - 1) * 20;
   const label = `${o.yLabel || 'Actual'} against ${o.xLabel || 'projected'}, ${n} dots`;
   const markup =
     `<svg viewBox="0 0 ${W} ${totalH}" width="100%" role="img" aria-label="${esc(label)}" ` +
@@ -1703,6 +1954,7 @@ export function scatterChart(container, opts) {
   svg.__ffFit = fit;
   svg.__ffFitPoints = fitPts;
   svg.__ffGap = offPerfect(fitPts, fit);
+  svg.__ffMeans = means;
 
   // --- the preview --------------------------------------------------------
   if (typeof document === 'undefined' || typeof document.createElement !== 'function') return svg;
@@ -1798,6 +2050,14 @@ export function scatterChart(container, opts) {
     tip.appendChild(head);
     if (p.week != null) tip.appendChild(line(`Week ${p.week}`, true));
     for (const t of Array.isArray(p.tip) ? p.tip : [p.tip || `Proj ${tenth(p.x)} · Actual ${tenth(p.y)}`]) tip.appendChild(line(t, false));
+    // Its group's average (`means`): the dots at its value across, or in its group.
+    const mine = means.find((m) => p.x >= m.lo && p.x <= m.hi);
+    if (mine) {
+      const where = meansKind === 'whole'
+        ? `${o.xLabel || 'x'} ${fmt(mine.x)}`
+        : `${o.xLabel || 'x'} ${tenth(mine.lo)}–${tenth(mine.hi)}`;
+      tip.appendChild(line(`Avg at ${where}: ${tenth(mine.y)} (${mine.n} dots)`, true));
+    }
     if (p.href) tip.setAttribute('href', String(p.href));
     else tip.removeAttribute('href');
     // A dot that carries a card opens the card, and the text preview stays shut.

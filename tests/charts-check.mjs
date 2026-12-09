@@ -795,5 +795,64 @@ const firstY = (path) => Number(path.getAttribute('d').slice(1).split(/[ML]/)[0]
   ok(/typical week/.test(tip.textContent) && !/Q1/.test(tip.textContent), 'tipRows replaces the box tooltip’s rows', tip.textContent);
 }
 
+// ===================================== reference marks: averages (2026-12-09)
+{
+  const C = await import('../js/charts.js');
+  eq(C.meanOf([1, 2, null, 6, NaN]), 3, 'meanOf: the finite numbers only');
+  eq(C.meanOf([]), null, 'meanOf: none is null, never NaN');
+  eq(C.medianOf([5, 1, 3]), 3, 'medianOf: odd count');
+  eq(C.medianOf([4, 1, 3, 10]), 3.5, 'medianOf: even count is the middle two averaged');
+  const across = C.meanAcross([{ values: [10, 20, null] }, { values: [30, null, 5] }], (i) => i === 1);
+  eq(JSON.stringify(across), '[20,null,5]', 'meanAcross: per x, a skipped x is a gap, a lone value is its own mean');
+  const whole = C.meansByX([{ x: 0, y: 2 }, { x: 1, y: 10 }, { x: 0, y: 4 }, { x: 1, y: 20 }, { x: 3, y: 7 }], { whole: true });
+  eq(JSON.stringify(whole.map((m) => [m.x, m.y, m.n])), '[[0,3,2],[1,15,2],[3,7,1]]', 'meansByX whole: one mean per value, in order');
+  const ptsB = Array.from({ length: 24 }, (_, i) => ({ x: 23 - i, y: (23 - i) * 2 }));
+  const b = C.meansByX(ptsB, { bins: 4, per: 6 });
+  eq(JSON.stringify(b.map((m) => [m.x, m.y, m.n, m.lo, m.hi])),
+    '[[2.5,5,6,0,5],[8.5,17,6,6,11],[14.5,29,6,12,17],[20.5,41,6,18,23]]', 'meansByX bins: equal groups by x, each at its means');
+  eq(C.meansByX(ptsB.slice(0, 11), { bins: 4, per: 6 }).length, 0, 'meansByX bins: too few dots for two groups is none');
+
+  // lineChart: the dashed line, its label, its place in the tooltip.
+  const rect = (el) => { el.getBoundingClientRect = () => ({ left: 0, top: 0, width: 720, height: 300 }); return el; };
+  const c = rect(host(720));
+  const svg = rect(lineChart(c, {
+    series: [{ name: 'A', values: [10, 30] }, { name: 'B', values: [20, 10] }],
+    ref: { label: 'Avg', values: [15, 20] },
+  }));
+  eq(all(c, 'path.ff-ref').length, 1, 'lineChart ref: one dashed path');
+  ok(/stroke-dasharray="6 4"/.test(c.innerHTML), 'in the shared dashed style');
+  eq(texts(c, 'text.ff-ref-label').join(), 'Avg', 'named Avg');
+  eq(JSON.stringify(svg.__ffRef), '[15,20]', 'the values are kept on the svg');
+  const mv = new window.Event('pointermove', { bubbles: true });
+  Object.assign(mv, { clientX: 700, clientY: 50 });
+  c.querySelector('.ff-overlay').dispatchEvent(mv);
+  const said = c.querySelector('[role="status"]').textContent;
+  ok(/30A20Avg10B/.test(said.replace(/\s+/g, '')), 'the tooltip lists Avg in its place among the series', said);
+  const none = host(720);
+  lineChart(none, { series: [{ name: 'A', values: [1, 2] }] });
+  eq(all(none, '.ff-ref').length, 0, 'no ref asked: none drawn');
+
+  // histogram: a line at the bin position, labelled.
+  const h = host(720);
+  histogram(h, { bins: ['80s', '90s', '100s'], counts: [1, 3, 2], ref: { at: 1.5, label: 'Avg 95' } });
+  const hl = h.querySelector('line.ff-ref');
+  ok(hl && Math.abs(num(hl, 'x1') - (46 + ((720 - 46 - 14) / 3) * 1.5)) < 0.2, 'histogram ref: at 1.5 bins, the middle of the second', hl && hl.getAttribute('x1'));
+  eq(texts(h, 'text.ff-ref-label').join(), 'Avg 95', 'with its label');
+
+  // boxPlot: the side number, its column head, the tick.
+  const bp = host(720);
+  const bsvg = boxPlot(bp, { rows: [
+    { id: 1, name: 'Ants', min: 80, q1: 95, median: 100, q3: 110, max: 130, side: 104.25 },
+    { id: 2, name: 'Bees', min: 70, q1: 85, median: 90, q3: 99, max: 120, side: 91.1 },
+  ] });
+  eq(texts(bp, 'text.ff-side').join('|'), '104|91.1', 'boxPlot side: each row’s number, in the chart’s own format');
+  eq(texts(bp, 'text.ff-side-head').join(), 'Avg', 'headed Avg');
+  eq(all(bp, 'line.ff-side-tick').length, 2, 'and a dashed tick on each row');
+  eq(JSON.stringify(bsvg.__ffSide.map((r) => r.side)), '[104.25,91.1]', 'kept on the svg');
+  const plain = host(720);
+  boxPlot(plain, { rows: [{ name: 'Ants', min: 80, q1: 95, median: 100, q3: 110, max: 130 }] });
+  eq(all(plain, '.ff-side, .ff-side-head').length, 0, 'no side asked: no column');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

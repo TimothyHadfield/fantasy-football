@@ -30,7 +30,9 @@ import * as espn from './espn.js';
 // shared with Schedule, Home and Summary.
 import * as capture from './capture.js';
 import { describeFloors } from './floor.js';
-import { lineChart, histogram, boxPlot, scatterChart, leastSquares, SERIES_COLORS } from './charts.js';
+import {
+  lineChart, histogram, boxPlot, scatterChart, leastSquares, SERIES_COLORS, meanAcross, meanOf,
+} from './charts.js';
 // THE SHARED RED/GREEN SCALE (Tim, 2026-09-19). It REPLACED a local
 // `heatScale()` that lived here — see `heatCell` below for what was wrong with
 // it and why the two could not coexist.
@@ -914,32 +916,45 @@ function renderCharts() {
     },
   };
 
+  // THE AVG LINE (Tim, 2026-12-09: "for the weekly scores chart, there should
+  // be a avg line that shows the avg score for each user in that week"): the
+  // mean of the teams' values at each week, of whatever the view draws. A week
+  // still being played has only some teams, so it has no average (as vs avg
+  // leaves it out). On vs avg the average IS the zero line, so the line sits on
+  // it and names it; a rank has no average worth drawing (always the middle).
+  const partNow = partWeek();
+  const notPart = (i) => s.weekNumbers[i] === partNow;
+  const weeklyView = scoreView(view.scoresView);
+  const weeklyRef = view.scoresView === 'rank' ? null : { label: 'Avg', values: meanAcross(weeklyView.series, notPart) };
   lineChart($('chartWeekly'), {
-    ...scoreView(view.scoresView),
+    ...weeklyView,
     xLabels,
     highlight: highlightId,
+    ref: weeklyRef,
     ...weekTip,
   });
 
   // Weekly luck, two ways (B1). "Running total" is the chart that used to be
   // its own Cumulative luck panel: the luck score as it stood after each week.
+  const luckSeries = view.luckView === 'total'
+    ? s.teams.map((t, i) => ({
+      id: t.id,
+      name: t.name,
+      color: SERIES_COLORS[i % SERIES_COLORS.length],
+      values: s.weekNumbers.map((w) => {
+        const row = t.cumulativeLuck.find((x) => x.week === w);
+        return row ? row.value : null;
+      }),
+    }))
+    : seriesFor((r) => r.luck);
   lineChart($('chartLuck'), {
-    series: view.luckView === 'total'
-      ? s.teams.map((t, i) => ({
-        id: t.id,
-        name: t.name,
-        color: SERIES_COLORS[i % SERIES_COLORS.length],
-        values: s.weekNumbers.map((w) => {
-          const row = t.cumulativeLuck.find((x) => x.week === w);
-          return row ? row.value : null;
-        }),
-      }))
-      : seriesFor((r) => r.luck),
+    series: luckSeries,
     xLabels,
     yLabel: view.luckView === 'total' ? 'Cumulative luck' : 'Actual − projected',
     height: 300,
     zeroLine: true,
     highlight: highlightId,
+    ref: { label: 'Avg', values: meanAcross(luckSeries, notPart) },
     ...weekTip,
   });
 
@@ -995,6 +1010,11 @@ function renderCharts() {
       id: t.id,
       box,
       values: played.map(valueOf),
+      // THE AVG BESIDE EACH ROW (Tim, 2026-12-09: "In score spread by team,
+      // there should be an avg number on the side for whatever setting their
+      // tayloring to"): the mean of the scores this row is drawn from, own or
+      // the opponents'.
+      side: meanOf(played.map(valueOf)),
       wins: played.reduce((n, r) => n + (r.tied ? 0.5 : r.won ? 1 : 0), 0),
       name: t.name,
       color: slot.get(t.id),
@@ -1027,17 +1047,19 @@ function renderCharts() {
       const t = teamOfId(row.key);
       const played = t ? t.weekly.filter((w) => isNum(valueOf(w))) : [];
       if (!played.length) return null;
+      const avgRow = isNum(row.side) ? [{ ref: true, value: fmt(row.side), name: 'average' }] : [];
       if (pt) {
         const r = played.find((w) => `week ${w.week}` === pt.label);
         if (!r) return null;
         const tip = [{ color: row.color, value: fmt(valueOf(r)), name: `week ${r.week} vs ${teamName(r.oppId)}` }];
         if (dots && isNum(r.oppActual)) tip.push({ value: resultText(r), name: '' });
-        return tip;
+        return [...tip, ...avgRow];
       }
       const best = played.reduce((a, b) => (valueOf(b) > valueOf(a) ? b : a));
       const worst = played.reduce((a, b) => (valueOf(b) < valueOf(a) ? b : a));
       return [
         { color: row.color, value: fmt(row.median), name: 'typical week' },
+        ...avgRow,
         { value: `${fmt(row.q1)}–${fmt(row.q3)}`, name: 'middle half' },
         { value: fmt(valueOf(best)), name: `${dg.spread.scores === 'opp' ? 'highest' : 'best'}, week ${best.week}` },
         { value: fmt(valueOf(worst)), name: `${dg.spread.scores === 'opp' ? 'lowest' : 'worst'}, week ${worst.week}` },
@@ -1066,11 +1088,16 @@ function renderDistribution() {
   const box = $('chartDist');
   box.dataset.ffTip = 'off';
   wirePops(box, { selector: '.ff-hit', card: (el) => distSpec(Number(el.getAttribute('data-i'))) });
+  // The average score as a dashed line across the buckets (bins are ten points
+  // wide, the first starting at its own number: "90s" = 90-99.9).
+  const avg = leagueMean();
+  const first = parseInt(s.distribution10.bins[0], 10);
   histogram($('chartDist'), {
     bins: s.distribution10.bins,
     counts: s.distribution10.counts,
     yLabel: 'Weeks',
     height: 260,
+    ref: isNum(avg) && Number.isFinite(first) ? { at: (avg - first) / 10, label: `Avg ${fmt(avg)}` } : undefined,
   });
 }
 
@@ -1118,6 +1145,7 @@ function renderEarly() {
       name: 'Every team',
       min: box.min, q1: box.q1, median: box.median, q3: box.q3, max: box.max,
       outliers: box.outliers,
+      side: meanOf(s.teams.flatMap((t) => t.weekly.map((r) => r.actual))),
     }],
     xLabel: 'Points',
     height: 110,
@@ -2059,8 +2087,16 @@ function distSpec(i) {
     sub: plural(all.length, 'score'),
     head: ['Wk', 'Team', 'Scored'],
     rows: all.slice(0, DIST_ROWS).map(({ t, r }) => ({ lead: r.week, label: t.name, value: r.actual })),
-    foot: all.length > DIST_ROWS ? `and ${all.length - DIST_ROWS} more` : '',
+    // The league's average score, the dashed line on the chart, so a bar reads against it.
+    foot: [all.length > DIST_ROWS ? `and ${all.length - DIST_ROWS} more` : '', `Avg score ${fmt(leagueMean())}`]
+      .filter(Boolean).join(' · '),
   };
+}
+
+/** Every team's every score, averaged: the Score distribution's Avg line. */
+function leagueMean() {
+  const s = state.stats;
+  return s ? meanOf(s.teams.flatMap((t) => t.weekly.map((r) => r.actual))) : null;
 }
 
 // ------------------------------------------------ arriving from another page
@@ -2761,6 +2797,10 @@ function drawFit(which, box, pts, opts, after) {
   };
   const svg = scatterChart(box, {
     ...opts,
+    // THE AVERAGE UP THE GRAPH (Tim, 2026-12-09: "if I have X axis TDs and Y
+    // axis actual, I'd like somewhere to show the avg act per num of TDs"):
+    // per value when across is a count (TDs, weeks), else per eighth of the dots.
+    means: dv.WHOLE.has(dg[which].x) ? 'whole' : 'bins',
     points: g ? pts.map((p) => ({ ...p, group: g.of(p) })) : pts,
     groups: g ? g.groups : undefined,
     groupLabel: g ? g.label : undefined,
@@ -3413,6 +3453,9 @@ function renderPreNow() {
     yLabel: nName[nv.y],
     zoom: nv.x === 'diff' || nv.y === 'diff',
     ...lineOpts(nRules),
+    // The average up the graph per eighth of the dots (every axis here is a
+    // points average, never a count).
+    means: 'bins',
     height: 320,
     empty: reading ? 'Reading free agents…' : 'No player matches',
     card: { show: (k, el, p) => showCard(cardOf(p.row), el), hide: hideTip },

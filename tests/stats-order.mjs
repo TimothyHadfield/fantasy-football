@@ -325,7 +325,8 @@ for (const [title, id] of [
     pick('scoresView', view);
     assert(aria('chartWeekly').includes(word), `Weekly scores "${view}" drew "${aria('chartWeekly')}"`);
     assert(box('chartWeekly') === scores0, `Weekly scores changed size in "${view}": ${scores0} → ${box('chartWeekly')}`);
-    assert($id('chartWeekly').querySelectorAll('path').length === 10, `Weekly scores "${view}" lost a team's line`);
+    // (Not counting the dashed Avg line, `path.ff-ref`, since 2026-12-09.)
+    assert($id('chartWeekly').querySelectorAll('path:not(.ff-ref)').length === 10, `Weekly scores "${view}" lost a team's line`);
   }
   // Rank: whole places 1..10, and ten different final places (a rank, not a score).
   const ends = lineEnds();

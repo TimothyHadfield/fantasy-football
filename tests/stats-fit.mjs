@@ -506,6 +506,120 @@ for (const w of weeks) {
   setSel('fitTeamsBy', 'none');
 }
 
+// --- AVERAGES ON THE GRAPHS (Tim, 2026-12-09) --------------------------------
+// "for the weekly scores chart, there should be a avg line that shows the avg
+// score for each user in that week. In score spread by team, there should be an
+// avg number on the side for whatever setting their tayloring to. In proj vs
+// act, if I have X axis TDs and Y axis actual, I'd like somewhere to show the
+// avg act per num of TDs." Every number below is worked out here from the demo
+// league's games and rosters, not read back from the page's own maths.
+{
+  const near = (a, b) => a !== null && b !== null && Math.abs(a - b) < 1e-9;
+  const svgOf = (id) => $(id) && $(id).querySelector('svg');
+  const byWeek = new Map(weeks.map((w) => [w, []]));
+  const oppOf = new Map();   // "teamId" -> opponents' scores
+  const ownOf = new Map();
+  for (const g of league.games) {
+    if (!byWeek.has(g.week)) continue;
+    byWeek.get(g.week).push(g.homeActual, g.awayActual);
+    for (const [me, mine, theirs] of [[g.homeId, g.homeActual, g.awayActual], [g.awayId, g.awayActual, g.homeActual]]) {
+      (ownOf.get(me) || ownOf.set(me, []).get(me)).push(mine);
+      (oppOf.get(me) || oppOf.set(me, []).get(me)).push(theirs);
+    }
+  }
+  const avg = (v) => v.reduce((a, b) => a + b, 0) / v.length;
+
+  // 1. Weekly scores: one Avg point a week, the league's mean score that week.
+  const press1 = (group, v) => press($(group).querySelector(`button[data-view="${v}"]`));
+  const ref = svgOf('chartWeekly') && svgOf('chartWeekly').__ffRef;
+  ok(Array.isArray(ref) && ref.length === weeks.length, 'weekly scores: an Avg value for every week');
+  ok(ref && weeks.every((w, i) => near(ref[i], avg(byWeek.get(w)))),
+    'and each is the mean of the ten scores that week', JSON.stringify(ref && ref.slice(0, 3)));
+  eq(all($('chartWeekly'), 'path.ff-ref').length, 1, 'drawn as one dashed line');
+  ok(all($('chartWeekly'), 'text.ff-ref-label').some((t) => t.textContent === 'Avg'), 'named "Avg"');
+  // Running total: the average total after each week.
+  press1('scoresView', 'total');
+  const totRef = svgOf('chartWeekly').__ffRef || [];
+  let run = 0;
+  ok(weeks.every((w, i) => { run += avg(byWeek.get(w)); return Math.abs(totRef[i] - run) < 1e-6; }),
+    'Running total: the Avg line is the average running total');
+  press1('scoresView', 'vsavg');
+  const vsRef = svgOf('chartWeekly').__ffRef || [];
+  ok(vsRef.length === weeks.length && vsRef.every((v) => Math.abs(v) < 1e-9), 'vs league avg: the Avg line is the zero line');
+  press1('scoresView', 'rank');
+  eq(svgOf('chartWeekly').__ffRef, null, 'Rank: no Avg line (the average place is always the middle)');
+  press1('scoresView', 'week');
+  // Weekly luck: the league's mean of actual − projected that week.
+  const luckRef = svgOf('chartLuck') && svgOf('chartLuck').__ffRef;
+  const luckWeek = (w) => avg(league.games.filter((g) => g.week === w)
+    .flatMap((g) => [g.homeActual - g.homeProjected, g.awayActual - g.awayProjected]));
+  ok(luckRef && weeks.every((w, i) => Math.abs(luckRef[i] - luckWeek(w)) < 1e-6),
+    'weekly luck: the Avg line is the mean of actual − projected that week');
+
+  // 2. Score spread: the mean of the row's scores beside each row, own or the opponents'.
+  const sides = () => svgOf('chartBox').__ffSide || [];
+  ok(sides().length === stats.teams.length && sides().every((r) => near(r.side, avg(ownOf.get(Number(r.key))))),
+    'score spread: each team\'s Avg is the mean of its own scores');
+  eq(all($('chartBox'), 'text.ff-side').length, stats.teams.length, 'printed beside every row');
+  eq(all($('chartBox'), 'text.ff-side-head').map((t) => t.textContent).join(), 'Avg', 'under a column headed Avg');
+  // The chart's number format: whole from 100 up, else to the tenth.
+  const shown = (n) => (Math.abs(n) >= 100 ? Math.round(n) : Math.round(n * 10) / 10).toLocaleString('en-US');
+  eq((all($('chartBox'), 'text.ff-side')[0] || {}).textContent, sides()[0] ? shown(avg(ownOf.get(Number(sides()[0].key)))) : 'a number',
+    'the first row reads its own average');
+  setSel('spreadScores', 'opp');
+  const oppSides = () => sides().length === stats.teams.length && sides().every((r) => near(r.side, avg(oppOf.get(Number(r.key)))));
+  ok(oppSides(), 'Scores: Opponent — the Avg follows: the mean of what the opponents scored');
+  setSel('spreadView', 'dots');
+  ok(oppSides(), 'and stays as dots');
+  setSel('spreadView', 'boxes');
+  setSel('spreadScores', 'own');
+
+  // 3. Proj vs act, TDs across: the average actual at each number of TDs.
+  setSel('fitPlayersX', 'td');
+  const drawnTd = svgOf('chartFitPlayers').__ffFitPoints;
+  const want = new Map();
+  for (const p of drawnTd) (want.get(p.x) || want.set(p.x, []).get(p.x)).push(p.y);
+  const means = svgOf('chartFitPlayers').__ffMeans || [];
+  eq(means.map((m) => m.x).join(), [...want.keys()].sort((a, b) => a - b).join(), 'TDs across: one average per number of TDs');
+  ok(means.every((m) => near(m.y, avg(want.get(m.x))) && m.n === want.get(m.x).length),
+    'each the mean actual of the dots at that count', JSON.stringify(means.map((m) => [m.x, m.y.toFixed(2), m.n])));
+  eq(all($('chartFitPlayers'), 'circle.ff-mean').length, means.length, 'a marker for each');
+  eq(all($('chartFitPlayers'), 'text.ff-mean-label').length, means.length, 'with its number on it');
+  ok(all($('chartFitPlayers'), 'text').some((t) => t.textContent === 'Avg by TDs'), 'the key names it "Avg by TDs"');
+  // Focused on one group: the averages are of that group alone.
+  setSel('fitPlayersBy', 'position');
+  press(chips('chartFitPlayers').find((b) => b.getAttribute('data-group') === 'RB'));
+  const rbPts = svgOf('chartFitPlayers').__ffFitPoints;
+  const rbWant = new Map();
+  for (const p of rbPts) (rbWant.get(p.x) || rbWant.set(p.x, []).get(p.x)).push(p.y);
+  const rbMeans = svgOf('chartFitPlayers').__ffMeans || [];
+  ok(rbPts.length < drawnTd.length && rbMeans.length === rbWant.size && rbMeans.every((m) => near(m.y, avg(rbWant.get(m.x)))),
+    'a highlighted group: the averages are that group\'s');
+  setSel('fitPlayersBy', 'none');
+  setSel('fitPlayersX', 'proj');
+  // Projected across (not a count): up to eight equal groups by projection.
+  const pm = svgOf('chartFitPlayers').__ffMeans || [];
+  eq(pm.length, 8, 'Projected across: eight groups of dots');
+  eq(pm.reduce((n, m) => n + m.n, 0), playerPairs.length, 'that hold every dot once');
+  const sorted = playerPairs.slice().sort((a, b) => a.x - b.x);
+  const g0 = sorted.slice(0, Math.round(sorted.length / 8));
+  ok(pm[0] && near(pm[0].y, avg(g0.map((p) => p.y))) && Math.abs(pm[0].x - avg(g0.map((p) => p.x))) < 1e-9,
+    'the lowest eighth: the mean projection and the mean actual of the lowest-projected dots');
+  // A team dot's preview (players open the player card) carries its group's average.
+  const tm = svgOf('chartFitTeams').__ffMeans || [];
+  eq(tm.length, 8, 'the teams graph: eight groups of team-weeks too');
+  tap(svgOf('chartFitTeams'), dots('chartFitTeams')[5]);
+  const tipT = $('chartFitTeams').querySelector('.ff-scatter-tip');
+  const said = tipT ? tipT.textContent : '';
+  const m = /Avg at Projected ([\d.]+)–([\d.]+): ([\d.]+) \((\d+) dots\)/.exec(said);
+  const grp = m && tm.find((g) => g.lo.toFixed(1) === m[1] && g.hi.toFixed(1) === m[2]);
+  ok(tipT && !tipT.hasAttribute('hidden') && grp && grp.y.toFixed(1) === m[3] && String(grp.n) === m[4],
+    'a team dot\'s preview says its group\'s average', said);
+  const away = new window.Event('pointerdown', { bubbles: true });
+  Object.assign(away, { pointerType: 'mouse', clientX: 5, clientY: 5 });
+  document.body.dispatchEvent(away);
+}
+
 // --- nothing new to read on the face of the page ---------------------------
 for (const id of ['panelFitTeams', 'panelFitPlayers']) {
   const panel = $(id);
@@ -569,7 +683,9 @@ eq(generateDemoSchedule().weeks.length >= 13, true, 'sanity: the demo schedule c
   ok(card && !card.hasAttribute('hidden'), 'a player dot opens the player card');
   const text = card ? card.textContent : '';
   const small = [...$('chartFitPlayers').querySelectorAll('a, div')].find((el) => /^Proj /m.test(el.lastChild?.textContent || ''));
-  ok(!small || small.hasAttribute('hidden'), 'and the small text preview stays shut', small && small.textContent);
+  // (Shut = it or the preview it sits in is hidden: since 2026-12-09 the
+  // preview's last line is its group's average, so the "Proj" line is a child.)
+  ok(!small || small.closest('[hidden]'), 'and the small text preview stays shut', small && small.textContent);
   ok(/\b(QB|RB|WR|TE|K|D\/ST|DST)\b/.test(text) && !/\bSD\b|standard deviation|NaN|undefined/.test(text),
     'the card names the man and his position, in plain figures', text.slice(0, 160));
   ok(card && card.querySelector('.now, [class*="now"], [class*="cur"]'), 'the dot’s week is the marked column', card && card.innerHTML.slice(0, 400));
