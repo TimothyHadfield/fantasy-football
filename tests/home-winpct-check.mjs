@@ -204,9 +204,12 @@ function rosterPayload(week, decided) {
 /** ESPN for the league's reads; a 404 for anything else (the snapshot archive). */
 const ESPN_READS = [];      // every request that reached ESPN, in order
 function installFetch(decided, { slowWeeks = [], slowMs = 0 } = {}) {
-  globalThis.fetch = async (url) => {
+  globalThis.fetch = async (url, opts = {}) => {
     const u = String(url);
-    if (/fantasy\.espn\.com/.test(u)) ESPN_READS.push(u);
+    // The wire's second read (the week's top projections, js/espn.js
+    // fetchFreeAgents since 2026-12-08) has the same URL: told apart by its filter.
+    const filter = String((opts.headers || {})['x-fantasy-filter'] || '');
+    if (/fantasy\.espn\.com/.test(u)) ESPN_READS.push(/sortAppliedStatTotal"/.test(filter) ? `${u}#topProjected` : u);
     const wk = Number((u.match(/scoringPeriodId=(\d+)/) || [])[1]);
     if (slowWeeks.includes(wk) && !/kona_player_info/.test(u)) await new Promise((r) => setTimeout(r, slowMs));
     const notFound = { ok: false, status: 404, async json() { return {}; }, async text() { return ''; } };
@@ -378,7 +381,7 @@ async function homeChild(league) {
   const reads = ESPN_READS.map((u) => {
     const views = (u.match(/view=([\w]+)/g) || []).map((v) => v.slice(5)).join('+');
     const wk = (u.match(/scoringPeriodId=(\d+)/) || [])[1];
-    return `${views}${wk ? `@${wk}` : ''}`;
+    return `${views}${wk ? `@${wk}` : ''}${/#topProjected$/.test(u) ? '+topProjected' : ''}`;
   });
   return {
     title,
@@ -694,8 +697,9 @@ for (const league of Object.keys(LEAGUES)) {
     // exactly one such read, and it is the only addition.
     const waiting = home.reads.filter((r) => /mPendingTransactions/.test(r));
     ok(`${tag} Home asks once for the pending moves`, waiting.length === 1, JSON.stringify(home.reads));
-    ok(`${tag} Home makes ${L.quoted + 2} league requests of its own, as it did before the cards, the pending moves' 1 and Value's ${valueWeeks.length}`,
-      league.length === L.quoted + 2 + 1 + valueWeeks.length, JSON.stringify(home.reads));
+    // Since 2026-12-08 the wire is two requests (most-owned, then the week's top projections).
+    ok(`${tag} Home makes ${L.quoted + 3} league requests of its own (the wire is two), the pending moves' 1 and Value's ${valueWeeks.length}`,
+      league.length === L.quoted + 3 + 1 + valueWeeks.length, JSON.stringify(home.reads));
   }
 
   // The basis is stated, with the spread's real source.
