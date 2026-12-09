@@ -1374,12 +1374,13 @@ async function check(scenario, boot) {
       JSON.stringify([v.savedFirst, v.savedSecond]));
     c.ok('switching a view does not blank the simulation table', v.tableRows === 10, String(v.tableRows));
 
-    // A bar read in words, in the view it is drawn in.
-    c.ok('a bar of "Exactly N" says so', /^Exactly \d+ wins? \/\s+[\d.]+% chance$/.test(fc.first?.tip || ''), fc.first?.tip);
-    c.ok('a bar of "At least N" says so', /^At least \d+ wins? \/\s+[\d.]+% chance$/.test(fc.second?.tip || ''), fc.second?.tip);
-    c.ok('a bar of "Each place" says so', /^Finishes 3rd \/\s+[\d.]+% of seasons$/.test(sim.first?.tip || ''), sim.first?.tip);
+    // A bar read in words, in the view it is drawn in — and, since 2026-12-09,
+    // the dashed Avg line's number under it (expected wins; average place).
+    c.ok('a bar of "Exactly N" says so', /^Exactly \d+ wins? \/\s+[\d.]+% chance \/\s+[\d.]+ avg wins$/.test(fc.first?.tip || ''), fc.first?.tip);
+    c.ok('a bar of "At least N" says so', /^At least \d+ wins? \/\s+[\d.]+% chance \/\s+[\d.]+ avg wins$/.test(fc.second?.tip || ''), fc.second?.tip);
+    c.ok('a bar of "Each place" says so', /^Finishes 3rd \/\s+[\d.]+% of seasons \/\s+[\d.]+ avg place$/.test(sim.first?.tip || ''), sim.first?.tip);
     c.ok('a bar of "This place or better" says so',
-      /^Finishes 3rd or better \/\s+[\d.]+% of seasons$/.test(sim.second?.tip || ''), sim.second?.tip);
+      /^Finishes 3rd or better \/\s+[\d.]+% of seasons \/\s+[\d.]+ avg place$/.test(sim.second?.tip || ''), sim.second?.tip);
     c.ok('the method note describes the view on screen',
       /at least that many/.test(v.note || ''), (v.note || '').slice(0, 400));
   }

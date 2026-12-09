@@ -854,5 +854,57 @@ const firstY = (path) => Number(path.getAttribute('d').slice(1).split(/[ML]/)[0]
   eq(all(plain, '.ff-side, .ff-side-head').length, 0, 'no side asked: no column');
 }
 
+// ============ the other drawings: the same dashed Avg, the right number (2026-12-09)
+{
+  const labelsOf = (markup) => [...markup.matchAll(/class="ff-ref-label[^"]*"[^>]*>([^<]*)</g)].map((m) => m[1]);
+  const dashes = (markup) => (markup.match(/stroke-dasharray="6 4"/g) || []).length;
+  const hit = () => '';
+  const UC = await import('../js/usage-charts.js');
+  // Points by source: his average score over the weeks drawn (12, 20, 7 -> 13.0).
+  const P = { name: 'Ann', w: {
+    1: { pts: 12, split: { yards: 8, catches: 3, tds: 0, other: 1 } },
+    2: { pts: 20, split: { yards: 10, catches: 4, tds: 6, other: 0 } },
+    4: { pts: 7, split: { yards: 5, catches: 2, tds: 0, other: 0 } },
+  } };
+  const src = UC.sourcesBars({ P, weeks: [1, 2, 3, 4], width: 340, hit });
+  eq(labelsOf(src).join(), 'Avg 13.0', 'Points by source: "Avg 13.0", the mean of 12, 20 and 7 (the bye week left out)');
+  eq(dashes(src), 1, 'one dashed line');
+  // Snap share: 50%, 70%, 90% -> 70%.
+  const snaps = UC.snapLines({ weeks: [1, 2, 3], me: { id: 1, name: 'Ann', rows: new Map([[1, { sp: 0.5 }], [2, { sp: 0.7 }], [3, { sp: 0.9 }]]) }, hit });
+  eq(labelsOf(snaps).join(), 'Avg 70%', 'Snap share: "Avg 70%"');
+  // Target share bars: 10%, 30% -> 20%.
+  const air = UC.airBars({ weeks: [1, 2, 3], name: 'Ann', rows: new Map([[1, { ts: 0.1, ays: 0.2, tgt: 4, ay: 30 }], [3, { ts: 0.3, ays: 0.1, tgt: 8, ay: 40 }]]), hit });
+  eq(labelsOf(air).join(), 'Avg 20%', 'Targets and air yards: "Avg 20%", the mean target share of the weeks he played');
+  // Red zone: (1+2), (0+0), (3+1) -> 7/3 = 2.3.
+  const rz = UC.redZoneBars({ weeks: [1, 2, 3], name: 'Ann', rows: new Map([[1, { rzc: 1, rzt: 2 }], [2, { rzc: 0, rzt: 0 }], [3, { rzc: 3, rzt: 1 }]]), hit });
+  eq(labelsOf(rz).join(), 'Avg 2.3', 'Red zone: "Avg 2.3" inside the 20 a game');
+  // Usage vs points: a dashed cross at the position's two means.
+  const sc = UC.usageScatter({ points: [{ id: 1, name: 'A', x: 2, y: 4, g: 3 }, { id: 2, name: 'B', x: 4, y: 8, g: 3 }, { id: 3, name: 'C', x: 9, y: 9, g: 3 }],
+    fit: null, xLabel: 'Touches', width: 340, hit, href: () => '#' });
+  eq(dashes(sc), 2, 'Usage vs points: two dashed lines, across and up');
+  eq(labelsOf(sc).join(), 'Avg,Avg', 'both named Avg');
+
+  // Team value by week: the league's mean each week, only where half the teams have a point.
+  const TV = await import('../js/team-value-history.js');
+  const hist = { weeks: [1, 2, 3], teams: [
+    { id: 1, name: 'A', slot: 0, points: [{ week: 1, value: 100, players: [] }, { week: 2, value: 110, players: [] }, { week: 3, value: 90, players: [] }] },
+    { id: 2, name: 'B', slot: 1, points: [{ week: 1, value: 80, players: [] }, { week: 2, value: 70, players: [] }] },
+    { id: 3, name: 'C', slot: 2, points: [{ week: 1, value: 60, players: [] }, { week: 2, value: 90, players: [] }] },
+  ] };
+  eq(JSON.stringify([...TV.averageByWeek(hist)]), '[[1,80],[2,90]]', 'Team value: week 1 (100+80+60)/3, week 2 (110+70+90)/3, week 3 one team: none');
+  const tsvg = TV.chartSvg(hist, { width: 360 });
+  ok(/class="ff-ref tv-avg"/.test(tsvg) && labelsOf(tsvg).join() === 'Avg', 'drawn as the dashed Avg line');
+  eq(TV.pointCard(hist, 2, 2).foot, 'League avg 90.0', 'a point\'s card names the league average that week');
+
+  // Proj history graph 2: a week's projection averaged over the copies that have it.
+  const PH = await import('../js/player-history.js');
+  const lines = [
+    { asOf: 1, live: false, pts: [{ week: 5, proj: 10 }, { week: 6, proj: 12 }, { week: 7, proj: null }] },
+    { asOf: 2, live: false, pts: [{ week: 5, proj: 14 }, { week: 6, proj: 9 }, { week: 7, proj: 8 }] },
+  ];
+  eq(JSON.stringify([...PH.weekAverages(lines)]), '[[5,12],[6,10.5]]', 'Proj history: (10+14)/2, (12+9)/2; one copy alone is no average');
+  ok(/class="ff-ref pa-avg"/.test(PH.linesSvg(lines, { width: 340 })), 'drawn as the dashed Avg line');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

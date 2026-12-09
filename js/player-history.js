@@ -29,6 +29,7 @@
 // Pure: no DOM, no storage. The page hands in the copies and the live weeks.
 
 import { restProjAvg } from './value.js';
+import { refPath, refLabel } from './charts.js';
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const COLS = ['id', 'name', 'pos', 'team', 'slot', 'inj', 'proj'];
@@ -265,6 +266,25 @@ export function trendSvg(points, { width = 360, height = 190, fromWeek, toWeek }
 }
 
 /**
+ * Each target week's projection averaged over the as-of copies that have one,
+ * where at least two do (one copy's average is just its own number).
+ * @param {Array} lines `history().lines`
+ * @returns {Map<number, number>} week -> average
+ */
+export function weekAverages(lines) {
+  const sums = new Map();
+  for (const l of lines || []) {
+    for (const p of l.pts || []) {
+      if (num(p.proj) === null) continue;
+      const a = sums.get(p.week) || [0, 0];
+      a[0] += p.proj; a[1] += 1;
+      sums.set(p.week, a);
+    }
+  }
+  return new Map([...sums].filter(([, a]) => a[1] >= 2).map(([wk, a]) => [wk, a[0] / a[1]]));
+}
+
+/**
  * GRAPH 2: each target week's projection, one line per as-of week, red (oldest)
  * to green (newest). Each target week is a focusable `g.pa-wk[data-week]`
  * column the page hangs its preview off.
@@ -274,6 +294,7 @@ export function trendSvg(points, { width = 360, height = 190, fromWeek, toWeek }
  */
 export function linesSvg(lines, { width = 360, height = 190 } = {}) {
   if (!lines.length) return '';
+  const avg = weekAverages(lines);
   const all = [...new Set(lines.flatMap((l) => l.pts.map((p) => p.week)))].sort((a, b) => a - b);
   const weeks = [];
   for (let w = all[0]; w <= all[all.length - 1]; w++) weeks.push(w);
@@ -290,6 +311,14 @@ export function linesSvg(lines, { width = 360, height = 190 } = {}) {
     body += `<path class="pa-wline${l.live ? ' now' : ''}" d="${d}" stroke="${color}" data-asof="${l.asOf}"/>`;
     for (const p of lone) body += `<circle class="pa-wdot" cx="${fr.x(p.week).toFixed(1)}" cy="${fr.y(p.v).toFixed(1)}" r="2.5" fill="${color}"/>`;
   });
+  // THE AVG LINE (2026-12-09): each week's projection averaged over the copies,
+  // drawn where two or more copies have one, in the site's one dashed style.
+  if (avg.size) {
+    const run = weeks.map((wk) => ({ week: wk, v: avg.has(wk) ? avg.get(wk) : null }));
+    const d = pathOf(run, fr.x, fr.y, (a, b) => b - a > 1);
+    const last = run.filter((p) => p.v !== null).pop();
+    if (d.includes('L')) body += refPath(d, 'ff-ref pa-avg') + refLabel(fr.x(last.week) - 4, fr.y(last.v) - 6, 'Avg', 'end');
+  }
   const colW = weeks.length > 1 ? (fr.x(weeks[1]) - fr.x(weeks[0])) : 40;
   let hits = '';
   for (const wk of weeks) {

@@ -29,7 +29,7 @@
 // Pure: no DOM, no storage, no request. tests/test-team-value-history.mjs.
 
 import { playerValue } from './value.js';
-import { SERIES_COLORS } from './charts.js';
+import { SERIES_COLORS, refPath, refLabel } from './charts.js';
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const t10 = (v) => Math.round(v * 10);
@@ -264,6 +264,26 @@ export function placeTrades(trades, hist) {
   return out;
 }
 
+// ------------------------------------------------------------------ the average
+
+/**
+ * THE LEAGUE'S AVERAGE TEAM VALUE each week (Tim, 2026-12-09: averages on the
+ * graphs): the mean of the teams that have a point that week. A week where
+ * fewer than half the teams have one (a one-team copy) has no average: it
+ * would be that team's own number.
+ * @returns {Map<number, number>} week -> average
+ */
+export function averageByWeek(hist) {
+  const out = new Map();
+  const teams = ((hist && hist.teams) || []).filter((t) => t && Array.isArray(t.points));
+  if (!teams.length) return out;
+  for (const wk of (hist && hist.weeks) || []) {
+    const vals = teams.map((t) => t.points.find((p) => p.week === wk)).filter(Boolean).map((p) => p.value).filter((v) => num(v) !== null);
+    if (vals.length >= Math.max(2, Math.ceil(teams.length / 2))) out.set(wk, vals.reduce((a, b) => a + b, 0) / vals.length);
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------ previews
 
 /** A point's preview: the team, the week, its men and their Values. */
@@ -271,11 +291,13 @@ export function pointCard(hist, teamId, week) {
   const t = ((hist && hist.teams) || []).find((x) => sameId(x.id, teamId));
   const p = t ? t.points.find((x) => x.week === Number(week)) : null;
   if (!p) return null;
+  const avg = averageByWeek(hist).get(p.week);
   return {
     title: t.name,
     sub: `Week ${p.week}${p.live ? ' (now)' : ''}`,
     rows: p.players.map((m) => ({ label: m.name, note: m.pos ? ` ${m.pos === 'DST' ? 'D/ST' : m.pos}` : '', value: m.value })),
     total: { label: 'Team value', value: p.value },
+    ...(avg === undefined ? {} : { foot: `League avg ${f1(avg)}` }),
   };
 }
 
@@ -414,8 +436,21 @@ export function chartSvg(hist, { width = 360, height = 240, highlight = null, tr
         `<circle class="pa-dot" cx="${cx}" cy="${cy}" r="${lit === null ? 3 : 4}" style="fill:${color}"/></g>`;
     }
   }
+  // The league's average each week: the shared dashed line, over the lines and
+  // under the dots, named at its last point.
+  const avg = averageByWeek(hist);
+  let ref = '';
+  if (avg.size) {
+    let d = '', prev = null, last = null;
+    for (const [wk, v] of [...avg].sort((a, b) => a[0] - b[0])) {
+      d += `${prev !== null && wk - prev === 1 ? 'L' : 'M'}${x(wk).toFixed(1)},${y(v).toFixed(1)}`;
+      prev = wk; last = [wk, v];
+    }
+    if (avg.size === 1) d = `M${(x(last[0]) - 8).toFixed(1)},${y(last[1]).toFixed(1)}L${(x(last[0]) + 8).toFixed(1)},${y(last[1]).toFixed(1)}`;
+    ref = refPath(d, 'ff-ref tv-avg') + refLabel(x(last[0]) - 4, y(last[1]) - 6, 'Avg', 'end');
+  }
   return`<svg class="pa-svg tv-svg" viewBox="0 0 ${w} ${height}" width="${w}" height="${height}" role="group" aria-label="Team value by week">` +
-    `${g}${tr}${lines}${dots}</svg>`;
+    `${g}${tr}${lines}${ref}${dots}</svg>`;
 }
 
 // ------------------------------------------------------------------ the sample league

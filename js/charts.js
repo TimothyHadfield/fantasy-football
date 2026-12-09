@@ -115,7 +115,8 @@ export function refLabel(x, y, text, anchor = 'start', cls = 'ff-ref-label') {
   return `<text class="${cls}" x="${(+x).toFixed(1)}" y="${(+y).toFixed(1)}" text-anchor="${anchor}" ` +
     `fill="${C.text}" font-size="${TICK_SIZE}" stroke="${C.surface}" stroke-width="3" ` +
     `paint-order="stroke" stroke-linejoin="round" pointer-events="none" ` +
-    `style="font-variant-numeric:tabular-nums;font-family:${FONT}">${esc(text)}</text>`;
+    // (fill and size also in the style: a page's `svg text` rule must not dim it)
+    `style="fill:${C.text};font-size:${TICK_SIZE}px;font-variant-numeric:tabular-nums">${esc(text)}</text>`;
 }
 
 /** Mean of the finite numbers in a list; null when there are none. */

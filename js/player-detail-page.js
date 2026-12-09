@@ -7,6 +7,7 @@ import * as D from './player-detail.js';
 import { wirePops, hidePop } from './pop.js';
 import { trendSvg, linesSvg, niceScale } from './player-history.js';
 import { ordinal } from './heat.js';
+import { refLine, refLabel, meanOf } from './charts.js';
 
 const DASH = '—';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -220,6 +221,7 @@ function gamesSvg(rows) {
   const y = (v) => T + ((top - v) / (top - bottom)) * (h - T - B);
   const step = (w - L - R) / rows.length;
   const bw = Math.min(24, step * 0.62);
+  const avg = meanOf(rows.filter((r) => r.kind === 'game').map((r) => r.act));
   let g = [...(bottom ? [bottom] : []), ...ticks].map((t) => `<line class="grid" x1="${L}" x2="${w - R}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"/><text x="${L - 5}" y="${(y(t) + 3.5).toFixed(1)}" text-anchor="end">${t}</text>`).join('');
   rows.forEach((r, i) => {
     const cx = L + step * (i + 0.5);
@@ -230,10 +232,12 @@ function gamesSvg(rows) {
     }
     if (r.proj !== null) body += `<line class="tick" x1="${(cx - bw / 2 - 2).toFixed(1)}" x2="${(cx + bw / 2 + 2).toFixed(1)}" y1="${y(r.proj).toFixed(1)}" y2="${y(r.proj).toFixed(1)}"/>`;
     const word = { bye: 'Bye', out: 'Did not play', unread: 'Not read', noscore: 'No score' }[r.kind];
-    const spec = { title: `Week ${r.week}`, rows: [{ label: 'Proj', value: r.proj }, { label: 'Score', value: word || r.act }].map((x) => ({ ...x, value: x.value ?? DASH })), ...(r.diff === null ? {} : { total: { label: 'Diff', value: signed(r.diff) } }) };
+    const spec = { title: `Week ${r.week}`, rows: [{ label: 'Proj', value: r.proj }, { label: 'Score', value: word || r.act }].map((x) => ({ ...x, value: x.value ?? DASH })), ...(r.diff === null ? {} : { total: { label: 'Diff', value: signed(r.diff) } }), ...(avg === null ? {} : { foot: `His avg ${f1(avg)} a game` }) };
     g += `<g ${card(`g${r.week}`, spec)} aria-label="Week ${r.week}: ${word || f1(r.act)}">${body}</g>` +
       `<text x="${cx.toFixed(1)}" y="${h - 6}" text-anchor="middle">${r.week}</text>`;
   });
+  // His average over the games he played: the site's dashed line, over the bars.
+  if (avg !== null) g += refLine(L, y(avg), w - R, y(avg), 'ff-ref pd-avg') + refLabel(w - R - 2, y(avg) - 4, `Avg ${f1(avg)}`, 'end');
   return `<svg class="pd-svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="group" aria-label="Score and projection in each finished week">${g}</svg>`;
 }
 
@@ -248,15 +252,21 @@ function spreadSvg(rows, s) {
     g += `<rect class="box" x="${x(s.box.q1).toFixed(1)}" y="${base - 34}" width="${Math.max(1, x(s.box.q3) - x(s.box.q1)).toFixed(1)}" height="44" rx="3"/>` +
       `<line class="tick" x1="${x(s.box.median).toFixed(1)}" x2="${x(s.box.median).toFixed(1)}" y1="${base - 34}" y2="${base + 10}"/>`;
   }
+  // His average game: a dashed tick across the dots' band, named above it.
+  const avg = meanOf(games.map((r) => r.act));
+  if (avg !== null) {
+    g += refLine(x(avg), 4, x(avg), base + 12, 'ff-ref pd-avg') +
+      refLabel(Math.min(w - R - 2, x(avg) + 3), 12, 'Avg', x(avg) > w - R - 24 ? 'end' : 'start');
+  }
   const put = [];
   for (const r of [...games].sort((a, b) => a.act - b.act)) {
     const cx = x(r.act);
     const up = put.filter((p) => Math.abs(p - cx) < 9).length;
     put.push(cx);
     const cy = base - (up % 5) * 8;
-    g += `<g ${card(`s${r.week}`, { title: `Week ${r.week}`, rows: [{ label: 'Score', value: r.act }] })} aria-label="Week ${r.week}: ${f1(r.act)}"><circle class="hit" cx="${cx.toFixed(1)}" cy="${cy}" r="10"/><circle class="dot" cx="${cx.toFixed(1)}" cy="${cy}" r="4.5"/></g>`;
+    g += `<g ${card(`s${r.week}`, { title: `Week ${r.week}`, rows: [{ label: 'Score', value: r.act }], ...(avg === null ? {} : { foot: `His avg ${f1(avg)} a game` }) })} aria-label="Week ${r.week}: ${f1(r.act)}"><circle class="hit" cx="${cx.toFixed(1)}" cy="${cy}" r="10"/><circle class="dot" cx="${cx.toFixed(1)}" cy="${cy}" r="4.5"/></g>`;
   }
-  const what = s.box ? '<p class="pd-note">Box = middle half of games, line = median</p>' : '';
+  const what = s.box ? '<p class="pd-note">Box = middle half of games, line = median, dashed = average</p>' : '';
   return `<svg class="pd-svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="group" aria-label="Every game’s score">${g}</svg>${what}`;
 }
 
@@ -346,6 +356,12 @@ function bellSvg(t, name, say) {
       g += `<g ${card(`d${i}`, { title: r.m.p.name, rows: [{ label: t.c.label, value: say(t.c, r.v) }] })} aria-label="${esc(r.m.p.name)} ${say(t.c, r.v)}">` +
         `<circle class="hit" cx="${x(r.v).toFixed(1)}" cy="${base - 8 - up * 12}" r="11"/><circle class="dot${String(r.m.p.playerId) === String(at.id) ? ' me' : ''}" cx="${x(r.v).toFixed(1)}" cy="${base - 8 - up * 12}" r="5"/></g>`;
     });
+  }
+  // The group's average (the footer's number) as the site's dashed line.
+  if (d.sd !== null && Number.isFinite(d.mean)) {
+    const ax = x(d.mean);
+    g += refLine(ax, T, ax, base, 'ff-ref pd-avg') +
+      refLabel(ax > w - 40 ? ax - 3 : ax + 3, T + 9, 'Avg', ax > w - 40 ? 'end' : 'start');
   }
   if (t.v !== null) {
     const cx = x(t.v);

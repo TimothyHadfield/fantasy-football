@@ -3794,7 +3794,11 @@ function paCardFor(el, hist = pa.hist) {
       if (!at || at.proj === null) continue;
       rows.push({ label: l.live ? `Now (week ${l.asOf})` : `As of week ${l.asOf}`, value: at.proj });
     }
-    return rows.length ? { title: `Week ${week} proj`, rows } : null;
+    // The dashed Avg line's value for this week (js/player-history.js `weekAverages`).
+    const avg = playerHistory.weekAverages(hist.lines).get(week);
+    return rows.length
+      ? { title: `Week ${week} proj`, rows, ...(rows.length > 1 && avg !== undefined ? { total: { label: 'Avg', value: avg } } : {}) }
+      : null;
   }
   return null;
 }

@@ -30,6 +30,21 @@ import * as mustWin from './must-win.js';
 // The games left as picks, and what this week is worth: the "Rest of season" box.
 import * as race from './playoff-race.js';
 import { histogram } from './charts.js';
+
+/**
+ * Where a number falls along a row of bars whose labels are the numbers `at`
+ * (in order), in bars from the left edge: a bar's middle is i + 0.5, and a
+ * number between two bars is that far between their middles. For the dashed
+ * Avg line on a histogram. null when it is off the row.
+ */
+function barsAt(at, v) {
+  if (!Number.isFinite(v) || !at.length) return null;
+  if (at.length === 1) return at[0] === v ? 0.5 : null;
+  for (let i = 0; i < at.length - 1; i++) {
+    if (v >= at[i] && v <= at[i + 1]) return i + 0.5 + (v - at[i]) / (at[i + 1] - at[i]);
+  }
+  return null;
+}
 // The positional floor's one sentence, so this page states it in the words
 // Analysis and Trade use (rule 7). See js/floor.js.
 import { describeFloors } from './floor.js';
@@ -2947,6 +2962,11 @@ function renderForecast() {
       value: barPct(v),
       name: 'chance',
     }),
+    // The expected win total (the Expected wins tile) as the dashed Avg line.
+    ref: (() => {
+      const at = barsAt(dist.map((x) => x.wins), expected);
+      return at === null ? undefined : { at, label: `Avg ${fmt(expected)}`, value: fmt(expected), name: 'avg wins' };
+    })(),
   });
 
   const played = banked.w + banked.l + banked.t;
@@ -3717,6 +3737,10 @@ function paintSimulation(sim, inputs) {
         value: barPct(v),
         name: 'of seasons',
       }),
+      // The average place (the caption's "averaging") as the dashed Avg line.
+      ref: Number.isFinite(mine.meanPlace)
+        ? { at: mine.meanPlace - 0.5, label: `Avg ${fmt(mine.meanPlace)}`, value: fmt(mine.meanPlace), name: 'avg place' }
+        : undefined,
     });
   } else {
     $('simCap').textContent = '';

@@ -11,6 +11,7 @@
 
 import { heatScale, heatOf, heatMarkHtml, ordinal } from './heat.js';
 import { niceScale } from './player-history.js';
+import { refLine, refLabel, meanOf } from './charts.js';
 import * as U from './usage.js';
 
 const esc = (s) =>
@@ -24,6 +25,10 @@ const DOT = '<span class="muted">·</span>';
 
 const svg = (w, h, body, label) =>
   `<svg class="lab-svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${esc(label)}">${body}</svg>`;
+
+/** AN AVERAGE ACROSS THE PLOT (2026-12-09): the site's one dashed line
+ *  (js/charts.js `refLine`) at height `y`, named at its right end. */
+const avgRule = (x1, x2, y, text) => refLine(x1, y, x2, y, 'ff-ref lab-avg') + refLabel(x2 - 2, y - 4, text, 'end');
 
 /** The class of a mark on the red/green scale, from a js/heat.js reading. */
 const toneOf = (h) => (!h || !h.dir || !h.step ? 'lab-0' : `lab-${h.dir > 0 ? 'up' : 'dn'}-${h.step}`);
@@ -169,11 +174,19 @@ export function usageScatter({ points, fit, xLabel, yLabel = 'Points a game', wi
     x0 = clip(x0); x1 = clip(x1);
     g += `<line class="lab-fit" x1="${px(X(x0))}" y1="${px(Y(at(x0)))}" x2="${px(X(x1))}" y2="${px(Y(at(x1)))}"/>`;
   }
+  // The position's averages, across and up: a dashed cross, so each quarter
+  // reads as more or less used, scoring more or less than the position.
+  const ax = meanOf(points.map((p) => p.x));
+  const ay = meanOf(points.map((p) => p.y));
+  g += refLine(X(ax), T, X(ax), H - B, 'ff-ref lab-avg') +
+    refLabel(X(ax) + 3, T + 9, 'Avg', 'start') +
+    avgRule(L, W - R, Y(ay), 'Avg');
   const order = [...points].sort((a, b) => (a.tone ? 1 : 0) - (b.tone ? 1 : 0));
   for (const p of order) {
     const rows = [
       { label: xLabel, value: f1(p.x) },
       { label: yLabel, value: f1(p.y) },
+      { label: 'Position avg', value: `${f1(ax)} · ${f1(ay)}` },
     ];
     if (fit) rows.push({ label: 'Line at that usage', value: f1(fit.intercept + fit.slope * p.x) }, { label: 'Against the line', value: signed(p.y - (fit.intercept + fit.slope * p.x)) });
     const spec = { title: p.name, sub: p.team, rows, foot: `${p.g} games played.`, href: href(p.id), hrefLabel: 'Open in lab' };
@@ -255,6 +268,8 @@ export function sourcesBars({ P, weeks, width = 340, hit }) {
     g += `<line class="lab-grid${t === 0 ? ' lab-zero' : ''}" x1="${L}" x2="${W - R}" y1="${px(Y(t))}" y2="${px(Y(t))}"/><text class="lab-axis" x="${L - 5}" y="${px(Y(t) + 3.5)}" text-anchor="end">${t}</text>`;
   }
   const every = band < 17 ? 2 : 1;
+  // His average score over the weeks drawn (a dashed line across the bars).
+  const avg = meanOf(weeks.map((wk) => (P.w[wk] && P.w[wk].split ? P.w[wk].pts : null)));
   weeks.forEach((wk, i) => {
     const cx = L + band * (i + 0.5);
     const x = P.w[wk];
@@ -275,10 +290,11 @@ export function sourcesBars({ P, weeks, width = 340, hit }) {
       title: P.name, sub: `Week ${wk}`,
       rows: SOURCES.map(({ key, label }) => ({ label, value: f1(x.split[key]) })),
       total: { label: 'Score', value: f1(x.pts) },
-      foot: 'Counts times this league’s scoring.',
+      foot: `Counts times this league’s scoring.${avg === null ? '' : ` His avg ${f1(avg)} a game.`}`,
     };
     g += `<g${hit(spec, 'lab-bar')}><rect class="lab-bar-hit" x="${px(cx - band / 2)}" y="${T}" width="${px(band)}" height="${H - T - B}"/>${bars}</g>`;
   });
+  if (avg !== null) g += avgRule(L, W - R, Y(avg), `Avg ${f1(avg)}`);
   return svg(W, H, g, 'Points by source, one bar a week');
 }
 
@@ -454,12 +470,16 @@ export function snapLines({ weeks, me, mates = [], width = 340, hit }) {
   }
   const d = brokenPath(weeks, spOf(me), fr.X, fr.Y);
   if (d) g += `<path class="lab-snap-line" d="${d}"/>`;
+  // His average share over the weeks drawn.
+  const avg = meanOf(weeks.map(spOf(me)));
+  if (avg !== null) g += avgRule(fr.L, fr.W - 12, fr.Y(avg), `Avg ${pct(avg)}`);
   weeks.forEach((wk, i) => {
     const r = me.rows.get(wk);
     if (!r || typeof r.sp !== 'number') return;
     const spec = {
       title: me.name, sub: `Week ${wk}${r.team ? ` · ${r.team}` : ''}`,
-      rows: [{ label: 'Snaps', value: r.snp === null || r.snp === undefined ? '—' : String(r.snp) }, { label: 'Snap share', value: pct(r.sp) }],
+      rows: [{ label: 'Snaps', value: r.snp === null || r.snp === undefined ? '—' : String(r.snp) }, { label: 'Snap share', value: pct(r.sp) },
+        ...(avg === null ? [] : [{ label: 'His avg', value: pct(avg) }])],
       foot: 'Share of his team’s offensive snaps. Source: nflverse.',
     };
     g += `<g${hit(spec, 'lab-wk')}><rect class="lab-bar-hit" x="${px(fr.X(i) - fr.band / 2)}" y="${fr.T}" width="${px(fr.band)}" height="${fr.H - fr.T - fr.B}"/>` +
@@ -481,6 +501,8 @@ export function airBars({ weeks, name, rows, width = 340, hit }) {
   const fr = weekFrame({ weeks, width, top, ticks, fmt: pct, played: (wk) => rows.has(wk) });
   let g = fr.g;
   const bw = Math.max(5, Math.min(26, fr.band * 0.56));
+  // His average target share (the bars) over the weeks he has a row.
+  const avg = meanOf(weeks.map((wk) => (rows.has(wk) ? Math.max(0, rows.get(wk).ts || 0) : null)));
   weeks.forEach((wk, i) => {
     const r = rows.get(wk);
     if (!r) return;
@@ -492,6 +514,7 @@ export function airBars({ weeks, name, rows, width = 340, hit }) {
         { label: 'Targets', value: String(r.tgt || 0) }, { label: 'Target share', value: pct(ts) },
         { label: 'Air yards', value: String(r.ay || 0) }, { label: 'Air-yards share', value: pct(ays) },
         { label: 'Depth', value: r.tgt ? f1(r.ay / r.tgt) : '—' },
+        ...(avg === null ? [] : [{ label: 'Avg target share', value: pct(avg) }]),
       ],
       foot: 'Source: nflverse.',
     };
@@ -499,6 +522,7 @@ export function airBars({ weeks, name, rows, width = 340, hit }) {
       `<rect class="lab-ts" x="${px(cx - bw / 2)}" y="${px(fr.Y(ts))}" width="${px(bw)}" height="${px(Math.max(0.8, fr.Y(0) - fr.Y(ts)))}"/>` +
       `<circle class="lab-ays" cx="${px(cx)}" cy="${px(fr.Y(ays))}" r="4"/></g>`;
   });
+  if (avg !== null) g += avgRule(fr.L, fr.W - 8, fr.Y(avg), `Avg ${pct(avg)}`);
   return svg(fr.W, fr.H, g, 'Target share and air-yards share, week by week');
 }
 
@@ -510,6 +534,8 @@ export function redZoneBars({ weeks, name, rows, width = 340, hit }) {
   const fr = weekFrame({ weeks, width, top: ys.top, ticks: ys.ticks, played: (wk) => rows.has(wk) });
   let g = fr.g;
   const bw = Math.max(5, Math.min(26, fr.band * 0.56));
+  // His average touches inside the 20 a game, over the weeks he has a row.
+  const avg = meanOf(weeks.map((wk) => (rows.has(wk) ? (rows.get(wk).rzc || 0) + (rows.get(wk).rzt || 0) : null)));
   weeks.forEach((wk, i) => {
     const r = rows.get(wk);
     if (!r) return;
@@ -519,13 +545,14 @@ export function redZoneBars({ weeks, name, rows, width = 340, hit }) {
       title: name, sub: `Week ${wk}${r.team ? ` · ${r.team}` : ''}`,
       rows: [{ label: 'Red-zone carries', value: String(c) }, { label: 'Red-zone targets', value: String(t) }],
       total: { label: 'Inside the 20', value: String(c + t) },
-      foot: 'Ball on or inside the opponent’s 20. Source: nflverse.',
+      foot: `Ball on or inside the opponent’s 20.${avg === null ? '' : ` His avg ${f1(avg)} a game.`} Source: nflverse.`,
     };
     let bars = '';
     if (c) bars += `<rect class="lab-rz-car" x="${px(cx - bw / 2)}" y="${px(fr.Y(c))}" width="${px(bw)}" height="${px(fr.Y(0) - fr.Y(c))}"/>`;
     if (t) bars += `<rect class="lab-rz-tgt" x="${px(cx - bw / 2)}" y="${px(fr.Y(c + t))}" width="${px(bw)}" height="${px(fr.Y(c) - fr.Y(c + t))}"/>`;
     g += `<g${hit(spec, 'lab-wk')}><rect class="lab-bar-hit" x="${px(cx - fr.band / 2)}" y="${fr.T}" width="${px(fr.band)}" height="${fr.H - fr.T - fr.B}"/>${bars}</g>`;
   });
+  if (avg !== null) g += avgRule(fr.L, fr.W - 8, fr.Y(avg), `Avg ${f1(avg)}`);
   return svg(fr.W, fr.H, g, 'Red-zone carries and targets, week by week');
 }
 
