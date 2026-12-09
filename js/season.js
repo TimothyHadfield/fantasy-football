@@ -1767,7 +1767,9 @@ async function wireWeekNow(week, limit = WIRE_LIMIT) {
         if (players && players.length) {
           const s = res.syncedAt;
           const at = Date.parse(typeof s === 'string' ? s : (s && (s.wire || s.rosters)) || '');
-          return annotateWire(w, players.slice(0, n), Number.isFinite(at) ? at : null);
+          // ...plus the week's best projections the sync added after them
+          // (`topProjected`, js/espn.js fetchFreeAgents), which a live read keeps too.
+          return annotateWire(w, players.filter((p, i) => i < n || p.topProjected === true), Number.isFinite(at) ? at : null);
         }
       } catch {
         /* no cloud: fall through to ESPN, exactly as if it were not configured */

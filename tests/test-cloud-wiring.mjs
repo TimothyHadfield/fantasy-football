@@ -1733,10 +1733,11 @@ SCENARIOS['value-laptop'] = async () => {
   lineIs(first, 'QB', { waiver: 50, starter: 61.4, agents: 1, starters: 4 }, 'made from ESPN: QB');
   lineIs(first, 'RB', { waiver: 47, starter: 56.4, agents: 3, starters: 12 }, 'RB');
   lineIs(first, 'K', { waiver: 42, starter: 58.4, agents: 1, starters: 4 }, 'K');
-  eq(wireReads(calls), 3, 'one wire request for each week left');
+  // Two a week since 2026-12-08: the most-owned list and the week's top projections (js/espn.js fetchFreeAgents).
+  eq(wireReads(calls), 6, 'one wire read (two requests) for each week left');
   ok('kept in this browser under the league and season', same(JSON.parse(map.get(VALUE_KEY) || 'null'), first), [...map.keys()].join(' '));
   ok('a second ask on the same page is the same answer', (await season.fetchValueBase()) === first);
-  eq(wireReads(calls), 3, 'for no further request');
+  eq(wireReads(calls), 6, 'for no further request');
   eq((await season.fetchPlayerValues()).byId.get(111).value, 5.7, 'and a starting QB at the starter line is worth half of 61.4 − 50');
 
   // --- the free agents change; the lines do not ------------------------------

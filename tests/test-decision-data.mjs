@@ -209,7 +209,9 @@ function installFetch({ decidedThrough = 2, period = decidedThrough + 1, tradeLi
   return calls;
 }
 // The week's free agents (`espn.fetchWeekProjected`): 2026-12-01, one a week, its own count.
-function wireRead(c) { return Boolean(c.filter && c.filter.players && c.filter.players.sortAppliedStatTotal); }
+// fetchWeekProjected's read. Since 2026-12-08 the free-agent read (fetchFreeAgents)
+// also sorts by a week's projection, but only among free agents (`filterStatus`).
+function wireRead(c) { return Boolean(c.filter && c.filter.players && c.filter.players.sortAppliedStatTotal && !c.filter.players.filterStatus); }
 const of = (calls, view) => calls.filter((c) => c.views.includes(view) && !wireRead(c));
 const wires = (calls) => calls.filter(wireRead).map((c) => c.week).sort((a, b) => a - b);
 

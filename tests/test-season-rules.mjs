@@ -318,10 +318,12 @@ const SCENARIOS = {
     await espn.fetchFreeAgents(1, 100);
     await espn.fetchFreeAgents(1, 150);
     await espn.fetchFreeAgents(1, 100);
-    eq(leagueCalls(calls).length, 5, 'a different filter is a different read');
+    // 3 + two most-owned lists (100, 150) + ONE week-1 top-projections read,
+    // which both share (js/espn.js fetchFreeAgents, 2026-12-08).
+    eq(leagueCalls(calls).length, 6, 'a different filter is a different read');
     await espn.fetchDraft();
     await espn.fetchDraft();
-    eq(leagueCalls(calls).length, 7, 'the polled draft read is never shared');
+    eq(leagueCalls(calls).length, 8, 'the polled draft read is never shared');
 
     espn.clearReadCache();
     calls = installFetch({ failNext: 1 });

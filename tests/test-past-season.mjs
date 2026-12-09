@@ -307,7 +307,8 @@ SCENARIOS.current = async () => {
   const base = await w.season.fetchValueBase();
   ok('this season: the same reading makes lines', !!base && base.v === 1 && !!base.lines.QB, JSON.stringify(base));
   eq(base && base.week, 4, 'set in the first week left');
-  eq(wireReads(w.calls), 2, 'one wire read for each week left');
+  // Two a week since 2026-12-08: the most-owned list and the week's top projections (js/espn.js fetchFreeAgents).
+  eq(wireReads(w.calls), 4, 'one wire read (two requests) for each week left');
   ok('kept under the league and season', same(JSON.parse(w.map.get(w.key) || 'null'), base), [...w.map.keys()].join(' '));
   const vals = await w.season.fetchPlayerValues();
   ok('over the weeks left', same(vals.weeks, [4, 5]), JSON.stringify(vals.weeks));

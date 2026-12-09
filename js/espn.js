@@ -775,7 +775,7 @@ export async function fetchPlayers(limit = 500) {
  * @param {number} [limit] how many players, ordered by how widely owned
  * @returns {Promise<Array>} raw player entries; decode with parseFreeAgent
  */
-export function fetchFreeAgents(scoringPeriodId, limit = 150) {
+export async function fetchFreeAgents(scoringPeriodId, limit = 150, topProjected = TOP_PROJECTED) {
   const filter = {
     players: {
       filterStatus: { value: ['FREEAGENT', 'WAIVERS'] },
@@ -785,8 +785,39 @@ export function fetchFreeAgents(scoringPeriodId, limit = 150) {
       sortPercOwned: { sortPriority: 1, sortAsc: false },
     },
   };
-  return leagueRead(['kona_player_info'], { filter, scoringPeriodId });
+  const week = Number(scoringPeriodId);
+  // THE WEEK'S TOP PROJECTIONS TOO (Tim, 2026-12-08: Pat Bryant had "some of
+  // the highest proj on waivers for this week, but he doesn't even exist on
+  // our fantasy cite"). Most-owned alone misses a man nobody owns yet who is
+  // projected well this week. ESPN sorts by a week's projection with the stat
+  // key "11<season><week>" (source 1 projected, split 1 weekly), measured on
+  // public league 1241838 on 2026-12-08: week 14 came back Mendoza 18.0,
+  // Shedeur Sanders 16.5, Richardson 16.5 ... the same order as sorting the
+  // 600 most-owned by hand. Those not already listed are added AFTER the
+  // most-owned, flagged `topProjected`, so a reader slicing the first `limit`
+  // still gets ESPN's most-owned list and can keep the flagged ones on purpose.
+  // A failed second read changes nothing.
+  const byProj = topProjected > 0 && Number.isInteger(week) && week > 0
+    ? leagueRead(['kona_player_info'], {
+      filter: {
+        players: {
+          filterStatus: { value: ['FREEAGENT', 'WAIVERS'] },
+          limit: topProjected,
+          sortAppliedStatTotal: { sortAsc: false, sortPriority: 1, value: `11${config.season}${week}` },
+        },
+      },
+      scoringPeriodId,
+    }).catch(() => null)
+    : null;
+  const [owned, top] = await Promise.all([leagueRead(['kona_player_info'], { filter, scoringPeriodId }), byProj]);
+  if (!top || !Array.isArray(top.players) || !top.players.length || !owned) return owned;
+  const idOf = (e) => e?.player?.id ?? e?.id;
+  const seen = new Set((owned.players || []).map(idOf));
+  const extra = top.players.filter((e) => idOf(e) != null && !seen.has(idOf(e))).map((e) => ({ ...e, topProjected: true }));
+  return extra.length ? { ...owned, players: [...(owned.players || []), ...extra] } : owned;
 }
+/** How many of a week's best-projected free agents are added to the most-owned list. */
+export const TOP_PROJECTED = 50;
 
 /**
  * A week's projection with the BYE RULE applied: exactly 0 when his NFL team is
@@ -880,6 +911,8 @@ export function parseFreeAgent(entry, week, byes = null) {
     proTeam: PRO_TEAMS[p.proTeamId] ?? 'FA',
     proTeamId: p.proTeamId ?? null,
     injuryStatus: p.injuryStatus || 'ACTIVE',
+    // Only when true: added for his projection, past the most-owned list (fetchFreeAgents).
+    ...(entry?.topProjected === true ? { topProjected: true } : {}),
     percentOwned: p.ownership?.percentOwned ?? null,
     seasonProjected: seasonProj?.appliedTotal ?? null,
     // The projection for the week this was fetched for. Null means ESPN had
