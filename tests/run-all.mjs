@@ -57,6 +57,7 @@ const SUITES = [
   ['test-proj-trend.mjs', 'the preseason arrows: ESPN’s preseason stats re-scored, the >2 a week threshold'],
   ['test-past-season.mjs', 'an earlier season of a league: no Value lines made, kept or sent — and this season untouched; the trade offers waiting, every way to none'],
   ['test-pending.mjs', 'the trade offers waiting on ESPN for one team: the documented shape, and everything ESPN might send instead'],
+  ['test-mini-viz.mjs', 'the small pictures (Tim, 2026-12-09: "more visuals"): bars, strips, meters, dots and stacks placed from the numbers they are handed, and the Table | Graph switch'],
   ['heat-draw-check.mjs', 'the red/green tint draws on even rows, your own row and under hover (the CSS cascade, run)'],
   ['sortable-check.mjs', 'click-to-sort on its own: data-v, the text fallback, and every glyph heat.js can emit'],
   ['charts-check.mjs', 'the inline-SVG charts on their own: marks placed from the data, identity never by hue alone'],

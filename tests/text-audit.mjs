@@ -93,6 +93,9 @@ function prose(root) {
       }
       if (child.nodeType !== 1) continue;
       if (NOT_PROSE.has(child.tagName)) continue;
+      // A graph's names and figures are data, as a table's are (js/mini-viz.js
+      // marks its pictures `data-viz`; 2026-12-09, docs/visuals-plan.md).
+      if (child.hasAttribute('data-viz')) continue;
       if (isOffscreen(child)) continue;
       if (child.tagName === 'SUMMARY') { walk(child, tucked); continue; }
       walk(child, tucked || (child.tagName === 'DETAILS' && !child.hasAttribute('open')));

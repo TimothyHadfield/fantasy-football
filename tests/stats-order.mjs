@@ -217,6 +217,63 @@ for (const [title, id] of [
     assert(!/[▲▼]/.test(cells[3]), `${name}: Total is coloured`);
   }
   assert(document.getElementById('winMsg').hasAttribute('hidden'), 'a whole season shows a left-out line');
+
+  // THE GRAPH VIEW (docs/visuals-plan.md, 2026-12-09): the same four printed
+  // figures as bars, every column on one scale = the largest |figure| in the
+  // TABLE, read here off the table's own text, not off the page's numbers.
+  const num = (t) => parseFloat(String(t).replace('−', '-'));
+  const byName = new Map(rows.map(([name, ...cells]) => [name, cells.map(num)]));
+  const max = Math.max(...[...byName.values()].flat().map(Math.abs));
+  const gRows = [...document.querySelectorAll('#winGraph .mv-dg-row:not(.mv-dg-head)')];
+  assert(gRows.length === rows.length, `the graph has ${gRows.length} rows, the table ${rows.length}`);
+  const totals = gRows.map((r) => byName.get(r.querySelector('.mv-dg-name').textContent.trim())?.[3]);
+  assert(totals.every((t, i) => i === 0 || totals[i - 1] >= t), `graph rows not by Total: ${totals}`);
+  let barsChecked = 0;
+  for (const r of gRows) {
+    const name = r.querySelector('.mv-dg-name').textContent.trim();
+    const want = byName.get(name);
+    const cols = [...r.querySelectorAll('.mv-dg-col')];
+    assert(want && cols.length === 4, `${name}: ${cols.length} graph columns`);
+    cols.forEach((c, k) => {
+      const v = want[k];
+      assert(num(c.querySelector('.mv-dg-num').textContent) === v, `${name} col ${k}: graph prints ${c.querySelector('.mv-dg-num').textContent}, table ${v}`);
+      const bar = c.querySelector('.mv-dg-bar');
+      const width = parseFloat(bar.getAttribute('style').match(/width:([\d.]+)%/)[1]);
+      const left = parseFloat(bar.getAttribute('style').match(/left:([\d.]+)%/)[1]);
+      assert(Math.abs(width - (Math.abs(v) / max) * 50) < 0.01, `${name} col ${k}: bar ${width}% for ${v} of ${max}`);
+      assert(v < 0 ? Math.abs(left + width - 50) < 0.01 : left === 50, `${name} col ${k}: bar on the wrong side of zero`);
+      assert(bar.classList.contains(v > 0 ? 'up' : v < 0 ? 'down' : 'zero'), `${name} col ${k}: colour of ${v}`);
+      barsChecked++;
+    });
+  }
+  assert(barsChecked === 40, `${barsChecked} bars checked`);
+  // Graph is shown, the table is one tap away and keeps its rows.
+  assert(!document.getElementById('winGraph').hidden && document.getElementById('winScroll').hidden,
+    'Where wins opens on the graph');
+}
+
+// --------------------------- Standings as WEEKS (docs/visuals-plan.md, 12-09)
+{
+  const recs = new Map([...document.querySelectorAll('#mainTable tbody tr')].map((tr) => {
+    const td = [...tr.querySelectorAll('td')];
+    return [td[0].textContent.trim(), td[1].textContent.trim()];
+  }));
+  const strips = [...document.querySelectorAll('#formGraph .mv-strip-row:not(.mv-strip-axis)')];
+  assert(strips.length === recs.size, `Weeks view has ${strips.length} rows, standings ${recs.size}`);
+  let tallest = null;
+  for (const s of strips) {
+    const name = s.querySelector('.mv-strip-name').textContent.trim();
+    const rec = s.querySelector('.mv-strip-rec').textContent.trim();
+    assert(rec === recs.get(name), `${name}: Weeks says ${rec}, the table ${recs.get(name)}`);
+    const [w, l] = rec.split(/[–-]/).map(Number);
+    const bars = [...s.querySelectorAll('rect.mv-strip-bar')];
+    assert(bars.filter((b) => b.classList.contains('W')).length === w, `${name}: ${rec} but W bars differ`);
+    assert(bars.filter((b) => b.classList.contains('L')).length === l, `${name}: ${rec} but L bars differ`);
+    for (const b of bars) if (!tallest || +b.getAttribute('height') > +tallest.getAttribute('height')) tallest = b;
+  }
+  assert(tallest && +tallest.getAttribute('y') < 0.01, 'the tallest bar does not reach the top');
+  globalThis.__ffTallest = tallest;
+  assert(document.getElementById('formGraph').hidden, 'Standings opens on the table, not Weeks');
 }
 
 // --------------------------------------- ESPN's projections (December wave, F)
@@ -1218,6 +1275,23 @@ assert(/F−A:/.test(noteText) && /Luck\/wk:/.test(noteText),
     'the linked row was drawn as My team');
   const saved = globalThis.localStorage.getItem('ff.prefs') || '';
   assert(!/highlight"\s*:\s*"?3/.test(saved), `the link was saved as the My team choice: ${saved}`);
+}
+
+// The tallest Weeks bar's card says the glance row's "Highest week", and a
+// Where-wins bar opens the same card as its table cell.
+{
+  const high = [...document.querySelectorAll('#glance .stat')].find((el) => /Highest week/.test(el.textContent));
+  const want = parseFloat(high.querySelector('.v').textContent);
+  // (Bars are drawn to the tenth of a pixel: a 201.6 and a 201.7 week are both full height.)
+  const top = [...document.querySelectorAll('#formGraph rect.mv-strip-bar')].filter((b) => +b.getAttribute('y') < 0.05);
+  const scored = top.map((b) => hoverCard(b)).map((c) => c && c.rows.find((r) => r[0] === 'Scored')).map((r) => r && cardNum(r[1]));
+  assert(globalThis.__ffTallest && scored.includes(want), `the full-height bars' cards say ${scored}, Highest week ${want}`);
+  const bar = document.querySelector('#winGraph [data-win="lineup"][data-team]');
+  const cell = document.querySelector(`#winTable td[data-win="lineup"][data-team="${bar.getAttribute('data-team')}"]`);
+  const a = hoverCard(bar);
+  const b = hoverCard(cell);
+  assert(a && b && a.text === b.text, `bar card "${a && a.text}" ≠ cell card "${b && b.text}"`);
+  hoverCard(null);
 }
 
 if (problems.length) {

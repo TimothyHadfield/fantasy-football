@@ -245,7 +245,15 @@ div.panel-note > p:last-child { margin-bottom: 0; }
   <section class="panel" data-section="Standings">
     <h2>Standings &amp; season totals</h2>
     <p class="lede">Record, scoring, luck and skill per team.</p>
-    <div class="table-scroll"><table id="mainTable">
+    <!-- TABLE | WEEKS (docs/visuals-plan.md): each team's season as a bar a
+         week, height = points, green won, red lost; the dashed step is the
+         league's average that week. Table stays the default here. -->
+    <div class="mv-bar"><div class="segmented seg-sm mv-switch" role="group" data-mv-box="standings" aria-label="Show as">
+      <button type="button" data-mv-view="table" class="on" aria-pressed="true">Table</button>
+      <button type="button" data-mv-view="graph" aria-pressed="false">Weeks</button>
+    </div></div>
+    <div id="formGraph" data-mv-of="standings" data-mv-pane="graph" hidden></div>
+    <div class="table-scroll" data-mv-of="standings" data-mv-pane="table"><table id="mainTable">
       <thead>
         <!-- Group row. Deliberately NOT sticky and NOT data-sort: sortable.js
              reads the LAST header row, so this band is invisible to it, and
@@ -402,13 +410,22 @@ div.panel-note > p:last-child { margin-bottom: 0; }
     <section class="panel" data-section="Standings" id="panelWins">
       <h2>Where wins come from</h2>
       <p class="lede" id="winLede">Wins above average, by source.</p>
-      <div class="table-scroll" id="winScroll"><table id="winTable">
+      <!-- TABLE | GRAPH (Tim, 2026-12-09: "more visuals on representing data";
+           docs/visuals-plan.md). The same four figures as bars on one scale. -->
+      <div id="winViews">
+      <div class="mv-bar"><div class="segmented seg-sm mv-switch" role="group" data-mv-box="wins" aria-label="Show as">
+        <button type="button" data-mv-view="graph" class="on" aria-pressed="true">Graph</button>
+        <button type="button" data-mv-view="table" aria-pressed="false">Table</button>
+      </div></div>
+      <div id="winGraph" data-mv-of="wins" data-mv-pane="graph"></div>
+      <div class="table-scroll" id="winScroll" data-mv-of="wins" data-mv-pane="table" hidden><table id="winTable">
         <thead><tr>
           <th class="name" data-sort>Team</th>
           <th data-sort>Players</th><th data-sort>Lineup</th><th data-sort>Schedule</th><th data-sort>Total</th>
         </tr></thead>
         <tbody></tbody>
       </table></div>
+      </div>
       <p class="table-status" id="winKey">Green adds wins, red costs them.</p>
       <p class="panel-note warn-line" id="winMsg" hidden></p>
       <details class="explain">

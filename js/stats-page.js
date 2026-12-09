@@ -71,6 +71,7 @@ import * as dv from './dot-views.js';
 import { missedPoints, completedWeeks } from './week-summary.js';
 import { winSources, printedRow } from './win-sources.js';
 import { drawProjAccuracy } from './proj-accuracy-page.js';
+import * as mv from './mini-viz.js';
 
 const $ = (id) => document.getElementById(id);
 const prefs = scope('stats');
@@ -554,6 +555,7 @@ function renderMainTable() {
   // Redesign 2026-12-01: one line where it fits. The ± clause moved into
   // "What the columns mean" (first paragraph there); the state line before a
   // game is played stays, because it says why the columns are blank.
+  drawFormGraph();
   $('mainTableStatus').innerHTML = (none
     ? '<strong>Nothing played yet</strong>, so columns drawn from results are blank. ' +
       'Opp proj needs no games. '
@@ -2581,7 +2583,7 @@ function renderWinSources() {
     : null;
   const any = Boolean(out && out.weeks.length);
 
-  for (const id of ['winScroll', 'winKey', 'winLede']) setHidden($(id), !any);
+  for (const id of ['winViews', 'winKey', 'winLede']) setHidden($(id), !any);
   const weeksOf = (list) => `${list.length === 1 ? 'Week' : 'Weeks'} ${list.join(', ')}`;
   const msg = !any
     ? (noGames() || (over && !over.some((w) => s.weekNumbers.includes(w))) ? 'No finished week yet.'
@@ -2589,10 +2591,11 @@ function renderWinSources() {
     : out.left.length ? `${weeksOf(out.left)} left out: lineups not read.` : '';
   $('winMsg').textContent = msg;
   setHidden($('winMsg'), !msg);
-  if (!any) { table.querySelector('tbody').innerHTML = ''; return; }
+  if (!any) { table.querySelector('tbody').innerHTML = ''; $('winGraph').innerHTML = ''; return; }
 
   hidePop();
   winRows = out.rows.map((r) => ({ id: r.id, name: r.name, games: r.games, p: printedRow(r) }));
+  drawWinGraph();
   const COLS = {
     players: { label: 'Players', a: ['All-play, best lineups', 'best'], b: ['Average', 'average'] },
     lineup: { label: 'Lineup', a: ['All-play, real scores', 'real'], b: ['All-play, best lineups', 'best'] },
@@ -2638,6 +2641,106 @@ function renderWinSources() {
       'A week not fully read is left out for everyone.',
   ]);
 }
+
+/**
+ * Standings as WEEKS (docs/visuals-plan.md): each team's games as bars, one a
+ * week, height = the points it scored (the Week by week table's Actual
+ * cells), green won, red lost, grey tied, outlined while the week is played.
+ * The dashed step is the league's average that week (the Weekly scores Avg).
+ * Rows in the standings' own order. Nothing here is a new figure.
+ */
+function drawFormGraph() {
+  const box = $('formGraph');
+  if (!box) return;
+  const s = state.stats;
+  const panel = box.closest('section');
+  mv.wireViewSwitch(panel, panel.querySelector('.mv-switch'), { store: prefs, fallback: 'table' });
+  if (noGames()) { box.innerHTML = '<p class="panel-note">No finished week yet.</p>'; return; }
+  const weeks = s.weekNumbers.slice();
+  const all = s.teams.flatMap((t) => t.weekly.map((g) => g.actual)).filter(Number.isFinite);
+  const avgByWeek = new Map(weeks.map((w) => [w, meanOf(s.teams.flatMap((t) => t.weekly.filter((g) => g.week === w).map((g) => g.actual)))]));
+  const live = state.live && state.live.key === scheduleKey() ? state.live.week : partWeek();
+  const rows = [...s.teams].sort(byRecord).map((t) => ({
+    id: t.id, name: t.name, me: state.highlight === t.id, record: record(t), games: t.weekly,
+  }));
+  // The scale starts a little under the league's lowest week, not at 0: from
+  // 0 every bar is near full and a 30-point week looks like any other.
+  const lo = Math.max(0, Math.min(...all) - (Math.max(...all) - Math.min(...all)) * 0.15);
+  box.innerHTML = mv.resultStripsHtml(rows, weeks, {
+    lo: Math.floor(lo), hi: Math.max(...all, 1), avgByWeek, liveWeek: live,
+  });
+  wirePops(box, {
+    selector: 'rect[data-week]',
+    card: (el) => {
+      const t = state.stats.teams.find((x) => String(x.id) === el.dataset.team);
+      const w = Number(el.dataset.week);
+      const g = t && t.weekly.find((r) => r.week === w);
+      if (!g) return null;
+      const opp = state.stats.teams.find((x) => x.id === g.oppId);
+      const avg = meanOf(state.stats.teams.flatMap((x) => x.weekly.filter((r) => r.week === w).map((r) => r.actual)));
+      const playing = el.classList.contains('P');
+      return {
+        title: t.name,
+        sub: `Week ${w}`,
+        rows: [
+          { label: 'Scored', value: fmt(g.actual) },
+          { label: opp ? opp.name : 'Opponent', value: fmt(g.oppActual) },
+          { label: 'Avg', value: fmt(avg) },
+        ],
+        total: { label: playing ? 'Being played' : g.tied ? 'Tied' : g.won ? 'Won' : 'Lost', value: fmt(g.actual - g.oppActual) },
+      };
+    },
+  });
+}
+
+/**
+ * Where wins come from as a GRAPH (docs/visuals-plan.md): the table's four
+ * printed figures as diverging bars, all four columns on one scale so the
+ * source that moved a team most is the longest bar. Same rows, same card.
+ */
+function drawWinGraph() {
+  const box = $('winGraph');
+  if (!box) return;
+  const WIN_COLS = [
+    { key: 'players', label: 'Players' }, { key: 'lineup', label: 'Lineup' },
+    { key: 'schedule', label: 'Schedule' }, { key: 'total', label: 'Total' },
+  ];
+  const rows = winRows.filter((r) => r.games)
+    .sort((a, b) => b.p.total - a.p.total || String(a.name).localeCompare(String(b.name)))
+    .map((r) => ({
+      id: r.id, name: r.name, me: state.highlight === r.id,
+      values: Object.fromEntries(WIN_COLS.map((c) => [c.key, r.p[c.key]])),
+      data: { win: '', team: r.id },
+    }));
+  box.innerHTML = mv.divergingGridHtml(rows, WIN_COLS, {
+    text: (v) => `${v > 0 ? '+' : ''}${fmt(v + 0)}`,
+  });
+  // The cell's card, off the column the bar is in (`data-col`).
+  for (const el of box.querySelectorAll('[data-col]')) el.setAttribute('data-win', el.getAttribute('data-col'));
+  wirePops(box, { selector: '[data-win][data-team]', card: (el) => winCard(el) });
+  const panel = $('panelWins');
+  mv.wireViewSwitch(panel, panel.querySelector('.mv-switch'), { store: prefs, fallback: 'graph' });
+}
+
+/** The card a Where-wins figure opens, table cell or bar alike. */
+function winCard(el) {
+  const r = winRows.find((x) => String(x.id) === el.dataset.team);
+  const c = WIN_CARD[el.dataset.win];
+  if (!r || !c) return null;
+  const plus = (v) => `${v > 0 ? '+' : ''}${fmt(v + 0)}`;
+  return {
+    title: r.name,
+    sub: c.label,
+    rows: [c.a, c.b].map(([label, k]) => ({ label, html: fmt(r.p[k]) })),
+    total: { label: 'Difference', html: plus(r.p[el.dataset.win]) },
+  };
+}
+const WIN_CARD = {
+  players: { label: 'Players', a: ['All-play, best lineups', 'best'], b: ['Average', 'average'] },
+  lineup: { label: 'Lineup', a: ['All-play, real scores', 'real'], b: ['All-play, best lineups', 'best'] },
+  schedule: { label: 'Schedule', a: ['Wins', 'wins'], b: ['All-play, real scores', 'real'] },
+  total: { label: 'Total', a: ['Wins', 'wins'], b: ['Average', 'average'] },
+};
 
 // ------------------------------------------------------- ESPN's projections
 //
