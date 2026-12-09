@@ -376,4 +376,25 @@ ok(text($('labName')) === K.name && text($('labQuiet')) === 'Kickers and defense
 ok($('labBody').hasAttribute('hidden') && $('labTiles').children.length === 0, 'and no graphs or tiles');
 
 ok(fetchCalls.length === 0, 'still no network call after every pick', fetchCalls[0]);
+
+// ---------------------- a player outside the pool (Tim, 2026-12-08: "pat bryant")
+// The real usage file: every skill player it holds that the lab has not read is
+// searchable, so a free agent past the most-owned slice still comes up.
+{
+  const { decodeUsage } = await import(pathToFileURL(path.join(REPO, 'js/usage-file.js')).href);
+  const usage = decodeUsage(JSON.parse(readFileSync(path.join(REPO, 'data/usage-2026.json'), 'utf8')));
+  const BRYANT = 4600981;
+  ok(typeof page.outsiders === 'function', 'the page exports outsiders()');
+  const outsiders = typeof page.outsiders === 'function' ? page.outsiders : () => [];
+  const lab = { isDemo: false, players: new Map([[1, { id: 1 }]]), others: new Map() };
+  const rows = outsiders(lab, usage);
+  const pat = rows.find((r) => r.playerId === BRYANT);
+  ok(pat && pat.name === 'Pat Bryant' && pat.position === 'WR' && pat.outside === true && pat.value === -1, 'Pat Bryant (not in the pool) is a search row', JSON.stringify(pat));
+  const { searchPlayers } = await import(pathToFileURL(path.join(REPO, 'js/value-measure.js')).href);
+  ok(searchPlayers(rows, 'pat bryant')[0]?.playerId === BRYANT, '"pat bryant" finds him first');
+  lab.players.set(BRYANT, { id: BRYANT });
+  ok(!outsiders(lab, usage).some((r) => r.playerId === BRYANT), 'a player already in the pool is not listed twice');
+  ok(outsiders(lab, usage).every((r) => ['QB', 'RB', 'WR', 'TE'].includes(r.position)), 'only skill positions');
+  ok(outsiders({ ...lab, isDemo: true }, usage).length === 0, 'the sample league adds no one');
+}
 done();

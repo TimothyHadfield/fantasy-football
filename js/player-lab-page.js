@@ -57,7 +57,28 @@ const state = {
   cmp: [null, null],
   mode: null,           // the opportunity grid's measure
   split: 'rz',          // the team split: red-zone looks ('rz') or every carry and target ('all')
+  direct: null,         // ESPN read directly: { key, items, teamOf } to fetch one more player; null otherwise
 };
+
+/**
+ * Search rows for every player in the usage file whom the lab has not read
+ * (Tim, 2026-12-08: "when I search pat bryant in the player lab nobody comes
+ * up": the pool is only rostered players and the most-owned free agents).
+ * Picking one reads his lines then (`addOutsider`). Value -1 so a pool player
+ * of the same name lists first.
+ */
+export function outsiders(lab, usage) {
+  if (!lab || lab.isDemo || !usage || typeof usage.ids !== 'function') return [];
+  const out = [];
+  for (const id of usage.ids()) {
+    if (lab.players.has(id) || lab.others.has(id)) continue;
+    const p = usage.player(id);
+    if (!p || !p.name || !U.isSkill(p.pos)) continue;
+    const last = p.weeks.length ? p.weeks[p.weeks.length - 1] : null;
+    out.push({ playerId: id, name: p.name, position: p.pos, team: (last && last.team) || '', value: -1, outside: true });
+  }
+  return out;
+}
 
 // ------------------------------------------------------------------ the cards
 
@@ -232,6 +253,7 @@ async function loadLive(again = false) {
   let synced = null;
   try { synced = await season.cloudSource(); } catch { synced = null; }
   if (stale()) return true;
+  state.direct = synced ? null : { key, items, teamOf };
   if (synced) {
     const usage = await usageP;
     if (stale()) return true;
@@ -751,7 +773,7 @@ function people() {
 }
 function listFor(q) {
   const all = people();
-  if (q.trim()) return searchPlayers(all, q, { limit: 8 });
+  if (q.trim()) return searchPlayers([...all, ...outsiders(state.lab, state.lab && state.lab.usage)], q, { limit: 8 });
   // Nothing typed: your own players, else the top scorers a game.
   const mine = all.filter((p) => state.lab && state.lab.mine.has(p.playerId));
   return (mine.length ? mine : all).sort((a, b) => b.value - a.value).slice(0, 8);
@@ -772,6 +794,40 @@ function choose(i) {
   $('labFind').value = '';
   drawList(false);
   $('labFind').blur();
+  if (p.outside) addOutsider(p);
+  else pick(p.playerId);
+}
+
+/** A searched player outside the pool: his lines read from ESPN once, then kept with the rest. */
+async function addOutsider(p) {
+  const lab = state.lab;
+  const d = state.direct;
+  if (!lab || lab.isDemo) return;
+  if (!d) {
+    setStatus(`${esc(p.name)} isn't in this league's synced copy. Open the lab on the computer that syncs to load him.`);
+    return;
+  }
+  const token = state.loadToken;
+  setStatus(`Reading ${esc(p.name)}’s box scores…`);
+  try {
+    for (const e of await espn.fetchPlayersWeeks([p.playerId], lab.weeks)) {
+      const P = U.readEntry(e, { weeks: lab.weeks, items: d.items, teamOf: d.teamOf });
+      if (!P) continue;
+      if (U.isSkill(P.pos)) lab.players.set(P.id, P);
+      else lab.others.set(P.id, { id: P.id, name: P.name, pos: P.pos, team: P.team });
+    }
+  } catch (err) {
+    if (token === state.loadToken) setStatus(esc(err.message), true);
+    return;
+  }
+  if (token !== state.loadToken || state.lab !== lab) return;
+  if (!lab.players.has(p.playerId) && !lab.others.has(p.playerId)) {
+    setStatus(`ESPN sent no lines for ${esc(p.name)}.`, true);
+    return;
+  }
+  keep(d.key, lab, lab.free);
+  finish(lab);
+  setStatus(`Loaded ${esc(p.name)} from ESPN, kept on this device.`);
   pick(p.playerId);
 }
 $('labFind').addEventListener('input', () => drawList(true));
