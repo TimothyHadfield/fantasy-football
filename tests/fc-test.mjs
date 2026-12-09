@@ -511,6 +511,17 @@ const SCENARIOS = {
         weeks: [...$('raceWeeks').querySelectorAll('button')].map((b) => b.textContent.trim()),
         week: $('raceWeek').textContent,
         prefs: globalThis.localStorage.getItem('ff.prefs'),
+        // The pictures (docs/visuals-plan.md): each game's split bar beside its
+        // two printed figures, and each chance cell's meter beside its figure.
+        splits: [...$('raceGames').querySelectorAll('.rc-game')].map((g) => [
+          ...[...g.querySelectorAll('.rc-num')].map((n) => n.textContent.trim()),
+          ...['a', 'b'].map((k) => { const s = g.querySelector(`.mv-split .${k}`); return s ? parseFloat(s.getAttribute('style').match(/width:([\d.]+)%/)[1]) : null; }),
+        ]),
+        meters: [...$('raceTable').querySelectorAll('tbody tr')].map((tr) => [...tr.children].slice(2).map((td) => {
+          const m = td.querySelector('.mv-meter > span');
+          const ch = td.querySelector('.rc-ch');
+          return [td.textContent.slice(0, td.textContent.length - (ch ? ch.textContent.length : 0)).trim(), m ? parseFloat(m.getAttribute('style').match(/width:([\d.]+)%/)[1]) : null];
+        })),
       });
       await until(() => body().length);
       const out = { start: snap() };
@@ -2558,6 +2569,23 @@ async function check(scenario, boot) {
     c.ok('Clear picks puts the first figures back', s.cleared.pressed === 0 && s.cleared.clear && s.cleared.rows.join('|') === s.start.rows.join('|'));
     c.ok('the simulation panel never moved', s.picked.sim.join('|') === s.start.sim.join('|'));
     c.ok('no pick is saved', !/race|pick/i.test(s.swapped.prefs || ''), s.swapped.prefs);
+    // THE PICTURES (2026-12-09): a split bar = the two printed chances; a pick
+    // fills it; a meter = its printed chance (to the printed rounding).
+    const pctOf = (t) => (t === '<1%' ? 0.5 : t === '>99%' ? 99.5 : parseFloat(t));
+    let splits = 0, meters = 0;
+    for (const [a, b, wa, wb] of s.start.splits) {
+      if (wa === null) continue;
+      splits++;
+      c.ok('a game’s split bar is its two chances', Math.abs(wa - pctOf(a)) <= 0.5 && Math.abs(wb - pctOf(b)) <= 0.5 && Math.abs(wa + wb - 100) < 0.01, `${a}/${b} vs ${wa}/${wb}`);
+    }
+    c.ok('every game left has a split bar', splits === s.start.games, `${splits} of ${s.start.games}`);
+    c.ok('a picked game’s bar is all one side', s.picked.splits.some(([a, b, wa, wb]) => (a === '✓' && wa === 100) || (b === '✓' && wb === 100)), JSON.stringify(s.picked.splits));
+    for (const row of s.start.meters) for (const [txt, w] of row) {
+      if (!/%$/.test(txt)) continue;
+      meters++;
+      c.ok('a chance’s meter is its printed figure', w !== null && Math.abs(w - pctOf(txt)) <= 0.5, `${txt} vs ${w}`);
+    }
+    c.ok('thirty meters, three a team', meters === 30, String(meters));
   }
   if (scenario === 'sim-interact') {
     const s = globalThis.__sim || {};

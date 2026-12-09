@@ -30,6 +30,7 @@ import * as mustWin from './must-win.js';
 // The games left as picks, and what this week is worth: the "Rest of season" box.
 import * as race from './playoff-race.js';
 import { histogram } from './charts.js';
+import * as mv from './mini-viz.js';
 
 /**
  * Where a number falls along a row of bars whose labels are the numbers `at`
@@ -3334,7 +3335,7 @@ function paintRace(games, picks) {
   const held = document.activeElement?.dataset?.side ? { ...document.activeElement.dataset } : null;
   $('raceGames').innerHTML = games.filter((g) => g.week === r.week).map((g) =>
     `<div class="rc-game${g.locked ? ' locked' : ''}"${g.locked ? ` title="${g.underWay ? 'Under way' : 'No projection'}"` : ''}>` +
-    `${side(g, 'home')}${side(g, 'away')}</div>`).join('');
+    `${side(g, 'home')}${side(g, 'away')}${raceSplit(g)}</div>`).join('');
   if (held) {
     [...$('raceGames').querySelectorAll('button')]
       .find((b) => b.dataset.key === held.key && b.dataset.side === held.side)?.focus?.({ preventScroll: true });
@@ -3351,7 +3352,7 @@ function paintRace(games, picks) {
         : [{ label: 'No picks', value: pctPlain(f.was) }, { label: 'With picks', value: pctPlain(f.now) }],
       ...(f.was === f.now ? {} : { total: { label: 'Change', value: signedPts(f.points) } }),
     };
-    return `<td data-v="${f.now}"${statCard(spec, pop)}>${pctText(f.now)}` +
+    return `<td data-v="${f.now}"${statCard(spec, pop)}>${pctText(f.now)}${mv.meterHtml(f.now)}` +
       `<span class="rc-ch ${toneOf(f.points)}">${f.points ? signedPts(f.points) : '&nbsp;'}</span></td>`;
   };
   $('raceTable').querySelector('tbody').innerHTML = race.raceOdds(base, picked).map((t) => {
@@ -3373,6 +3374,15 @@ function paintRace(games, picks) {
     '<strong>Seed</strong> is the order the Playoffs bracket draws: the likeliest playoff teams by average final table place. ' +
       'Divisions are not modelled. A game under way cannot be picked.',
   ].map((s) => `<p>${s}</p>`).join('');
+}
+
+/**
+ * A game's two chances as one split bar under its two names (docs/visuals-plan.md):
+ * the top team's share from the left. A pick is the whole bar; no projection, none.
+ */
+function raceSplit(g) {
+  if (g.pick) return mv.splitBarHtml(g.pick === 'home' ? 1 : 0, g.pick === 'home' ? 0 : 1);
+  return g.pHome === null ? '' : mv.splitBarHtml(g.pHome, 1 - g.pHome);
 }
 
 // The figure opens where it comes from: the team's two chances with the game

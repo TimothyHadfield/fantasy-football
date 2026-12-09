@@ -14,6 +14,7 @@
 import * as bracket from './bracket.js';
 import { statCard, clearPops, wirePops } from './pop.js';
 import { heatMarkHtml } from './heat.js';
+import * as mv from './mini-viz.js';
 
 // The player list's short manager names ("Andrew L"), so one manager reads the
 // same in both boxes. Loaded the way the page loads that file — on its own, so
@@ -196,8 +197,8 @@ function seedTableHtml(guide) {
     }, { prefix: POP }) : '';
     return `<tr class="${[best ? 'best' : '', thin ? 'thin' : '', r.seasons ? '' : 'never'].filter(Boolean).join(' ')}" data-seed="${r.seed ?? 'miss'}">` +
       `<td class="name">${label}${best ? ' <span class="br-tag">best</span>' : ''}</td>` +
-      `<td data-v="${r.p}">${r.seasons ? pct(r.p) : '<span class="muted">—</span>'}</td>` +
-      `<td data-v="${r.title ?? ''}"${card}>${r.seasons ? pct(r.title) : '<span class="muted">—</span>'}</td>` +
+      `<td data-v="${r.p}">${r.seasons ? pct(r.p) + mv.meterHtml(r.p) : '<span class="muted">—</span>'}</td>` +
+      `<td data-v="${r.title ?? ''}"${card}>${r.seasons ? pct(r.title) + mv.meterHtml(r.title) : '<span class="muted">—</span>'}</td>` +
       `<td class="muted">${count(r.seasons)}</td></tr>`;
   }).join('');
   return '<thead><tr><th class="name">Seed</th><th>Chance</th><th>Title from there</th><th>Seasons</th></tr></thead>' +
@@ -219,6 +220,8 @@ function rootTableHtml(guide, short) {
       `<td class="name muted">${flat.length} other games</td>` +
       '<td colspan="3" class="d-zero" data-k="none">doesn’t matter</td></tr>'
     : '';
+  // One scale for every swing bar in the table: the largest change shown.
+  const swingMax = mv.sharedMax(listed.flatMap((r) => KEYS.map(([k]) => (r[k] && r[k].matters ? r[k].points : null))));
   const rows = listed.map((r) => {
     const rootId = r.root === 'home' ? r.homeId : r.root === 'away' ? r.awayId : null;
     const otherId = r.root === 'home' ? r.awayId : r.homeId;
@@ -259,7 +262,7 @@ function rootTableHtml(guide, short) {
         foot: f.matters ? '' : 'Inside the simulation’s noise.',
       }, { prefix: POP });
       const cls = !f.matters ? 'd-zero' : f.points > 0 ? 'd-up' : 'd-down';
-      return `<td class="${cls}" data-k="${k}" data-v="${f.matters ? f.points : 0}"${card}>${f.matters ? signed(f.points) : '—'}</td>`;
+      return `<td class="${cls}" data-k="${k}" data-v="${f.matters ? f.points : 0}"${card}>${f.matters ? signed(f.points) + mv.swingHtml(f.points, swingMax) : '—'}</td>`;
     }).join('');
     return `${open}<td class="name">${who}</td>${cells}</tr>`;
   }).join('') + folded;

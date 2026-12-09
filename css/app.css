@@ -3054,3 +3054,4 @@ table.syn-card tfoot td.name { border-right: none; }
   .mv-dg-head .mv-dg-col { font-size: 10px; letter-spacing: 0; }
   .mv-dg-row { min-height: 34px; }
 }
+.rc-game > .mv-split { border-radius: 0; height: 3px; }

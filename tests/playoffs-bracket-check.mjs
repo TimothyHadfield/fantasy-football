@@ -292,6 +292,16 @@ function checkGuide(sim, teamId, what, gamesLeft = inputs.games.length) {
   ok(total === 10000, `${who}: the seasons on screen add up to 10,000`, String(total));
   ok(Math.abs(title - mine.pTitle) < 1e-9, `${who}: title-from-there weighted by chance is their Title %`, `${title} vs ${mine.pTitle}`);
   ok(all('#poSeedTable tr.best').length === (seeds.best === null ? 0 : 1), `${who}: at most one seed marked best`);
+  // THE METERS (docs/visuals-plan.md, 2026-12-09): under each chance, a bar as
+  // long as the chance the guide itself computed; none where nothing happened.
+  const widthOf = (el) => (el ? parseFloat((el.getAttribute('style') || '').match(/width:([\d.]+)%/)?.[1]) : null);
+  seeds.rows.forEach((want, i) => {
+    const tr = all('#poSeedTable tbody tr')[i];
+    const [m1, m2] = [1, 2].map((c) => tr.cells[c].querySelector('.mv-meter > span'));
+    if (!want.seasons) { ok(!m1 && !m2, `${who}: no meter for a seed never reached`); return; }
+    ok(Math.abs(widthOf(m1) - Math.min(100, want.p * 100)) < 0.01, `${who}: seed ${want.seed ?? 'Miss'} chance meter`, `${widthOf(m1)} vs ${want.p * 100}`);
+    ok(Math.abs(widthOf(m2) - Math.min(100, want.title * 100)) < 0.01, `${who}: seed ${want.seed ?? 'Miss'} title meter`, `${widthOf(m2)} vs ${want.title * 100}`);
+  });
 
   const roots = bracket.rootGuide(sim, teamId);
   const rrows = all('#poRootTable tbody tr');
@@ -310,6 +320,26 @@ function checkGuide(sim, teamId, what, gamesLeft = inputs.games.length) {
   if (fold) {
     const last = rrows.pop().cells.map(text);
     ok(last[1] === `${flat.length} other games` && last[2] === 'doesn’t matter', `${who}: the ${flat.length} games that change nothing are one line`, JSON.stringify(last));
+  }
+  // THE SWING BARS: each change that clears the noise, on one scale = the
+  // largest such change in the guide; green up from the middle, red down.
+  {
+    const KEYS = ['title', 'playoffs', 'bye'];
+    const big = Math.max(...listed.flatMap((r) => KEYS.map((k) => (r[k] && r[k].matters ? Math.abs(r[k].points) : 0))));
+    let seen = 0;
+    listed.forEach((want, i) => {
+      if (want.root === null) return;
+      KEYS.forEach((k, j) => {
+        const bar = rrows[i].cells[2 + j].querySelector('.mv-swing > span');
+        const f = want[k];
+        if (!f.matters) { ok(!bar, `${who}: no swing bar inside the noise`); return; }
+        const w = parseFloat(bar.getAttribute('style').match(/width:([\d.]+)%/)[1]);
+        ok(Math.abs(w - (Math.abs(f.points) / big) * 50) < 0.01, `${who}: wk ${want.week} ${k} swing bar`, `${w} vs ${f.points} of ${big}`);
+        ok(bar.classList.contains(f.points > 0 ? 'up' : f.points < 0 ? 'down' : 'zero'), `${who}: swing colour`);
+        seen++;
+      });
+    });
+    ok(seen > 0 || big === 0, `${who}: some swing bar was checked`);
   }
   const sn = (id) => short.get(String(id));
   let ownSeen = 0, afterOwn = false, orderOk = true;
