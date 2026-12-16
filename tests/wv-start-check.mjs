@@ -422,8 +422,13 @@ async function check(scenario, boot) {
     ownPanel: Boolean(box && /\bpanel\b/.test(box.getAttribute('class') || '')),
     nextHoldsWire: Boolean(box && box.nextElementSibling &&
       box.nextElementSibling.children.length === 1 && box.nextElementSibling.firstElementChild === wire),
-    notBefore: ['posFilter', 'spanFilter', 'showToggle', 'waiverStats', 'waiverStatus', 'waiverLegend']
+    notBefore: ['posFilter', 'spanFilter', 'showToggle', 'waiverStatus']
       .filter((id) => !(at(d.getElementById(id)) > -1 && at(d.getElementById(id)) < at(box))),
+    // Since the Players slice of the redesign (2026-12-02) the tiles and the
+    // colour key sit UNDER the list ("Available first", words below): still
+    // never between the box and the list.
+    notUnder: ['waiverStats', 'waiverLegend']
+      .filter((id) => !(at(d.getElementById(id)) > -1 && at(d.getElementById(id)) > at(wire))),
     pick: box ? box.querySelectorAll('select[data-history]').length : 0,
     pickInTable: d.querySelectorAll('#startersTable select[data-history]').length,
     pickBesideTitle: Boolean(pickEl() && d.getElementById('startersTitle') &&
@@ -519,8 +524,9 @@ async function check(scenario, boot) {
     first.exists && place.samePanel && !place.ownPanel, JSON.stringify(place));
   c.ok('IMMEDIATELY ABOVE THE LIST: its next element is the Available table’s own wrapper',
     place.nextHoldsWire, JSON.stringify(place));
-  c.ok('the filters, the tiles, the status and the legend all come before it',
-    place.box && place.notBefore.length === 0, `not before the box: ${place.notBefore.join(', ')}`);
+  c.ok('the filters and the status come before it; the tiles and the legend come under the list',
+    place.box && place.notBefore.length === 0 && place.notUnder.length === 0,
+    `not before the box: ${place.notBefore.join(', ') || 'none'}; not under the list: ${place.notUnder.join(', ') || 'none'}`);
   c.ok('Actual | Proj is ONE select, on the heading line and not a row of the table',
     place.pick === 1 && place.pickInTable === 0 && place.pickBesideTitle, JSON.stringify(place));
   c.ok('so the box’s header is a single row', first.headCells === 0 || first.headRows === 1, `${first.headRows} rows`);
