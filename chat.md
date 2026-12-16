@@ -244,3 +244,9 @@ The three 2026-10-08 entries: `docs/archive/chat-2026-11-30.md` (moved verbatim 
 ## 2026-12-15 — Season review (builder, manager wave)
 - **Asked:** "One thing is fantasy the regular season ended so we could do some stuff with that." Go to: a Season review page, one manager at a time, sent as an image like Summary; no new formulas.
 - **Built + live 5a65884:** `season-review.html` (League > Review). Detail, cut (draft grade), NOT verified, open questions: PROGRESS Status, top line.
+
+## 2026-12-15 — Analysis + Trade redesign slices (builder rd-at, manager wave)
+- **Asked (via the manager):** finish the two slices stopped on 12-02, layout, order, chips, folding and words behind "?" only; nothing removed; "Do not change any calculation"; the deadline has passed, so let Trade say so in one line if it already knows.
+- **Built + live:** Analysis aa73413 (live a183127), Trade 0687ead, both from the stopped branches' commits (1b3c071, ce7435e). Detail, suites, NOT verified, open questions: PROGRESS REDESIGN block.
+- **Decided without Tim (his to overrule):** chip names; the new Roster shape box kept; Custom above the All teams grid on Trade; Setup closed at Trade's foot; deadline wording untouched (it was already on the page).
+- **Trouble:** the stopped worktrees' files were swept (only the commits survived). The laptop sat at 100% CPU, suites took 1–8 min each; one runner of mine was killed by id to free the browser slot. `PROGRESS.md` (55 KB) and this file (61 KB) are over their caps: a `/checkpoint` trim is due.
