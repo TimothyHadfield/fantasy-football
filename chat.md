@@ -234,3 +234,7 @@ The three 2026-10-08 entries: `docs/archive/chat-2026-11-30.md` (moved verbatim 
 - **Told wrong, then corrected:** rule 21 (K, D/ST, Value < 1) is about trades; the stash table drops its Value < 1 bar, K and D/ST stay out. A played flag exists (stat 210).
 - **Verified how:** practice on merged main: autopilot 250, worker 338, practice 119, extension 384, bridge-lineup 99, auto-lineup 91, notify 225, text-audit 12; manager read `background.js` + `practice.js` and found no write path; live files curl-equal.
 - **Trouble:** force-removing `wt/fantasy-football-base` followed a node_modules junction and emptied the main checkout's `tests/node_modules`; `npm ci` restored it, no tracked file lost.
+
+## 2026-12-15 — Season review (builder, manager wave)
+- **Asked:** "One thing is fantasy the regular season ended so we could do some stuff with that." Go to: a Season review page, one manager at a time, sent as an image like Summary; no new formulas.
+- **Built + live 5a65884:** `season-review.html` (League > Review). Detail, cut (draft grade), NOT verified, open questions: PROGRESS Status, top line.
