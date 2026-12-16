@@ -1563,9 +1563,86 @@
     }
     #tradeTable td.espn .ask-ai { margin: 0; }
   }
+
+  /* ------------------------------------------- redesign (2026-12-01)
+     docs/redesign-plan.md "Per page cleanup · Trade": layout and words only. */
+
+  /* The pickers row. A `section.panel` (tr-test reads the panel order and one
+     goal switch per panel) drawn bare, as the shell's `.page-bar`. */
+  section.panel.trade-bar {
+    background: none; border: 0; border-radius: 0; padding: 0;
+    margin: 0 0 var(--sp-3);
+  }
+  .trade-bar .page-bar { margin: 0; }
+  .trade-bar .page-bar .src-label,
+  .trade-bar .page-bar label { margin: 0; }
+  .trade-bar .page-bar .ctl { gap: var(--sp-1); }
+  .trade-bar #costWarn { margin-top: var(--sp-2); }
+  /* The deadline line stands clear of the pickers row under it. */
+  #deadlineLine { margin: 0 0 var(--sp-3); }
+
+  /* The foot: Setup (source, Value on, week, re-read), closed. */
+  .trade-foot details.setup { flex: 1 1 100%; margin: 0; }
+  .trade-foot .setup-row { margin-top: var(--sp-2); }
+  .trade-foot .cost-row { margin-top: var(--sp-3); }
+  .trade-foot details.setup details.explain { margin-top: var(--sp-2); }
+
+  /* The goal switch in each box head: smaller, beside the heading on a phone
+     too (it was a full-width row above it). */
+  .goal-copy button { padding: 3px 9px; font-size: var(--fs-2); }
+
+  @media (max-width: 760px) {
+    .segmented.goal-copy {
+      float: right; display: inline-flex; width: auto;
+      margin: calc(-1 * var(--sp-1)) 0 var(--sp-1) var(--sp-2);
+    }
+    .segmented.goal-copy button { flex: 0 0 auto; padding: 0 var(--sp-2); font-size: var(--fs-1); min-height: 30px; }
+    /* The goal and the team share the pickers row. */
+    .trade-bar .page-bar { align-items: flex-end; }
+    .trade-bar .page-bar > .src-ctl { flex: 1 1 200px; }
+    .trade-bar .page-bar > .select-md { flex: 1 1 120px; width: auto; }
+    .trade-bar .page-bar .src-label,
+    .trade-bar .page-bar label { margin: 0; }
+    .trade-bar .page-bar .segmented button { padding: 0 var(--sp-1); font-size: var(--fs-3); white-space: nowrap; }
+    /* The three switches on one line. */
+    label.switch[for="bothWin"], label.switch[for="benchValue"], label.switch[for="flipSwitch"] {
+      margin: 0 var(--sp-2) 0 0; font-size: var(--fs-2); gap: var(--sp-1); min-height: 40px;
+    }
+    /* Shape buttons a little shorter; Manager and the shape hint side by side. */
+    #kindToggle button { min-height: 36px; }
+    /* Labels a control already says on its face, kept for screen readers only
+       on the phone: Your goal, Your team, Manager ("Any manager"). */
+    .trade-bar .page-bar .ctl-label,
+    #kindToggle ~ .select-md > label {
+      position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+      overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+    }
+    #kindToggle ~ .select-md { flex: 1 1 150px; width: auto; }
+    #kindToggle ~ .ctl-hint { flex: 1 1 150px; font-size: var(--fs-1); align-self: center; }
+
+    /* Card column heads on one line: the sort heads as one row that slides
+       sideways, and each card's labels unwrapped in a wider first column. */
+    #tradeTable thead tr {
+      flex-wrap: nowrap; gap: 0 var(--sp-3);
+      overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+    }
+    #tradeTable thead tr::-webkit-scrollbar { display: none; }
+    #tradeTable thead th { flex: 0 0 auto; white-space: nowrap; font-size: var(--fs-2); }
+    #tradeTable tbody tr.offer > td.split { grid-template-columns: 64px minmax(0, 1fr); }
+    #tradeTable td.split::before,
+    #tradeTable td.value::before, #tradeTable td.appeal::before,
+    #tradeTable td.total::before, #tradeTable td.opp-proj::before { white-space: nowrap; }
+  }
+
+  /* Custom trades: the two rosters side by side from 700px (a half was
+     forced full width below 900px). */
+  @media (min-width: 700px) and (max-width: 899px) {
+    .cu-half { flex-basis: 260px; }
+  }
 </style>
 <!-- The ESPN tabs (extension): does nothing unless framed by ESPN as ?embed=espn. -->
 <script src="js/espn-embed-boot.js"></script>
+<script type="module" src="js/sections.js"></script>
 </head>
 <body>
 
@@ -1589,7 +1666,7 @@
   <h1>Trade <span id="modeBadge" class="badge demo">Demo</span></h1>
   <!-- Replaced by render() on the first paint; it leads with the swaps because
        the panels do. -->
-  <p class="sub" id="pageSub">Every swap that would make both squads better &mdash; and who is deep where you are thin.</p>
+  <p class="sub" id="pageSub">Trades for your squad.</p>
   <!-- THE TRADE DEADLINE (AUDIT §6.7, 2026-09-21), read from the league's own
        settings. Hidden in demo and whenever ESPN did not say — never guessed. -->
   <p class="panel-note" id="deadlineLine" hidden></p>
@@ -1609,75 +1686,37 @@
     <div class="sbw" id="assumedSeason"></div>
   </div>
 
-  <section class="panel">
-    <h2>Data source</h2>
-    <p class="lede">Pick the league, your team, and how players are valued.</p>
-    <!-- One tidy row of controls: where the data comes from, whose squad, how
-         a man is valued, and which week. Wraps on a phone. -->
-    <div class="row ctl-row">
+  <!-- THE PICKERS ROW (redesign 2026-12-01, docs/redesign-plan.md "Trade"):
+       what was the 696px "Data source" box. Goal and team stay up here, in the
+       shell's `.page-bar`; source, Value on, week and the re-read went into the
+       closed "Setup" at the foot of the page, with the same ids. Still a
+       `section.panel` headed "Data source" (sr-only), so the panel order and
+       the one-goal-switch-per-panel rule that tr-test reads are unchanged; it is
+       drawn as a bare row, not a box. No `data-section`: it always shows. -->
+  <section class="panel trade-bar">
+    <h2 class="sr-only">Data source</h2>
+    <div class="page-bar row ctl-row">
       <!-- THE GOAL (Tim, 2026-09-21): "the user should essentially open with a
            goal and all the data aligns with that goal". First, because it
            decides what every trade below is ranked by and which weeks are
            priced. The `data-goal` values are the stored preference. -->
-      <div class="src-ctl">
-        <span class="src-label" id="goalLabel">Your goal</span>
+      <div class="src-ctl ctl">
+        <span class="src-label ctl-label" id="goalLabel">Your goal</span>
         <div class="segmented" id="goalToggle" data-goal-toggle role="group" aria-labelledby="goalLabel">
           <button type="button" data-goal="title" class="on" aria-pressed="true">Win it all</button>
           <button type="button" data-goal="last" aria-pressed="false">Don&rsquo;t finish last</button>
         </div>
       </div>
-      <div class="src-ctl">
-        <span class="src-label" id="sourceLabel">Source</span>
-        <div class="segmented" id="sourceToggle" role="group" aria-labelledby="sourceLabel">
-          <button type="button" data-src="demo" class="on">Demo data</button>
-          <button type="button" data-src="live">My ESPN league</button>
-        </div>
-      </div>
-      <div class="select-md">
-        <label for="teamSelect">Your team</label>
+      <div class="select-md ctl">
+        <label for="teamSelect" class="ctl-label">Your team</label>
         <select id="teamSelect"></select>
       </div>
-      <!-- EVERY REMAINING WEEK IS THE DEFAULT since 2026-09-19 (Tim: "it
-           should not load if it doesn't price it"). It is the measure this page
-           is for — a trade is priced by the lineup you would field EACH WEEK —
-           and the only reason it was not the default was that it had to be paid
-           for by hand. The page pays for it on load now. -->
-      <div class="select-md">
-        <label for="measureSelect">Value on</label>
-        <select id="measureSelect">
-          <option value="typical">A typical week</option>
-          <option value="week">The selected week</option>
-          <option value="weeks" selected>Every remaining week</option>
-        </select>
-      </div>
-      <div class="form-select">
-        <label for="weekSelect">Week</label>
-        <select id="weekSelect"></select>
-      </div>
     </div>
-    <!-- THE PAGE PRICES ITSELF, AND THIS BUTTON IS THE RE-READ (2026-09-19).
-         It used to be the only thing here that would spend anything, and it had
-         to be pressed. Tim overruled that — "make this price action an automatic
-         action with the page" — and the reason it could be overruled is that the
-         weeks are now kept in this browser between pages (js/store.js), so the
-         second visit of the day spends nothing.
-
-         What is left for a button is the OTHER half of his ask — "until you
-         re-load it" — so this one throws the stored weeks away and reads them
-         again. Its face still carries the number it is about to spend, and the
-         line beside it says how old the numbers on screen are. -->
-    <div class="cost-row" id="costRow">
-      <button type="button" id="loadWeeks">Re-read every week from ESPN</button>
-      <span class="spent" id="costSpent"></span>
-    </div>
-    <div id="sourceStatus" class="panel-note"></div>
     <!-- Anything that changes what a number means stays in view. -->
     <p class="panel-note warn-line" id="costWarn" hidden></p>
-    <details class="explain">
-      <summary>Which weeks are read, what they cost, and how old they are</summary>
-      <p class="panel-note" id="costNote"></p>
-    </details>
   </section>
+
+  <div class="sec-chips" aria-label="Trade sections"></div>
 
   <!-- PANEL ORDER, TOP TO BOTTOM: the finder, the combo, then the depth map
        (since 2026-10-18 the All teams grid stands where the depth map was, and
@@ -1695,7 +1734,7 @@
        Nothing here depends on the order. `paint()` renders in this same
        sequence, but only so a reading of the code matches a reading of the
        page — the panels share no state that one of them paints for another. -->
-  <section class="panel">
+  <section class="panel" data-section="Finder">
     <!-- WORDING IS TIM'S (docs/trade-rework-plan.md question f). The old title
          "Trades that help both squads" and the old lede "Every swap that raises
          both starting lineups" were true of the points finder, which kept a deal
@@ -1746,7 +1785,7 @@
       <span class="switch-track" aria-hidden="true"></span>
       <span class="switch-text">Flip</span>
     </label>
-    <p class="lede">Rows sharing a rank (=) are too close to separate. Tap a row for its weeks.</p>
+    <p class="lede">(=) ranks are too close to separate. Tap a row.</p>
     <p class="panel-note" id="assumeNote" hidden></p>
     <div class="row mb-12">
       <!-- The COUNT each way is the shape, and it needs no teaching. These read
@@ -1768,8 +1807,8 @@
       <!-- A control's explanation goes here, never in a `title`: js/touch-titles.js
            deliberately leaves controls alone, so a title on a button is invisible
            on his phone. Same rule as the FLEX filters on the Players page. -->
-      <span class="ctl-hint"><strong>2 for 1</strong> = send two, get one better
-        back. <strong>1 for 2</strong> is the reverse: send one, get two.</span>
+      <span class="ctl-hint"><strong>2 for 1</strong>: send two, get one.
+        <strong>1 for 2</strong>: send one, get two.</span>
     </div>
     <div class="table-scroll" id="tradeWrap"><table id="tradeTable">
       <thead><tr>
@@ -1792,46 +1831,16 @@
     <!-- Tim's checklist (2026-10-31): deals one check short, and the line naming
          deals left out as near-copies of an offer you sent. -->
     <div id="tradeNear" hidden></div>
-    <p class="panel-note" id="tradeSentNote" hidden></p>
+    <!-- ONE LINE IN VIEW (redesign 2026-12-01): the count, the order and the
+         colour key. The marks key, the per-week line and the sent-offer line
+         went behind "How the trades are found", ids unchanged. -->
     <p class="panel-note" id="tradeCount"></p>
-    <p class="panel-note bye-key" id="tradeByeKey" hidden></p>
-    <p class="panel-note avg-key" id="tradeAvgKey" hidden></p>
     <details class="explain">
       <summary>How the trades are found</summary>
+      <p class="panel-note" id="tradeSentNote" hidden></p>
+      <p class="panel-note bye-key" id="tradeByeKey" hidden></p>
+      <p class="panel-note avg-key" id="tradeAvgKey" hidden></p>
       <p class="panel-note" id="tradeNote"></p>
-    </details>
-  </section>
-
-  <!-- ALL TEAMS · PROJ AVG — Tim, 2026-10-18: "in the trade section, the depth
-       map is useless and I don't like it. Just show the all teams proj avg 2026
-       graph there instead. (make sure that it's only taking into account future
-       weeks like I asked)." The Analysis page's grid, drawn by the same code
-       (js/proj-avg-grid.js), in the depth map's place. Head and body are
-       rendered by the module: the columns are the league's own lineup slots. -->
-  <section class="panel">
-    <!-- The goal switch every Trade panel carries (one per panel, same markup). -->
-    <div class="segmented goal-copy" data-goal-toggle role="group" aria-label="Your goal">
-      <button type="button" data-goal="title" class="on" aria-pressed="true">Win it all</button>
-      <button type="button" data-goal="last" aria-pressed="false">Don&rsquo;t finish last</button>
-    </div>
-    <h2 id="projAvgTitle">All teams · proj avg</h2>
-    <p class="lede">Every squad&rsquo;s lineup slots, averaged over the weeks still to come.</p>
-    <!-- TABLE | GRAPH (docs/visuals-plan.md, 2026-12-09): js/lineup-build.js. -->
-    <div class="mv-bar"><div class="segmented seg-sm mv-switch" role="group" data-mv-box="lineup" aria-label="Show as">
-      <button type="button" data-mv-view="table" class="on" aria-pressed="true">Table</button>
-      <button type="button" data-mv-view="graph" aria-pressed="false">Graph</button>
-    </div></div>
-    <div id="projAvgGraph" data-mv-of="lineup" data-mv-pane="graph" hidden></div>
-    <div class="table-scroll" id="projAvgWrap" data-mv-of="lineup" data-mv-pane="table"><table id="projAvgTable" class="grid">
-      <thead><tr></tr></thead>
-      <tbody></tbody>
-    </table></div>
-    <div class="empty hidden" id="projAvgEmpty">No roster data for this week.</div>
-    <p class="pa-key" id="projAvgLegend" data-mv-of="lineup" data-mv-pane="table"></p>
-    <details class="explain">
-      <summary>How this grid works</summary>
-      <div class="panel-note" id="projAvgNote"></div>
-      <p class="pa-key bars-line" id="projAvgBars"></p>
     </details>
   </section>
 
@@ -1852,7 +1861,7 @@
        Priced by the SAME engine as the finder, on the same weeks, with the
        same positional floor — a custom deal that priced differently from an
        identical one the finder found would be two answers to one question. -->
-  <section class="panel" id="customPanel">
+  <section class="panel" id="customPanel" data-section="Custom">
     <div class="segmented goal-copy" data-goal-toggle role="group" aria-label="Your goal">
       <button type="button" data-goal="title" class="on" aria-pressed="true">Win it all</button>
       <button type="button" data-goal="last" aria-pressed="false">Don&rsquo;t finish last</button>
@@ -1861,7 +1870,7 @@
     <!-- The lede is one line; "priced exactly as the finder prices its own" is
          the first sentence of "How a custom trade is priced" below, and saying
          it twice was two lines of a panel Tim asked to be condensed. -->
-    <p class="lede">Build any trade between any two squads and keep it here.</p>
+    <p class="lede">Build any trade between any two squads.</p>
 
     <!-- VALUE MEASUREMENT (Tim, 2026-10-12: "Add a "vlaue measurement" tool at
          the top middle of the custom trades box when you can search for any
@@ -2100,8 +2109,6 @@
     <!-- THE ORANGE AND RED BOXES (Tim, 2026-10-15), said in words while one is
          on the lists: js/custom-hint.js, `applyCuMarks`. -->
     <p class="panel-note cu-hint-key" id="cuHintKey"></p>
-    <p class="panel-note bye-key" id="cuByeKey" hidden></p>
-    <p class="panel-note avg-key" id="cuAvgKey" hidden></p>
 
     <!-- THE SEASON, BY WEEK, NOW AND AFTER THE TRADE (Tim, 2026-09-30: "have 2
          different boxes of the season by week box that is currently in the
@@ -2150,9 +2157,101 @@
     <p class="panel-note warn-line" id="cuWarn" hidden></p>
     <details class="explain">
       <summary>How a custom trade is priced</summary>
+      <!-- Moved here from under the rosters (redesign 2026-12-01), ids kept. -->
+      <p class="panel-note bye-key" id="cuByeKey" hidden></p>
+      <p class="panel-note avg-key" id="cuAvgKey" hidden></p>
       <p class="panel-note" id="cuNote"></p>
     </details>
   </section>
+
+  <!-- ALL TEAMS · PROJ AVG — Tim, 2026-10-18: "in the trade section, the depth
+       map is useless and I don't like it. Just show the all teams proj avg 2026
+       graph there instead. (make sure that it's only taking into account future
+       weeks like I asked)." The Analysis page's grid, drawn by the same code
+       (js/proj-avg-grid.js), in the depth map's place. Head and body are
+       rendered by the module: the columns are the league's own lineup slots.
+       LAST since the redesign (2026-12-01): the chips read Finder / Custom /
+       Team needs, and chips follow the page order. -->
+  <section class="panel" data-section="Team needs">
+    <!-- The goal switch every Trade panel carries (one per panel, same markup). -->
+    <div class="segmented goal-copy" data-goal-toggle role="group" aria-label="Your goal">
+      <button type="button" data-goal="title" class="on" aria-pressed="true">Win it all</button>
+      <button type="button" data-goal="last" aria-pressed="false">Don&rsquo;t finish last</button>
+    </div>
+    <h2 id="projAvgTitle">All teams · proj avg</h2>
+    <p class="lede">Every lineup slot, averaged over weeks to come.</p>
+    <!-- TABLE | GRAPH (docs/visuals-plan.md, 2026-12-09): js/lineup-build.js. -->
+    <div class="mv-bar"><div class="segmented seg-sm mv-switch" role="group" data-mv-box="lineup" aria-label="Show as">
+      <button type="button" data-mv-view="table" class="on" aria-pressed="true">Table</button>
+      <button type="button" data-mv-view="graph" aria-pressed="false">Graph</button>
+    </div></div>
+    <div id="projAvgGraph" data-mv-of="lineup" data-mv-pane="graph" hidden></div>
+    <div class="table-scroll" id="projAvgWrap" data-mv-of="lineup" data-mv-pane="table"><table id="projAvgTable" class="grid">
+      <thead><tr></tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <div class="empty hidden" id="projAvgEmpty">No roster data for this week.</div>
+    <p class="pa-key" id="projAvgLegend" data-mv-of="lineup" data-mv-pane="table"></p>
+    <details class="explain">
+      <summary>How this grid works</summary>
+      <div class="panel-note" id="projAvgNote"></div>
+      <p class="pa-key bars-line" id="projAvgBars"></p>
+    </details>
+  </section>
+
+  <!-- THE FOOT (redesign 2026-12-01): the rest of the old Data source box,
+       closed, with every id it had. The status line stays in view. -->
+  <div class="page-foot trade-foot">
+    <details class="explain setup" id="tradeSetup">
+      <summary>Setup</summary>
+      <div class="row ctl-row setup-row">
+        <div class="src-ctl">
+          <span class="src-label" id="sourceLabel">Source</span>
+          <div class="segmented" id="sourceToggle" role="group" aria-labelledby="sourceLabel">
+            <button type="button" data-src="demo" class="on">Demo data</button>
+            <button type="button" data-src="live">My ESPN league</button>
+          </div>
+        </div>
+        <!-- EVERY REMAINING WEEK IS THE DEFAULT since 2026-09-19 (Tim: "it
+             should not load if it doesn't price it"). It is the measure this page
+             is for — a trade is priced by the lineup you would field EACH WEEK —
+             and the only reason it was not the default was that it had to be paid
+             for by hand. The page pays for it on load now. -->
+        <div class="select-md">
+          <label for="measureSelect">Value on</label>
+          <select id="measureSelect">
+            <option value="typical">A typical week</option>
+            <option value="week">The selected week</option>
+            <option value="weeks" selected>Every remaining week</option>
+          </select>
+        </div>
+        <div class="form-select">
+          <label for="weekSelect">Week</label>
+          <select id="weekSelect"></select>
+        </div>
+      </div>
+      <!-- THE PAGE PRICES ITSELF, AND THIS BUTTON IS THE RE-READ (2026-09-19).
+           It used to be the only thing here that would spend anything, and it had
+           to be pressed. Tim overruled that — "make this price action an automatic
+           action with the page" — and the reason it could be overruled is that the
+           weeks are now kept in this browser between pages (js/store.js), so the
+           second visit of the day spends nothing.
+
+           What is left for a button is the OTHER half of his ask — "until you
+           re-load it" — so this one throws the stored weeks away and reads them
+           again. Its face still carries the number it is about to spend, and the
+           line beside it says how old the numbers on screen are. -->
+      <div class="cost-row" id="costRow">
+        <button type="button" id="loadWeeks">Re-read every week from ESPN</button>
+        <span class="spent" id="costSpent"></span>
+      </div>
+      <details class="explain">
+        <summary>Which weeks are read, what they cost, and how old they are</summary>
+        <p class="panel-note" id="costNote"></p>
+      </details>
+    </details>
+    <div id="sourceStatus" class="panel-note"></div>
+  </div>
 
 </div>
 
