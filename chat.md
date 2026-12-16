@@ -244,3 +244,8 @@ The three 2026-10-08 entries: `docs/archive/chat-2026-11-30.md` (moved verbatim 
 ## 2026-12-15 — Season review (builder, manager wave)
 - **Asked:** "One thing is fantasy the regular season ended so we could do some stuff with that." Go to: a Season review page, one manager at a time, sent as an image like Summary; no new formulas.
 - **Built + live 5a65884:** `season-review.html` (League > Review). Detail, cut (draft grade), NOT verified, open questions: PROGRESS Status, top line.
+
+## 2026-12-15 (later) — Season review's Draft box (builder review-draft, manager wave)
+- **Asked (brief):** "add the draft piece to Season review without copying any maths": a Draft box for the picked manager against the perfect draft, best and worst picks, one "Best draft" award; snake only; don't block the page.
+- **Built (commit 47b6012):** the Draft page's review moved unchanged into `js/draft-world.js`, which both pages call; the box, the award, the image line. Detail, proof the Draft page is unchanged, NOT verified, Tim's open calls: PROGRESS Status (Season review line), Open for Tim, NOT verified.
+- **Trouble:** none. `tests/text-ceilings.json` conflicted with the Home slice on its one long note line (resolved: main's line plus this note).
