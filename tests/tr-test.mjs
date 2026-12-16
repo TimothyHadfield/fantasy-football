@@ -5587,17 +5587,20 @@ if (!fresh.boot) {
   // that one entry changed. The Best combo went on 2026-10-18 too (Tim:
   // "Remove the best combo section of the cite"), so it is one shorter.
   // These scenarios open on "Don't finish last" (`boot`).
+  // Redesign 2026-12-01 (docs/redesign-plan.md: Trade chips "Finder / Custom /
+  // Team needs"; chips follow page order): Custom trades moved above the All
+  // teams grid. "Data source" is now the pickers row, still a panel.
   eq(
     fresh.panels.map((p) => p.heading).join(' > '),
-    'Data source > Trades ranked by your checklist > All teams > Custom trades',
-    'the panels read finder, all teams, custom — under the toolbar, and no Best combo'
+    'Data source > Trades ranked by your checklist > Custom trades > All teams',
+    'the panels read finder, custom, all teams — under the pickers, and no Best combo'
   );
   ok('and the finder no longer claims a trade helps both squads — it cannot, and does not',
     !/help(s)? both squads/i.test(fresh.panels.map((p) => p.heading).join(' ')),
     fresh.panels.map((p) => p.heading).join(' > '));
   eq(
     fresh.panels.map((p) => p.id).join(','),
-    ',finderTitle,projAvgTitle,',
+    ',finderTitle,,projAvgTitle',
     'and the two ids the module writes into are on the right panels'
   );
 

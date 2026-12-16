@@ -195,6 +195,9 @@ import {
 } from './proj-avg-grid.js';
 // DEPTH (Tim, 2026-10-22), the grid's first number column: js/depth.js.
 import { teamDepth } from './depth.js';
+// SECTION CHIPS (redesign 2026-12-01): Finder / Custom / Team needs. Anything
+// that scrolls to a panel shows its section first (docs/redesign-shell-notes.md).
+import { reveal } from './sections.js';
 
 const $ = (id) => document.getElementById(id);
 const prefs = scope('trade');
@@ -3684,6 +3687,7 @@ function loadIntoCustom(offer) {
   state.customPeek = null;
   renderCustom();
   const panel = $('customPanel');
+  if (panel) reveal(panel);
   if (panel && typeof panel.scrollIntoView === 'function') {
     try { panel.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch { /* no layout */ }
   }
@@ -10311,7 +10315,9 @@ function renderInlineHalf(host, side, priced) {
       `<p class="wkx-empty">${
         priced && priced.error
           ? esc(priced.error)
-          : 'Tick who moves on either side and this deal’s week-by-week breakdown appears here.'
+          // One instruction in the panel (redesign 2026-12-01): "Tick who
+          // moves on each side" is `#cuPreview`'s; this only says what comes.
+          : 'The week-by-week breakdown appears here.'
       }</p>`;
     return;
   }
@@ -10834,7 +10840,7 @@ function render() {
   $('modeBadge').className = 'badge ' + (state.isDemo ? 'demo' : 'live');
   $('modeBadge').textContent = state.isDemo ? 'Demo' : 'Live';
   $('pageSub').textContent = state.isDemo
-    ? 'Generated sample rosters so you can see the layout with a full league in it.'
+    ? 'Sample rosters, to show the layout.'
     : `Your ESPN league · ${espn.getConfig().season} season`;
 
   // ESPN will not accept an illegal lineup, so the non-bench slots in use ARE
@@ -11704,6 +11710,7 @@ function showDealLink() {
   if (!dealLink.applied) return;
   dealLink.shown = true;
   const panel = $('customPanel');
+  if (panel) reveal(panel);
   if (panel && typeof panel.scrollIntoView === 'function') {
     try { panel.scrollIntoView({ block: 'start' }); } catch { /* no layout */ }
   }
