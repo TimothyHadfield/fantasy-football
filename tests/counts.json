@@ -164,7 +164,7 @@
       "scenarios": 4
     },
     "an-test.mjs": {
-      "assertions": 2707,
+      "assertions": 2731,
       "scenarios": 34
     },
     "test-summary.mjs": {
@@ -298,7 +298,7 @@
       "assertions": 174
     },
     "roster-link-check.mjs": {
-      "assertions": 107,
+      "assertions": 118,
       "scenarios": 11
     },
     "test-done.mjs": {

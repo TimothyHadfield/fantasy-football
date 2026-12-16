@@ -197,6 +197,11 @@ async function menu(scenario, d, w, ok) {
   const name = text(names[0]).replace(/\(.*/, '').replace(/[▲▼💎🪙].*/u, '').trim();
   ok('menu: it is that man', text(m().querySelector('#pdName')).startsWith(name), `${text(m().querySelector('#pdName'))} / ${name}`);
   ok('menu: the glance line is the card\'s own', /Avg|Value/.test(text(m().querySelector('.pd-line'))), text(m().querySelector('.pd-line')));
+  // (the Players page adds it to the glance line: waivers-page.js `glanceHtml`)
+  const labA = m().querySelector('a[href^="player.html"]');
+  ok('menu: one Player lab link, to that man\'s lab page', Boolean(labA) && labA.getAttribute('href') === `player.html?p=${id}` &&
+    text(labA) === 'Player lab' && m().querySelectorAll('a[href^="player.html"]').length === 1,
+    labA ? `${labA.getAttribute('href')} / row ${id} / "${text(labA)}" / ${m().querySelectorAll('a[href^="player.html"]').length} links` : 'no link');
   ok('menu: four switches', [...m().querySelectorAll('[data-tab]')].map(text).join() === 'Weeks,Proj history,Scoring,Ranks');
   const trs = [...m().querySelectorAll('.pd-weeks tbody tr')].map((tr) => [...tr.children].map(text));
   ok('menu: a row for every week of the season', trs.length >= 13 && trs.every((r) => r.length === 5), trs.length);

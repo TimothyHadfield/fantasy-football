@@ -126,6 +126,9 @@ import {
 // THE PLAYOFFS SWITCH on All teams' Proj avg (Tim, 2026-11-29): the site's one
 // rule for which weeks an average counts, and its one saved choice.
 import { playoffsOn, weekCounts, wireSwitches } from './count-weeks.js';
+// SECTION CHIPS (redesign 2026-12-01): All teams / One team. Anything that
+// scrolls to a panel shows its section first.
+import { reveal } from './sections.js';
 
 const $ =(id) => document.getElementById(id);
 const prefs = scope('analysis');
@@ -1399,7 +1402,7 @@ function render() {
   $('modeBadge').className = 'badge ' + (state.isDemo ? 'demo' : 'live');
   $('modeBadge').textContent = state.isDemo ? 'Demo' : 'Live';
   $('pageSub').textContent = state.isDemo
-    ? 'Generated sample rosters so you can see the layout with a full league in it.'
+    ? 'Generated sample rosters, not a real league.'
     : `Your ESPN league · ${espn.getConfig().season} season`;
 
   // A link into the roster detail picks its team here, before anything paints.
@@ -1533,6 +1536,8 @@ function followLanding() {
   // Guarded: jsdom/linkedom have no scrollIntoView, and a harness must not die
   // of a missing browser API.
   try {
+    // Its section chip first (js/sections.js): a hidden panel has no place.
+    reveal(panel);
     panel.scrollIntoView({ block: 'start' });
   } catch { /* the team and week are selected either way */ }
 }
@@ -1684,6 +1689,7 @@ function renderAvgGrid(grid) {
       ? 'No roster data for this week.'
       : 'The league’s lineup shape is not known yet, so there are no slots to average.';
     $(`${grid.id}Legend`).innerHTML = '';
+    renderShortKey(`${grid.id}Legend`, []);
     renderHeatBands(`${grid.id}Bars`, []);
     bodyOf(table).innerHTML = '';
     return;
@@ -1708,7 +1714,10 @@ function renderAvgGrid(grid) {
   sortShape(table, `avg:${rows.length}`, rows.length + 1);
 
   renderKey(`${grid.id}Legend`, keyItems(bodyOf(table), g.bandCols),
-    'Tap or hover a number for who fills that slot · tap a row to load that team');
+    'Tap or hover a number for who fills that slot · tap a row to load that team', [
+      ...heatEndsShort(bodyOf(table), '14.8', '9.2', 'worst, per column'),
+      bodyOf(table).querySelector('td.assumed') && ['<span class="lg-mark assumed">7.8</span>', 'waiver floor'],
+    ]);
 
   // The thresholds in points, inside the toggle beside the prose that argues
   // them — the same place the season sheet keeps its two strips.
@@ -1942,7 +1951,13 @@ function renderGrid(grid) {
     body.querySelector('td.zero-out') &&
       ['<span class="lg-mark zero-out">0.0 <span class="zmark">OUT</span></span>', 'ruled out, not a bye'],
     dash && ['<span class="lg-mark faint">—</span>', 'empty spot or no number'],
-  ] : [], teams.length ? 'Tap or hover a number for the player · tap a row to load that team' : '');
+  ] : [], teams.length ? 'Tap or hover a number for the player · tap a row to load that team' : '',
+  teams.length ? [
+    ...heatEndsShort(body, '22.4', '11.2', 'worst, per column'),
+    body.querySelector('td.st-out') && ['<span class="key out">Out</span>', ''],
+    body.querySelector('td.st-ir') && ['<span class="key ir">IR</span>', ''],
+    body.querySelector('td.bye') && ['<span class="lg-mark bye">Bye</span>', ''],
+  ] : []);
 
   // The thresholds, in points, inside "How this grid works" — the channel that
   // makes a colour checkable by hand. Total last, because that is where it sits
@@ -1955,10 +1970,35 @@ function renderGrid(grid) {
  * words. `items` may hold falsy entries for marks not on screen; they are
  * dropped. `hint` is how to use the table, said in a few words, last.
  */
-function renderKey(id, items, hint = '') {
+function renderKey(id, items, hint = '', short = null) {
   const el = $(id);
+  if (el) el.innerHTML = keyHtml(items, hint);
+  // ONE LINE IN VIEW (redesign 2026-12-01, docs/redesign-plan.md "Analysis":
+  // "Keys of 6-8 lines become one line, the chip legend goes inside How this
+  // grid works"). The full legend above now sits inside the panel's toggle;
+  // `<panel>Key` under the table carries the few marks a reader needs to read
+  // the colour at a glance, each in a word or two. Same marks, same ink.
+  renderShortKey(id, short || []);
+}
+
+/** The one-line key in view: `items` as `[mark, words]`, falsy ones dropped. */
+function renderShortKey(legendId, items) {
+  const el = $(legendId.replace(/Legend$/, 'Key'));
   if (!el) return;
-  el.innerHTML = keyHtml(items, hint);
+  el.innerHTML = items
+    .filter(Boolean)
+    .map(([mark, words]) => `<span class="lg">${mark}${words ? `<span>${words}</span>` : ''}</span>`)
+    .join('');
+}
+
+/** The scale's two ends, short, for a one-line key. `up`/`dn` are sample figures. */
+function heatEndsShort(body, up, dn, last = 'worst') {
+  return [
+    body.querySelector('td.heat-up-4') &&
+      [`<span class="lg-mark heat heat-up-4">${up} <span class="heatmark">▲</span></span>`, 'best'],
+    body.querySelector('td.heat-dn-4') &&
+      [`<span class="lg-mark heat heat-dn-4">${dn} <span class="heatmark">▼</span></span>`, last],
+  ];
 }
 
 function renderOverview() {
@@ -1974,12 +2014,104 @@ function renderOverview() {
   // The same rows as one bar a squad (docs/visuals-plan.md): read off the grid.
   drawLineupBuild({ table: $(`${grid.id}Table`), box: $(`${grid.id}Graph`), panel: $(`${grid.id}Graph`)?.closest('section'), store: prefs });
   renderOverviewNote(grid);
+  renderRadar();
   settlePops();
   // NOT hideTip() before the repaint any more. This runs once per batch while
   // the season loads, and closing the card each time made one opened in the
   // first seconds vanish under the reader. The card finds its man again among
   // the new cells and redraws from the newer data — or closes if he is gone.
   reopenTip();
+}
+
+// ------------------------------------------------------------- roster shape
+//
+// The plan's small extra display (docs/redesign-plan.md "Small displays inside
+// the page slices": "Analysis roster radar per team (position ranks from the
+// All teams grid)"). NO NEW NUMBER: it reads the grid AS DRAWN — the starting
+// columns between Team and Total, each cell's own `data-v` — and ranks the
+// picked team in each column among the league's teams. Whatever the grid
+// shows (a week or Proj avg, Proj or Value), the radar shows the same.
+
+/** `{ cols: [{ key, rank, n }], team }` for the picked team, read off #overviewTable. */
+export function radarRanks(table, teamId) {
+  if (!table) return null;
+  const heads = [...table.querySelectorAll('thead tr:last-child th')];
+  const total = heads.findIndex((th) => th.classList.contains('grid-total') || /^Total$/i.test(th.textContent.trim()));
+  if (total < 2) return null;
+  const rows = [...table.querySelectorAll('tbody tr[data-team]')];
+  const mine = rows.find((tr) => String(tr.getAttribute('data-team')) === String(teamId));
+  if (!mine) return null;
+  const valueAt = (tr, i) => {
+    const td = tr.children[i];
+    const raw = td ? td.getAttribute('data-v') : null;
+    const v = raw === null || raw === '' ? NaN : Number(raw);
+    return Number.isFinite(v) ? v : null;
+  };
+  const cols = [];
+  for (let i = 1; i < total; i++) {
+    const key = heads[i].textContent.trim();
+    const vals = rows.map((tr) => valueAt(tr, i)).filter((v) => v !== null);
+    const own = valueAt(mine, i);
+    // Competition rank, as a standings table does: ties share the better place.
+    const rank = own === null ? null : 1 + vals.filter((v) => v > own).length;
+    cols.push({ key, rank, n: vals.length });
+  }
+  return { cols, team: mine };
+}
+
+const ordinal = (n) => {
+  const s = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th');
+  return `${n}${s}`;
+};
+
+/** The radar itself, as an SVG string. Outer edge = 1st, centre = last. */
+function radarSvg(cols) {
+  const S = 300, C = S / 2, R = 96;
+  const k = cols.length;
+  const at = (i, f) => {
+    const a = -Math.PI / 2 + (2 * Math.PI * i) / k;
+    return [C + Math.cos(a) * R * f, C + Math.sin(a) * R * f];
+  };
+  // Rank -> distance from the centre: 1st at the edge, last at a small inner
+  // ring so the shape never collapses to a point. Display only.
+  const reach = (c) => (c.rank === null || c.n < 2 ? 0 : 0.15 + 0.85 * (c.n - c.rank) / (c.n - 1));
+  const ring = (f, cls) => `<polygon class="${cls}" points="${cols.map((_, i) => at(i, f).map((v) => v.toFixed(1)).join(',')).join(' ')}"/>`;
+  const spokes = cols.map((_, i) => { const [x, y] = at(i, 1); return `<line class="rd-spoke" x1="${C}" y1="${C}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}"/>`; }).join('');
+  const pts = cols.map((c, i) => at(i, reach(c)));
+  const area = `<polygon class="rd-area" points="${pts.map((p) => p.map((v) => v.toFixed(1)).join(',')).join(' ')}"/>`;
+  const dots = pts.map(([x, y], i) => cols[i].rank === null ? '' : `<circle class="rd-dot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3"/>`).join('');
+  const labels = cols.map((c, i) => {
+    const [x, y] = at(i, 1.24);
+    const anchor = Math.abs(x - C) < 8 ? 'middle' : x > C ? 'start' : 'end';
+    const dy = y < C - R * 0.9 ? -6 : y > C + R * 0.9 ? 10 : 0;
+    return `<text class="rd-lbl" x="${x.toFixed(1)}" y="${(y + dy).toFixed(1)}" text-anchor="${anchor}">${esc(c.key)}` +
+      `<tspan class="${c.rank === null ? 'rd-rank rd-none' : 'rd-rank'}" dx="4">${c.rank === null ? '—' : ordinal(c.rank)}</tspan></text>`;
+  }).join('');
+  return `<svg viewBox="-40 -14 380 328" role="img" aria-label="Rank at each starting spot">` +
+    `${ring(1, 'rd-grid')}${ring(0.575, 'rd-mid')}${ring(0.15, 'rd-grid')}${spokes}${area}${dots}${labels}</svg>`;
+}
+
+function renderRadar() {
+  const host = $('radarChart');
+  if (!host) return;
+  const empty = $('radarEmpty');
+  const key = $('radarKey');
+  const title = $('radarTitle');
+  const team = currentTeam();
+  const got = team ? radarRanks($('overviewTable'), team.id) : null;
+  const ok = !!got && got.cols.length >= 3 && got.cols.some((c) => c.rank !== null);
+  if (title) title.textContent = team ? `Roster shape · ${team.name}` : 'Roster shape';
+  host.innerHTML = ok ? radarSvg(got.cols) : '';
+  if (empty) {
+    empty.textContent = ok ? '' : (team ? 'No grid numbers to rank yet.' : 'Pick a team at the top.');
+    empty.classList.toggle('hidden', ok);
+  }
+  if (key) {
+    const n = ok ? Math.max(...got.cols.map((c) => c.n)) : 0;
+    key.innerHTML = ok
+      ? `<span class="lg">Edge = 1st of ${n}</span><span class="lg">dashed = middle</span>`
+      : '';
+  }
 }
 
 /**
@@ -2430,6 +2562,7 @@ function renderRoster() {
     $('teamGlance').innerHTML = '';
     $('rosterNote').innerHTML = '';
     $('rosterLegend').innerHTML = '';
+    renderShortKey('rosterLegend', []);
     $('rosterEdited').innerHTML = '';
     $('rosterEdited').classList.add('hidden');
     $('rosterBest').innerHTML = '';
@@ -2781,7 +2914,13 @@ function renderRosterNote(view, team) {
     tiers.has('out') && ['<span class="key out">Out</span>', 'this week'],
     tiers.has('ir') && ['<span class="key ir">IR</span>', 'injured reserve'],
     view.some((e) => e.moved) && ['<span class="lg-mark ital">• moved</span>', 'swapped by you'],
-  ], 'Tap a slot tag to swap · tap a name for their Players page');
+  ], 'Tap a slot tag to swap · tap a name for their Players page', [
+    ['<span class="lg-mark dim">Bench</span>', 'dimmed'],
+    ['<span class="lg-mark bold">Name</span>', 'flex'],
+    tiers.has('out') && ['<span class="key out">Out</span>', ''],
+    tiers.has('ir') && ['<span class="key ir">IR</span>', ''],
+    view.some((e) => e.moved) && ['<span class="lg-mark ital">• moved</span>', ''],
+  ]);
 
   parts.push(
     `Bench rows are dimmed and the flex player is in bold. Red is out this week, dark red is ` +
@@ -3978,6 +4117,7 @@ function paintSeason() {
     $('seasonEmpty').textContent = seasonEmptyReason(team, weeks, rows);
     $('seasonNote').innerHTML = '';
     $('seasonLegend').innerHTML = '';
+    renderShortKey('seasonLegend', []);
     $('seasonBars').innerHTML = '';
     $('seasonAvgBars').innerHTML = '';
     $('seasonPick').innerHTML = '';
@@ -4765,6 +4905,7 @@ function renderStarters() {
     $('startersEmpty').textContent = startersEmptyReason(team, weeks, label);
     $('startersNote').innerHTML = '';
     $('startersLegend').innerHTML = '';
+    renderShortKey('startersLegend', []);
     $('startersShape').innerHTML = '';
     return;
   }
@@ -4830,7 +4971,11 @@ function renderStartersNote(weeks, rows, slots, label, unidentified = 0) {
     gone && ['<span class="lg-mark ital">Name</span>', `not on the roster in week ${state.week}`],
     // The demo notice is already on screen in the Season panel just above.
     ...seasonMarks(table).slice(1),
-  ], 'Across a row: their weeks · down a column: who covers');
+  ], 'Across a row: their weeks · down a column: who covers', [
+    body.querySelector('td.st:not(.fx)') && ['<span class="lg-mark st">12.3</span>', 'best lineup'],
+    body.querySelector('td.st.fx') && ['<span class="lg-mark st fx">12.3</span>', 'via flex'],
+    ...heatEndsShort(body, '18.7', '9.8'),
+  ]);
 
   const paras = [
     `One position at a time, deepest first. A <strong class="key-st">bold number with a green bar under it</strong> is a week ` +
@@ -5158,6 +5303,11 @@ function renderSeasonNote(weeks, rows, bars, avgScales) {
     ...seasonMarks(table),
     // No "hover or tap" hint here: the line above the table says it already,
     // and saying it twice is the sort of thing the declutter pass removed.
+  ], '', [
+    !byPlayer && ['<span class="lg-mark lit">12.3</span>', 'same man'],
+    ...heatEndsShort(table, '18.7', '9.8'),
+    body.querySelector('td.wk.assumed') && ['<span class="lg-mark assumed">7.8</span>', 'assumed'],
+    ['<span class="lg-mark tot">165.6</span>', 'total'],
   ]);
 
   // THE THRESHOLDS THEMSELVES, inside "How this table works". A reader can
@@ -5429,6 +5579,9 @@ function revealRoster() {
   const head = $('rosterTitle');
   if (!head || typeof head.getBoundingClientRect !== 'function') return;
   try {
+    // A tap on All teams loads that team into the One team section: show it
+    // (js/sections.js) before asking where it is, or it measures as nowhere.
+    reveal(head);
     const r = head.getBoundingClientRect();
     const vh = (typeof window !== 'undefined' && window.innerHeight) || 0;
     if (!vh) return;
