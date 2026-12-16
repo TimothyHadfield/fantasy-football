@@ -197,10 +197,16 @@ async function boot(cfg) {
 
   // Every scroll the page asks for, by the id of what it asked to see. linkedom
   // has no scrollIntoView at all, so this is the only way one can be observed.
+  // Redesign (2026-12-01): js/sections.js now does the #hash jump a browser
+  // does by itself (it must open the panel's chip first). That one jump is
+  // the browser's, not the page's, so it is kept apart in hashScrolls.
   const scrolls = [];
+  const hashScrolls = [];
   window.HTMLElement.prototype.scrollIntoView = function scrollIntoView() {
-    scrolls.push(this.getAttribute('id') || this.tagName);
+    const from = /sections\.js/.test(new Error().stack || '') ? hashScrolls : scrolls;
+    from.push(this.getAttribute('id') || this.tagName);
   };
+  window.__hashScrolls = hashScrolls;
 
   const store = new Map();
   if (cfg.prefs) store.set('ff.prefs', JSON.stringify(cfg.prefs));
@@ -315,6 +321,9 @@ async function run(scenario) {
   } else {
     ok('nothing was scrolled anywhere', scrolls.length === 0, `scrolls: ${JSON.stringify(scrolls)}`);
   }
+  ok('the #hash jump happened at most once, to the panel',
+    window.__hashScrolls.length <= 1 && window.__hashScrolls.every((s) => s === 'rosterDetail'),
+    `hash scrolls: ${JSON.stringify(window.__hashScrolls)}`);
   const saved = savedPrefs(store);
   ok('THE SAVED WEEK IS UNTOUCHED', saved['analysis.week'] === cfg.saved.week,
     `saved ${saved['analysis.week']}, was ${cfg.saved.week}`);

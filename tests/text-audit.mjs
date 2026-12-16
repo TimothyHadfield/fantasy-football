@@ -50,6 +50,9 @@ const PAGES = [
   // its first player. Tim: "Make some cool new graphs and creative displays
   // throughout the cite. ... it can also just be player analysis."
   'player.html',
+  // The Season review (2026-12-15): the sample season, its first manager.
+  // Tim: "the regular season ended so we could do some stuff with that."
+  'season-review.html',
 ];
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));

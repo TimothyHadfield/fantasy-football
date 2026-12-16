@@ -261,7 +261,10 @@ if (!process.argv[2]) {
     ok('the page loads the box’s own module', D.scripts.includes('js/team-value-page.js'), D.scripts.join());
     ok('a Team value by week box', f.title === 'Team value by week', f.title);
     const at = f.panels.indexOf('Team value by week');
-    ok('it sits after Weekly totals and before Season by week', at > 0 && f.panels[at - 1] === 'Weekly totals' && /^Season by week/.test(f.panels[at + 1] || ''), f.panels.join(' / '));
+    // Redesign (2026-12-01): its half-width partner, Roster shape, may sit
+    // between it and Season by week.
+    const next = /^Roster shape/.test(f.panels[at + 1] || '') ? f.panels[at + 2] : f.panels[at + 1];
+    ok('it sits after Weekly totals and before Season by week', at > 0 && f.panels[at - 1] === 'Weekly totals' && /^Season by week/.test(next || ''), f.panels.join(' / '));
     ok('one lede, and the method behind How this works', f.lede.length > 10 && f.lede.split(' ').length <= 12 && /saved that week/.test(f.explain || ''), `${f.lede} / ${f.explain}`);
     ok('demo: the graph is drawn, no wider than its box', f.hasSvg && f.width >= 240 && f.width <= 720 && !f.empty, `${f.width} ${f.empty}`);
     ok('demo: a line for each of the ten teams, each its own colour', f.lines.length === 10 && new Set(f.lines.map((l) => l.stroke)).size === 10, f.lines.length);
