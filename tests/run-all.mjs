@@ -153,6 +153,7 @@ const SUITES = [
   ['test-projhist-cloud.mjs', 'projection history in the cloud: each saved week goes up once and is never rewritten, and a browser without it reads it back'],
   ['cross-sim-check.mjs', 'Summary and Schedule simulate with identical inputs'],
   ['home-winpct-check.mjs', 'Home and Schedule quote the same win chance for the same game'],
+  ['home-playoffs-check.mjs', 'Home in the playoff weeks: your game, your chance and who to root for are the Bracket box’s own figures; the page’s new shape'],
   ['test-waiver-gain.mjs', 'Gain on the Players page: an add-and-drop priced by the Trade engine, against a brute force, and the prune proved'],
   ['test-playoff-stash.mjs', 'Gain on the Playoffs page: the playoff weeks only, over the floor, an open spot, the drop and its regular-season cost, no K or D/ST'],
   ['wv-test.mjs', 'the waiver-wire page'],

@@ -70,6 +70,8 @@ import { shortName } from './actual-season-table.js';
 import * as since from './since.js';
 import * as weekStore from './store.js';
 import * as assumedTrade from './assumed-trade.js';
+// The playoff weeks' box at the top of the page (Tim, 2026-12-15).
+import * as homePlayoffs from './home-playoffs.js';
 
 const $ = (id) => document.getElementById(id);
 const store = prefs.scope('home');
@@ -116,6 +118,9 @@ const state = {
   injuryInputs: null,
   // since.changes() for the league on screen, or null: no box (readSince).
   since: null,
+  // The playoff weeks' box: `{ got, teamId, model }` (readPlayoffLead), or null
+  // in the regular season, on demo data and once the bracket is decided.
+  playoffs: null,
 };
 
 // ------------------------------------------------------------------ formatting
@@ -900,6 +905,8 @@ function dropLive() {
 
 function loadDemo(note = '') {
   state.isDemo = true;
+  playoffRun++;            // a playoff read still out is not this league's
+  state.playoffs = null;
 
   const schedule = generateDemoSchedule();
   const week = currentWeek(schedule);
@@ -983,6 +990,8 @@ async function loadLiveNow(cfg, wanted) {
     readPending(wanted);
     const odds = startOdds();
     readSince(wanted, odds);
+    // The playoff weeks' box: reads nothing until the regular season is over.
+    readPlayoffLead(wanted);
     await loadBench();
     if (!wanted()) return;
     await paintWhenOdds(odds);
@@ -992,6 +1001,88 @@ async function loadLiveNow(cfg, wanted) {
     // user a sentence, not the page.
     setStatus(`${esc(err.message)} Still showing the demo league below.`, true);
   }
+}
+
+// ------------------------------------------------------- the playoff weeks
+//
+// Tim, 2026-12-15: "the regular season ended so we could do some stuff with
+// that." Once every regular-season game is final and a playoff week is still
+// open, the page leads with your playoff game, your chance and who to root
+// for (js/home-playoffs.js: the Playoffs page's read, run and figures).
+//
+// OUTSIDE THOSE WEEKS THIS READS NOTHING: `readPlayoffs` looks at the schedule
+// already held and stops. Inside them it asks for the weeks the Playoffs page
+// asks for, through the same cloud-aware calls, and on the phone's synced copy
+// it leaves the NFL's games alone (rule 20).
+
+let playoffRun = 0;
+
+/** The bracket runs are worked out off the paint, never inside it. */
+const afterPaint = () => new Promise((r) => setTimeout(r, 0));
+
+async function readPlayoffLead(wanted) {
+  const run = ++playoffRun;
+  const schedule = state.schedule;
+  const mine = () => wanted() && run === playoffRun && state.schedule === schedule;
+  // The same league read again (Sync now) keeps its box until the new one is in.
+  if (state.playoffs && state.playoffs.leagueKey !== leagueKeyNow()) {
+    state.playoffs = null;
+    renderPlayoffs();
+  }
+  try {
+    const got = await homePlayoffs.readPlayoffs({ schedule, season, synced: await syncedCopy() });
+    if (!mine()) return;
+    if (!got) {
+      state.playoffs = null;
+      renderPlayoffs();
+      return;
+    }
+    await afterPaint();
+    if (!mine()) return;
+    const teamId = state.teamId;
+    const model = homePlayoffs.playoffLead({ ...got, teamId });
+    state.playoffs = model ? { got, teamId, model, leagueKey: leagueKeyNow() } : null;
+  } catch (err) {
+    // No box is the safe answer; the console says why, for whoever looks.
+    console.warn('Home playoff box:', err);
+    if (!mine()) return;
+    state.playoffs = null;
+  }
+  renderPlayoffs();
+}
+
+function leagueKeyNow() {
+  const c = espn.getConfig();
+  return `${c.leagueId}|${c.season}`;
+}
+
+/** Another team was picked: the same read, their game and their chances. */
+async function retargetPlayoffs() {
+  const p = state.playoffs;
+  if (!p || state.isDemo || p.teamId === state.teamId) return;
+  const run = playoffRun;
+  await afterPaint();
+  if (run !== playoffRun || state.playoffs !== p) return;
+  const teamId = state.teamId;
+  const model = homePlayoffs.playoffLead({ ...p.got, teamId });
+  state.playoffs = model ? { ...p, teamId, model } : null;
+  renderPlayoffs();
+}
+
+function renderPlayoffs() {
+  const box = $('playoffPanel');
+  if (!box) return;
+  const p = state.isDemo ? null : state.playoffs;
+  if (!p) {
+    box.setAttribute('hidden', '');
+    return;
+  }
+  const h = homePlayoffs.leadHtml(p.model, { teamId: p.teamId });
+  $('playoffTitle').innerHTML = h.title;
+  $('playoffLede').textContent = h.lede;
+  $('playoffBody').innerHTML = h.body;
+  $('playoffNote').innerHTML = h.note;
+  box.removeAttribute('hidden');
 }
 
 /**
@@ -1407,6 +1498,7 @@ export function render(m) {
   renderHeader(m);
   renderWeekPicker(m);
   renderDeadlines(m);
+  renderPlayoffs();
   renderSince();
   renderMatchups(m);
   renderInjuries(m);
@@ -1970,17 +2062,26 @@ function renderMatchups(m) {
   $('matchupsTitle').innerHTML =
     `<span ${POP_ATTR}="${esc(weekKey)}" ${POP_GO_ATTR} tabindex="0">Week ${m.week} of ${m.weeks.length}</span>`;
 
+  // "Our model", beside the title, whenever a win chance is on a card.
+  const tag = $('matchupsModel');
   if (!m.games.length) {
     $('matchups').innerHTML = '<div class="empty">No matchups scheduled for this week.</div>';
     $('matchupsNote').textContent = '';
+    if (tag) tag.setAttribute('hidden', '');
     tuck('matchupsExplain', false);
     return;
   }
 
+  // ONE "Proj · Pts" FOR THE LIST (redesign, docs/redesign-plan.md Home): the
+  // first card names the two columns and the rest line up under it.
   $('matchups').innerHTML =
-    `<div class="games">${m.games.map((g) => gameCard(g, m)).join('')}</div>`;
+    `<div class="games">${m.games.map((g, i) => gameCard(g, m, i === 0)).join('')}</div>`;
 
   const withChance = m.games.some((g) => g.homeWinPct !== null);
+  if (tag) {
+    if (withChance) tag.removeAttribute('hidden');
+    else tag.setAttribute('hidden', '');
+  }
   if (!m.playedThisWeek) {
     $('matchupsNote').innerHTML = withChance
       ? 'Nothing has kicked off. <strong>Proj</strong> is each lineup as set.'
@@ -2006,7 +2107,9 @@ function renderMatchups(m) {
   // The basis of the swap line (rule 7), behind the toggle with the rest.
   const withSwaps = m.games.some((g) => g.swaps && !g.swaps.best);
   if (withSwaps) $('matchupsExplain').innerHTML += (withChance ? ' ' : '') + SWAP_EXPLAIN;
-  tuck('matchupsExplain', withChance || withSwaps);
+  // The note sits behind the same toggle since the redesign, so the toggle is
+  // there whenever there are games: it always has the note to show.
+  tuck('matchupsExplain', true);
 }
 
 const SWAP_EXPLAIN =
@@ -2068,7 +2171,7 @@ function oddsExplain(spread, floorSaid = '') {
   );
 }
 
-function gameCard(g, m) {
+function gameCard(g, m, first = true) {
   const teamId = m.teamId;
   const bye = g.awayId === null || g.awayId === undefined;
 
@@ -2136,7 +2239,7 @@ function gameCard(g, m) {
     ? `<a class="gbox" href="${esc(g.espnUrl)}" target="_blank" rel="noopener">ESPN box score</a>`
     : '';
   return `<div class="game${g.played ? '' : ' upcoming'}${g.mine ? ' mine' : ''}"${exact}>
-      <div class="ghead"><span>${g.played ? 'Final' : 'Upcoming'}</span>${box}<span>Proj · Pts</span></div>
+      <div class="ghead"><span>${g.played ? 'Final' : 'Upcoming'}</span>${box}${first ? '<span>Proj · Pts</span>' : ''}</div>
       ${side('home', g.homeName, g.homeProjected, g.homeScore, g.homeId)}
       ${bye ? '' : side('away', g.awayName, g.awayProjected, g.awayScore, g.awayId)}
       <div class="gmeta"><span${pop(metaSpec(g, m))}>${meta}</span></div>
@@ -2406,6 +2509,7 @@ onConnection((conn) => {
     if (state.teamId !== teamWas && !state.isDemo) {
       const run = liveRun;
       readSince(() => run === liveRun, Promise.resolve());
+      retargetPlayoffs();
     }
     // A newly chosen team may have a swap on offer, and so need the kickoffs.
     const had = state.kickoffs;

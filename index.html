@@ -27,9 +27,34 @@
   background: var(--panel-2);
   border: 1px solid var(--line);
   overflow: hidden;
-  margin-top: 14px;
+  /* In the foot row since the redesign: a line of its own under the switch. */
+  flex: 1 1 100%;
 }
 .progress i { display: block; height: 100%; background: var(--accent); }
+
+/* A box title and its "Our model" tag on one line, as on Schedule and
+   Playoffs; the tag's title keeps "Chances are our model, not ESPN's". */
+.box-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-bottom: var(--sp-2); }
+.box-head h2 { margin: 0; }
+.model-tag {
+  font-size: var(--fs-1);
+  color: var(--dim);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  padding: 1px var(--sp-2);
+  white-space: nowrap;
+  cursor: help;
+}
+
+/* The playoff weeks' box (js/home-playoffs.js). It borrows the matchup cards:
+   a team, its projection, its win chance, and the two chances as one bar. */
+#playoffBody .po-mine { max-width: 420px; margin-bottom: var(--sp-3); }
+#playoffBody .po-others { margin-top: var(--sp-3); }
+#playoffBody .po-root { margin: 0 0 var(--sp-2); }
+/* Three tiles, one row, on a phone as well; no wider than the game above. */
+#playoffTiles { max-width: 420px; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
+#playoffBody .game .mv-split { margin-top: var(--sp-2); }
+#playoffBody .side .trec { min-width: 10px; }
 
 /* Matchup cards. Three columns — team, projected, actual — so the projected
    column still lines up on a week where nothing has kicked off. */
@@ -78,7 +103,7 @@
 /* "Start A over B" under your own card: the same small type as the line above
    it, one swap to a line. */
 .gswap { margin-top: 4px; font-size: 12px; color: var(--dim); }
-.ghead {
+.ghead, .po-head {
   display: flex;
   justify-content: space-between;
   font-size: 11px;
@@ -190,6 +215,31 @@ a.pref:focus-visible {
   <h1>Season dashboard <span id="modeBadge" class="badge demo">Demo</span></h1>
   <p class="sub" id="pageSub">Showing a generated sample season so you can see the layout with real-looking numbers in it.</p>
 
+  <!-- The pickers row (docs/redesign-shell-notes.md): the week on screen. -->
+  <div class="page-bar">
+    <div class="ctl">
+      <label class="sr-only" for="weekSelect">Week</label>
+      <select id="weekSelect"></select>
+    </div>
+  </div>
+
+  <!-- In the playoff weeks the page leads with this (Tim, 2026-12-15: "the
+       regular season ended so we could do some stuff with that"): your game,
+       your chance, who to root for. js/home-playoffs.js; every figure is the
+       Playoffs page's own. Hidden in the regular season and on demo data. -->
+  <section class="panel" id="playoffPanel" hidden>
+    <div class="box-head">
+      <h2 class="h2-inline" id="playoffTitle">Playoffs</h2>
+      <span class="model-tag" title="Chances are our model, not ESPN&rsquo;s.">Our model</span>
+    </div>
+    <p class="lede" id="playoffLede"></p>
+    <div id="playoffBody"></div>
+    <details class="explain">
+      <summary>How this works</summary>
+      <p class="panel-note" id="playoffNote"></p>
+    </details>
+  </section>
+
   <!-- What changed between two visits: js/home-page.js readSince, js/since.js. -->
   <section class="panel" id="sincePanel" hidden>
     <h2>Since you last looked</h2>
@@ -209,30 +259,20 @@ a.pref:focus-visible {
   </section>
 
   <section class="panel">
-    <h2>Data source &amp; week</h2>
-    <div class="row spread">
-      <div class="segmented" id="sourceToggle">
-        <button type="button" data-src="demo" class="on">Demo data</button>
-        <button type="button" data-src="live">My ESPN league</button>
-      </div>
-      <div class="form-select select-wide">
-        <label for="weekSelect">Week</label>
-        <select id="weekSelect"></select>
-      </div>
+    <div class="box-head">
+      <h2 class="h2-inline" id="matchupsTitle">This week</h2>
+      <!-- Shown with the win chances (rule 1); the sentence is in the note. -->
+      <span class="model-tag" id="matchupsModel" title="Chances are our model, not ESPN&rsquo;s." hidden>Our model</span>
     </div>
-    <div class="progress"><i id="progressBar"></i></div>
-    <div id="sourceStatus" class="panel-note"></div>
-  </section>
-
-  <section class="panel">
-    <h2 id="matchupsTitle">This week</h2>
     <p class="lede" id="deadlines" hidden></p>
     <!-- Your moves waiting on ESPN (2026-10-22): js/home-page.js renderPending. -->
     <div class="pend-list" id="pendingMoves" hidden></div>
     <div id="matchups"></div>
-    <p class="panel-note" id="matchupsNote"></p>
+    <!-- The two-line note sits behind the toggle since the redesign
+         (docs/redesign-plan.md, Home); same id, same words. -->
     <details class="explain" hidden>
       <summary>How this works</summary>
+      <p class="panel-note" id="matchupsNote"></p>
       <p class="panel-note" id="matchupsExplain"></p>
     </details>
   </section>
@@ -242,7 +282,7 @@ a.pref:focus-visible {
   <div class="panel-row">
     <section class="panel">
       <h2>Injury report</h2>
-      <p class="lede">Starters across the league with an injury designation. Names link to the Players page.</p>
+      <p class="lede">Starters across the league with an injury designation.</p>
       <div id="injuries"></div>
       <details class="explain">
         <summary>How this works</summary>
@@ -283,6 +323,18 @@ a.pref:focus-visible {
       <div class="panel-note" id="recapNote"></div>
     </details>
   </section>
+
+  <!-- The Demo / My ESPN league row, at the foot of every page since the
+       redesign (was the "Data source & week" panel, first on the page). The
+       season-so-far bar rides with the status line it illustrates. -->
+  <div class="page-foot" id="sourcePanel">
+    <div class="segmented" id="sourceToggle">
+      <button type="button" data-src="demo" class="on">Demo data</button>
+      <button type="button" data-src="live">My ESPN league</button>
+    </div>
+    <div class="progress"><i id="progressBar"></i></div>
+    <div id="sourceStatus" class="panel-note"></div>
+  </div>
 
   <p class="footnote"><a href="debug.html">Data probes &amp; raw ESPN payloads</a></p>
 
