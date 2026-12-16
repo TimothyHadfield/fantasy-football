@@ -235,6 +235,12 @@ The three 2026-10-08 entries: `docs/archive/chat-2026-11-30.md` (moved verbatim 
 - **Verified how:** practice on merged main: autopilot 250, worker 338, practice 119, extension 384, bridge-lineup 99, auto-lineup 91, notify 225, text-audit 12; manager read `background.js` + `practice.js` and found no write path; live files curl-equal.
 - **Trouble:** force-removing `wt/fantasy-football-base` followed a node_modules junction and emptied the main checkout's `tests/node_modules`; `npm ci` restored it, no tracked file lost.
 
+## 2026-12-15 — CI green, Home slice, playoff-weeks box (builder rd-home2, manager wave)
+- **Asked (Tim, via the manager):** "One thing is fantasy the regular season ended so we could do some stuff with that." plus the redesign ask in `docs/redesign-plan.md`. Brief: get CI green first, then finish Home; in the playoff weeks Home leads with your matchup, your chance, who to root for, no new maths.
+- **Built + live:** 512167f (the three red suites: two page bugs fixed, two stale tests fixed, `.tc-lab` rules into `css/app.css`); then the Home slice + `js/home-playoffs.js` (PROGRESS.md REDESIGN block has both in full).
+- **Decided without Tim (his to overrule):** every word in the playoff box (tile names "Win this week / Reach the final / Win the title", "Root for X over Y: title +N%", the ledes); the box shows on live leagues only, not the sample league; Players: the Table | Ladder switch now sits above Who to start.
+- **Trouble:** the stopped builder's `wt/fantasy-football-rd-home` was empty, nothing to reuse. wv-marks-check flaked once under load (76/76 on four reruns).
+
 ## 2026-12-15 — Season review (builder, manager wave)
 - **Asked:** "One thing is fantasy the regular season ended so we could do some stuff with that." Go to: a Season review page, one manager at a time, sent as an image like Summary; no new formulas.
 - **Built + live 5a65884:** `season-review.html` (League > Review). Detail, cut (draft grade), NOT verified, open questions: PROGRESS Status, top line.
