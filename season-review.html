@@ -43,6 +43,17 @@
 #rvStrip .mv-strip { height: 88px; }
 #rvStrip rect { cursor: pointer; }
 
+/* The draft: five figures on a line (three, then the two picks, on a phone),
+ * then every pick as a dot on one line. The tiles keep their height while the
+ * perfect draft is searched for, so nothing under them moves when it lands. */
+#rvDraftTiles { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+#rvDraftTiles .stat { cursor: default; }
+#rvDraftTiles .stat small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#rvDraftDots .mv-ladders { max-width: none; }
+#rvDraftDots .mv-ladder-row { grid-template-columns: minmax(0, 1fr); }
+#rvDraftDots .mv-ladder-pos { display: none; }
+#rvDraftDots .mv-dot { cursor: pointer; }
+
 .rv-table { width: 100%; }
 .rv-table td.name { white-space: normal; }
 .rv-pos { color: var(--dim); font-size: var(--fs-2); font-weight: 400; }
@@ -108,6 +119,9 @@
   #rvTiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   #rvTiles .stat { padding: var(--sp-2); }
   #rvStrip .mv-strip { height: 64px; }
+  #rvDraftTiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  #rvDraftTiles .stat { grid-column: span 2; padding: var(--sp-2); }
+  #rvDraftTiles .stat.rv-end { grid-column: span 3; }
   .rv-head .page-bar button, .rv-head .page-bar select { min-height: 44px; }
   .modal { padding: 0; align-items: flex-end; }
   .modal-card {
@@ -178,6 +192,21 @@
     <details class="explain">
       <summary>What the numbers mean</summary>
       <p class="panel-note">Luck is the Summary page&rsquo;s LUCK. Left on bench is the Week recap&rsquo;s missed points, added up: your best lineup by real scores, less what you scored.</p>
+    </details>
+  </section>
+
+  <!-- THE DRAFT (2026-12-15): the Draft page's own figures for this manager,
+       read through js/draft-world.js. Filled in after the rest is on screen. -->
+  <section class="panel" id="panelDraft">
+    <h2>Draft</h2>
+    <p class="lede" id="draftLede">The picks against the perfect draft from the same slot.</p>
+    <p class="empty-line" id="draftLine" hidden></p>
+    <div class="tiles" id="rvDraftTiles"></div>
+    <div id="rvDraftDots"></div>
+    <p class="key-line" id="draftKey"></p>
+    <details class="explain" id="draftExplain">
+      <summary>What the numbers mean</summary>
+      <p class="panel-note" id="draftNote"></p>
     </details>
   </section>
 

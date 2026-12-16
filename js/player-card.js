@@ -357,6 +357,7 @@ import { hidePop } from './pop.js';
 import { playerHref } from './links.js';
 import { valueText } from './value.js';
 import { startAvg, finishedRows, startText, startOnCard } from './start-avg.js';
+import { byeWeekOf } from './bye-week.js';
 
 // A local copy rather than an import: this module has to stand on its own for
 // any page that wants the card, and a four-line escaper is a smaller price
@@ -413,19 +414,10 @@ export const estText = (v) => `~${fmt(v)}`;
 /** The words for an estimated week, for a title or an aria-label. */
 export const EST_WORDS = 'estimate: ESPN has no projection for them yet (their last one before they were hurt)';
 
-/**
- * His NFL team's bye week, or null when it is not known.
- *
- * A `byeWeek` carried on the player wins (the Players page's sample wire has
- * one); otherwise it is looked up by `proTeamId` in the `fetchByeWeeks()` map.
- */
-export function byeWeekOf(p, byes) {
-  if (!p) return null;
-  if (Number.isFinite(p.byeWeek)) return p.byeWeek;
-  if (!byes || p.proTeamId === null || p.proTeamId === undefined) return null;
-  const b = Number(byes[p.proTeamId]);
-  return Number.isFinite(b) && b > 0 ? b : null;
-}
+// His NFL team's bye week, or null when it is not known: js/bye-week.js since
+// 2026-12-15 (so js/draft-world.js can ask without loading the card), under
+// the same name here for every page that imports it from this file.
+export { byeWeekOf };
 
 /**
  * What a projection of exactly 0 means.
