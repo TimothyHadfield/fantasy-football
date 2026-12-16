@@ -498,7 +498,11 @@ const SCENARIOS = {
         // See the week-heat snapshot below for why the PLACEMENT is recorded
         // and not only the words.
         barsInToggle: Boolean($('overviewBars').closest('details.explain')),
-        legendInToggle: Boolean($('overviewLegend').closest('details')),
+        // Redesign (2026-12-01): the one-line key (#overviewKey) stays in view
+        // and the full chip legend (#overviewLegend) sits inside the toggle.
+        // False = both where they belong.
+        legendInToggle: !$('overviewKey') || Boolean($('overviewKey').closest('details')) ||
+          !$('overviewLegend').closest('details.explain'),
         note: $('overviewNote').textContent.replace(/\s+/g, ' ').trim(),
       };
     },
@@ -559,7 +563,9 @@ const SCENARIOS = {
         // back — which is the 2026-09-19c regression (+96 visible words on this
         // page, `node tests/text-audit.mjs`).
         barsInToggle: Boolean($('overviewBars').closest('details.explain')),
-        legendInToggle: Boolean($('overviewLegend').closest('details')),
+        // Redesign (2026-12-01): one-line key in view, full legend inside.
+        legendInToggle: !$('overviewKey') || Boolean($('overviewKey').closest('details')) ||
+          !$('overviewLegend').closest('details.explain'),
         note: $('overviewNote').textContent.replace(/\s+/g, ' ').trim(),
       };
     },
@@ -866,9 +872,10 @@ const SCENARIOS = {
         exists: Boolean(seasonSel),
         // Inside the Season by week panel, above its table — not borrowed from
         // the panel at the foot of the page.
-        inPanel: Boolean(seasonSel) &&
-          seasonSel.closest('section.panel') ===
-            document.getElementById('seasonTable').closest('section.panel'),
+        // Since the redesign (2026-12-01) the page's ONE team picker, in the
+        // bar under the title: above this panel, so above its table.
+        inPanel: Boolean(seasonSel) && !!seasonSel.closest('.page-bar') &&
+          document.querySelectorAll('#seasonTeamSelect, #seasonTable')[0] === seasonSel,
         aboveTable: Boolean(seasonSel) &&
           !document.getElementById('seasonWrap').contains(seasonSel),
         options: Boolean(seasonSel) && seasonSel.querySelectorAll('option').length,
@@ -1038,11 +1045,15 @@ const SCENARIOS = {
       // WHERE THE CONTROLS LIVE. The week picker moved out of the Data source
       // panel and into this one, which is half of what Tim asked for; a picker
       // that drifted back would be invisible to every other assertion here.
+      // REDESIGN (2026-12-01, docs/redesign-plan.md "Analysis"): the week is
+      // the page's picker now, in the bar under the title, right above this
+      // panel; the Demo / live switch is in the page's foot row.
       const panelOf = (sel) => document.querySelector(sel).closest('section.panel');
+      const bar = $('weekSelect').closest('.page-bar');
       out.controls = {
-        weekInGridPanel: panelOf('#overviewWrap').contains($('weekSelect')),
+        weekInGridPanel: !!bar && document.querySelectorAll('#weekSelect, #overviewWrap')[0] === $('weekSelect'),
         toggleInGridPanel: panelOf('#overviewWrap').contains($('measureToggle')),
-        weekInSourcePanel: panelOf('#sourceToggle').contains($('weekSelect')),
+        weekInSourcePanel: !!document.querySelector('#sourceToggle').closest('.page-foot, section.panel')?.contains($('weekSelect')),
         // A control's explanation is a .ctl-hint on the page, never a `title`:
         // js/touch-titles.js deliberately leaves controls alone, so a `title`
         // here would be words no phone could read.
@@ -3204,11 +3215,37 @@ async function check(scenario, boot) {
       // Team value by week 2026-11-30 (Tim: "make a graph in the analysis that
       // shows team value over time"); put with the other all-league boxes,
       // placement not yet confirmed by him.
-      ['Data source', 'All teams', 'Weekly totals', 'Team value by week', 'Season by week', 'Proj changes', 'Who to start, week by week', 'Roster detail']),
+      // Redesign 2026-12-01 (docs/redesign-plan.md "Analysis"): Data source
+      // is the page's foot row, not a panel; Roster shape (the plan's roster
+      // radar) is Team value's half-width partner.
+      ['All teams', 'Weekly totals', 'Team value by week', 'Roster shape', 'Season by week', 'Proj changes', 'Who to start, week by week', 'Roster detail']),
     JSON.stringify(panelOrder));
   c.ok('and there is exactly ONE all-teams panel, not the two it used to be',
     panelOrder.filter((h) => h.startsWith('All teams')).length === 1,
     JSON.stringify(panelOrder));
+
+  // ROSTER SHAPE (redesign 2026-12-01): the picked team's rank in each
+  // starting column of the grid AS DRAWN, nothing computed of its own. Ranked
+  // here by hand off the same cells (competition rank, ties share).
+  {
+    const g = $('overviewTable');
+    const heads = [...g.querySelectorAll('thead tr:last-child th')].map((th) => txt(th));
+    const end = heads.indexOf('Total');
+    const rows = [...g.querySelectorAll('tbody tr[data-team]')];
+    const picked = rows.find((tr) => /\bpicked\b/.test(tr.getAttribute('class') || ''));
+    const num = (tr, i) => { const r = tr.children[i] && tr.children[i].getAttribute('data-v'); return r === null || r === '' ? null : Number(r); };
+    const ord = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th')}`;
+    const want = picked && end > 1 ? heads.slice(1, end).map((k, j) => {
+      const i = j + 1;
+      const own = num(picked, i);
+      const vals = rows.map((tr) => num(tr, i)).filter((v) => v !== null);
+      return `${k}${own === null ? '—' : ord(1 + vals.filter((v) => v > own).length)}`;
+    }) : [];
+    const got = [...d.querySelectorAll('#radarChart text.rd-lbl')].map((t) => txt(t).replace(/\s+/g, ''));
+    c.ok('ROSTER SHAPE ranks the picked team in every starting column of the grid, as drawn',
+      want.length >= 3 && JSON.stringify(got) === JSON.stringify(want.map((s) => s.replace(/\s+/g, ''))),
+      JSON.stringify({ want, got }));
+  }
 
   const head = headers(table);
   const rows = bodyRows(table);
@@ -3506,10 +3543,14 @@ async function check(scenario, boot) {
       /arrow/.test(txt($('seasonLegend'))) && /heavier type/.test(txt($('seasonLegend'))) &&
       /toggle below/.test(txt($('seasonLegend'))),
       txt($('seasonLegend')));
+    // Redesign (2026-12-01): the full legend is inside the toggle; the
+    // one-line key in view (#seasonKey) shows the two ends with their arrows.
     c.ok('and the visible key does NOT repeat the thresholds',
       !/full colour at/i.test(txt($('seasonLegend'))) &&
-      Boolean($('seasonLegend')) && !$('seasonLegend').closest('details'),
-      txt($('seasonLegend')));
+      Boolean($('seasonKey')) && !$('seasonKey').closest('details') &&
+      /[▲▼]/.test(txt($('seasonKey'))) &&
+      !/full colour at/i.test(txt($('seasonKey'))),
+      txt($('seasonKey')));
   }
   // TWO SCALES, TWO LINES (2026-09-19b). The Avg column is measured against the
   // other nine squads' Avg at that slot, not against ~160 weekly values, so its
@@ -3826,10 +3867,13 @@ async function check(scenario, boot) {
       `${d.querySelectorAll('table.grid').length} grids, weeklyTable=${!!d.getElementById('weeklyTable')}`);
     c.ok('the panel opens on a WEEK, and says which',
       /^All teams · week \d+$/.test(txt($('overviewTitle'))), txt($('overviewTitle')));
-    c.ok('the week picker is inside that panel, not in Data source',
-      d.querySelector('#overviewWrap').closest('section.panel').contains($('weekSelect')) &&
-      !d.querySelector('#sourceToggle').closest('section.panel').contains($('weekSelect')),
-      'the week picker is in the wrong panel');
+    // Redesign (2026-12-01): the week is the page's picker, in the bar under
+    // the title and above this panel; Demo / live is in the foot row.
+    c.ok('the week picker is in the page bar above that panel, not in Data source',
+      !!$('weekSelect').closest('.page-bar') &&
+      d.querySelectorAll('#weekSelect, #overviewWrap')[0] === $('weekSelect') &&
+      !d.querySelector('#sourceToggle').closest('.page-foot').contains($('weekSelect')),
+      'the week picker is in the wrong place');
     {
       const avg = d.querySelector('#measureToggle button[data-measure="avg"]');
       const wkBtn = d.querySelector('#measureToggle button[data-measure="week"]');
@@ -4743,7 +4787,7 @@ async function check(scenario, boot) {
     // page's one team setting, not a second setting: three panels below are
     // about one squad, and a panel with a team of its own would let the page
     // show two at once with both headings claiming to be the same squad.
-    c.ok('SEASON BY WEEK HAS ITS OWN TEAM PICKER, inside the panel and above the table',
+    c.ok('SEASON BY WEEK IS DRIVEN BY THE PAGE\'S ONE TEAM PICKER, in the bar above it (redesign 2026-12-01)',
       w.seasonPicker && w.seasonPicker.exists && w.seasonPicker.inPanel &&
       w.seasonPicker.aboveTable,
       JSON.stringify(w.seasonPicker));
@@ -4854,7 +4898,7 @@ async function check(scenario, boot) {
     c.ok('THERE IS ONE ALL-TEAMS GRID AND NO SECOND ONE',
       d.querySelectorAll('table.grid').length === 1 && !d.getElementById('weeklyTable'),
       `${d.querySelectorAll('table.grid').length} grid tables`);
-    c.ok('THE WEEK PICKER LIVES INSIDE THE ALL-TEAMS PANEL NOW',
+    c.ok('THE WEEK PICKER IS THE PAGE\'S, IN THE BAR RIGHT ABOVE THE ALL-TEAMS PANEL (redesign 2026-12-01)',
       w.controls.weekInGridPanel && !w.controls.weekInSourcePanel,
       JSON.stringify(w.controls));
     c.ok('and so does the measure switch',
