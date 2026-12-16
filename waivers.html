@@ -795,6 +795,15 @@ details.explain > .panel-note .lead { color: var(--text); font-weight: 600; }
 
     <div class="status" id="waiverStatus"></div>
 
+    <!-- TABLE | LADDER (docs/visuals-plan.md, 2026-12-09): every man in the
+         list as a dot on one line a position, by Avg; yours are rings. The
+         switch sits ABOVE Who to start and its ladder pane after the table, so
+         nothing stands between that box and the list (wv-start-check). -->
+    <div class="mv-bar"><div class="segmented seg-sm mv-switch" role="group" data-mv-box="ladder" aria-label="Show as">
+      <button type="button" data-mv-view="table" class="on" aria-pressed="true">Table</button>
+      <button type="button" data-mv-view="graph" aria-pressed="false">Ladder</button>
+    </div></div>
+
     <!-- WHO TO START, FOR THE POSITION PICKED ABOVE, RIGHT ON TOP OF THE LIST
          (Tim, 2026-10-09: "move that who to start box in the players section
          to right above the list of available players so you don't have to
@@ -814,17 +823,11 @@ details.explain > .panel-note .lead { color: var(--text); font-weight: 600; }
         <tbody></tbody>
       </table></div>
     </div>
-    <!-- TABLE | LADDER (docs/visuals-plan.md, 2026-12-09): every man in the
-         list as a dot on one line a position, by Avg; yours are rings. -->
-    <div class="mv-bar"><div class="segmented seg-sm mv-switch" role="group" data-mv-box="ladder" aria-label="Show as">
-      <button type="button" data-mv-view="table" class="on" aria-pressed="true">Table</button>
-      <button type="button" data-mv-view="graph" aria-pressed="false">Ladder</button>
-    </div></div>
-    <div id="waiverLadder" data-mv-of="ladder" data-mv-pane="graph" hidden></div>
     <div class="table-scroll" data-mv-of="ladder" data-mv-pane="table"><table id="waiverTable">
       <thead></thead>
       <tbody></tbody>
     </table></div>
+    <div id="waiverLadder" data-mv-of="ladder" data-mv-pane="graph" hidden></div>
 
     <div class="stat-row" id="waiverStats"></div>
 

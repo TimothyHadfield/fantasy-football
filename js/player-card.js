@@ -1353,7 +1353,6 @@ function cardNode() {
   cardEl.setAttribute('role', 'tooltip');
   cardEl.hidden = true;
   document.body.appendChild(cardEl);
-  labStyle();
   // Leaving a HELD hover card (see `holdSoon`) closes it, unless the pointer
   // went back to the name it came from.
   cardEl.addEventListener('mouseleave', (e) => {
@@ -1381,8 +1380,8 @@ function cardNode() {
 //         an invisible bridge over the 8px gap, so you can move into it. A
 //         quick pass never holds a card, so sweeping row to row is as before.
 //
-// Its few rules are added once to <head> here because css/app.css was frozen
-// for this wave; they belong beside `.tc-actions` in app.css and can move.
+// Its few rules sit beside `.tc-actions` in css/app.css (moved there from a
+// runtime <style> on 2026-12-15).
 const HOLD_MS = 450;
 let holdTimer = null;
 let holdKey = null;
@@ -1395,24 +1394,6 @@ function labIdOf({ href = null, playerId = null } = {}) {
   return playerId !== null && playerId !== undefined && /^\d+$/.test(String(playerId)) ? String(playerId) : null;
 }
 const labHref = (id) => `player.html?p=${id}`;
-
-function labStyle() {
-  if (typeof document.getElementById !== 'function' || document.getElementById('tcLabStyle')) return;
-  const head = document.head || document.querySelector('head');
-  if (!head) return;
-  const s = document.createElement('style');
-  s.id = 'tcLabStyle';
-  s.textContent =
-    '.tipcard .tc-lab{color:var(--accent-hi);font-size:var(--fs-2);font-weight:600;text-decoration:none;white-space:nowrap;pointer-events:auto}' +
-    '.tipcard .tc-lab:hover{text-decoration:underline;text-underline-offset:2px}' +
-    '.tipcard .tc-lab-float{position:absolute;top:var(--sp-3);right:var(--sp-3);line-height:1.4}' +
-    '.tipcard.tc-has-lab:not(.sheet) .tc-ident{padding-right:80px}' +
-    '.tipcard.tc-held{pointer-events:auto}' +
-    '.tipcard.tc-held::before{content:"";position:absolute;left:0;right:0;top:-10px;height:10px}' +
-    '.tipcard.tc-held.tc-above::before{top:auto;bottom:-10px}' +
-    '.tipcard.sheet .tc-lab{flex:0 0 auto;display:inline-flex;align-items:center;min-height:44px;padding:0 var(--sp-2);font-size:var(--fs-3)}';
-  head.appendChild(s);
-}
 
 /** Hold this hover card if the pointer is still on its name in a moment. */
 function holdSoon(key, cell) {

@@ -1484,11 +1484,17 @@ function render() {
   const line = lineView({ connected, synced, stale, direct });
   if (state.error) stripOpen = true;
   el.className = cls + (stripOpen ? ' is-open' : '');
+  // A STALE COPY LEADS WITH THE WARNING: "Out of date", then the league. Every
+  // other state names the league first. The sentence that says how old the
+  // numbers are is one tap down, so the line itself must not open on a name
+  // and mention the age in passing (test-cloud-wiring `page-stale`).
+  const leagueHtml = `<span class="conn-league">${esc(line.name)}</span>`;
+  const stateHtml = line.state ? `<span class="conn-state${line.loud ? ' is-loud' : ''}">${esc(line.state)}</span>` : '';
   el.innerHTML =
     `<button type="button" class="conn-line" id="connToggle" aria-expanded="${stripOpen}" aria-controls="connMore">` +
       `<span class="conn-dot"></span>` +
-      `<span class="conn-league">${esc(line.name)}</span>` +
-      (line.state ? `<span class="conn-state${line.loud ? ' is-loud' : ''}">${esc(line.state)}</span>` : '') +
+      // (the space is for a screen reader: the line's name read as two words runs)
+      (stale ? `${stateHtml} ${leagueHtml}` : `${leagueHtml} ${stateHtml}`) +
       `<span class="conn-caret" aria-hidden="true"></span>` +
     `</button>` +
     `<div class="conn-more" id="connMore"${stripOpen ? '' : ' hidden'}>` +
