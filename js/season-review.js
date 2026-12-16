@@ -33,6 +33,11 @@
 //                    whole stay instead of one week.
 //   Trades           the same moves' trades. Each side: the men it got, each
 //                    by the same started-points count as a pickup.
+//   Draft            the Draft page's own review (js/draft-world.js, which that
+//                    page calls too): Drafted, Perfect and +/− are its Perfect
+//                    draft tiles on "Best avg week" (`perfectFigures`); the
+//                    best steal and biggest miss are its two ends
+//                    (`teamReview`, js/draft-review.js) on its opening view.
 //   Awards           the top or the bottom of ONE of the figures above.
 //
 // A WEEK COUNTS only when it is completely over (the page hands in the weeks
@@ -41,6 +46,9 @@
 
 import { luckThrough } from './summary-trend.js';
 import { missedPoints, slotsOf } from './week-summary.js';
+import { perfectFigures, draftedFigure, goalFor, differenceKey } from './draft-world.js';
+import { teamReview } from './draft-review.js';
+import { valueText } from './value.js';
 
 const IR_SLOT = 21;
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -182,6 +190,69 @@ export function benchOf({ weekTeams, weeks, teamId }) {
   return { total: round1(rows.reduce((a, r) => a + r.missed, 0)), weeks: rows, left };
 }
 
+// ------------------------------------------------------------ the draft
+
+/** What "perfect" is measured on here: the Draft page's "Best avg week". */
+export const DRAFT_GOAL = 'avg';
+
+/** The goal a draft can be read on: one with no weekly lineups to score has Most value only (the Draft page's rule). */
+export const draftGoal = (world) => goalFor(world, DRAFT_GOAL);
+
+/**
+ * ONE MANAGER'S DRAFT, in the Draft page's own figures (js/draft-world.js):
+ * nothing is worked out here.
+ *
+ * Asking starts the perfect draft's search for that team when it has not been
+ * made yet (`world.perfectFor`); until it ends `pending` is true and `perfect`
+ * and `diff` are null. The world's `onPerfect` says when to ask again.
+ *
+ * @param {Object|null} world `assembleDraft(...)`, or null when no draft was read
+ * @returns {{state:'none'}|{state:'auction'}|{state:'ok', goal:string, weeks:number,
+ *   pending:boolean, real:number|null, perfect:number|null, diff:number|null,
+ *   key:string, steal:Object|null, miss:Object|null, picks:Array}}
+ *   'auction': the perfect draft is for snake drafts only
+ */
+export function draftOf(world, teamId) {
+  if (!world || world.empty || !world.draft) return { state: 'none' };
+  if (world.draft.type === 'auction') return { state: 'auction' };
+  if (!world.perfectFor) return { state: 'none' };
+  const goal = draftGoal(world);
+  const key = differenceKey(world);
+  const ends = teamReview(world.rv.rows, teamId, key);
+  return {
+    state: 'ok', goal, weeks: world.perfectWeeks, ...perfectFigures(world, teamId, goal),
+    key, steal: ends.steal, miss: ends.miss, picks: ends.picks,
+  };
+}
+
+/** The draft's line on the image and in the text copy: "152.3 a week · perfect 168.9". */
+export function draftText(d) {
+  if (!d || d.state !== 'ok' || d.real === null) return '';
+  const unit = d.goal === 'value' ? '' : ' a week';
+  return `${valueText(d.real)}${unit}${d.perfect === null ? '' : ` · perfect ${valueText(d.perfect)}`}`;
+}
+
+/**
+ * THE "BEST DRAFT" AWARD: the top of the Draft box's Drafted figure
+ * (`draftedFigure`: no search is run for it). Ties go to the team listed
+ * first, as every award's. Null on an auction or with no draft read.
+ * @param {Array<{id, name}>} teams `buildReview(...).teams`
+ */
+export function draftAward(world, teams) {
+  if (!world || world.empty || !world.draft || world.draft.type === 'auction' || !world.perfectFor) return null;
+  const goal = draftGoal(world);
+  let hit = null;
+  for (const t of teams || []) {
+    const v = draftedFigure(world, t.id, goal);
+    if (!isNum(v)) continue;
+    if (!hit || v > hit.v) hit = { t, v };
+  }
+  return hit ? {
+    key: 'draft', label: 'Best draft', teamId: hit.t.id, name: hit.t.name, value: hit.v,
+    text: valueText(hit.v), detail: goal === 'value' ? '' : 'a week',
+  } : null;
+}
+
 // ------------------------------------------------------------ the whole season
 
 /**
@@ -197,11 +268,14 @@ export function benchOf({ weekTeams, weeks, teamId }) {
  *   recap's rosters)
  * @param {Array} [o.moves] the season's adds, drops and trades
  * @param {function} [o.nameOf] playerId -> {name, position}, for a man no roster names
+ * @param {Object} [o.draftWorld] the draft's review (js/draft-world.js), for the
+ *   "Best draft" award; a manager's own draft is `draftOf`, asked for by the page
  * @returns {{weeks:number[], through:number|null, seasonWeeks:number, complete:boolean,
  *   stats:Object|null, teams:Array, awards:Array}}
  */
 export function buildReview({
   league, weeks = [], seasonWeeks = null, weekTeams = null, moveTeams = null, moves = null, nameOf = null,
+  draftWorld = null,
 }) {
   const counted = [...new Set((weeks || []).map(Number))].filter(isNum).sort((a, b) => a - b);
   const through = counted.length ? counted[counted.length - 1] : null;
@@ -252,7 +326,7 @@ export function buildReview({
 
   return {
     weeks: counted, through, seasonWeeks: total, complete: counted.length >= total,
-    stats, teams, awards: awardsOf(teams),
+    stats, teams, awards: awardsOf(teams, [draftAward(draftWorld, teams)]),
   };
 }
 

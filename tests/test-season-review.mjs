@@ -13,7 +13,10 @@
 //      rosters;
 //   3. the public league 1241838 (tests/schedule-1241838-2026.json, ESPN's own
 //      scores through week 11, read 2026-11-30): record and points for are
-//      ESPN's, team for team.
+//      ESPN's, team for team;
+//   4. the draft: the sample league's Drafted, Perfect and +/− and each
+//      manager's steal and miss are the figures read off draft.html, and
+//      "Best draft" is the top of the Drafted ones; an auction has neither.
 //
 // SR_MODULE=<path> runs the same checks against another copy of the module
 // (how the fail-first run was made: a naive copy fails them).
@@ -346,6 +349,97 @@ const man = (playerId, name, position, slot, actual, projected = 10) => ({
   same([award('points').teamId, award('points').text], [8, '1,401.5'], 'Most points: team 8');
   same([award('record').teamId, award('record').text], [8, '8-3'], 'Best record: team 8');
   near(t8.best.points, Math.max(...fx.games.filter((g) => g.homeId === 8 || g.awayId === 8).map((g) => (g.homeId === 8 ? g.homeScore : g.awayScore))), 'team 8\'s best week is its top score');
+}
+
+// ------------------------------------------------------------ 4. the draft
+//
+// The Draft box and the "Best draft" award print the Draft page's own figures,
+// through the module that page calls (js/draft-world.js). The literals below
+// were READ OFF draft.html on the sample league (Perfect draft, "Best avg week",
+// teams Autumn, Mitchel and Watkins; their Best steal and Biggest miss tiles) on
+// 2026-12-15, BEFORE the calculation moved out of js/draft-page.js:
+//
+//   Autumn   Drafted 110.3  Perfect 142.5  +/− +32.2   steal +1.6 Ravens D/ST   miss −1.1 C. Marchetti
+//   Mitchel  Drafted 103.4  Perfect 144.0  +/− +40.6   steal +1.6 H. Beaumont   miss −2.8 L. Marchetti
+//   Watkins  Drafted 132.2  Perfect 144.5  +/− +12.3   steal +5.6 K. Beaumont   miss −1.1 D. Quillen
+//
+// (tests/draft-review-check.mjs pins the page itself.) A copy of the module
+// that reads another goal, or leaves the draft out, fails these.
+try {
+  const dw = await import(moduleUrl('js/draft-world.js'));
+  const { generateDemoLeague } = await import(moduleUrl('js/demo.js'));
+  const landed = new Set();
+  const world = await dw.demoDraftWorld({ onPerfect: (_made, teamId) => landed.add(teamId) });
+  const d = generateDemoLeague();
+  const weeks = [...new Set(d.games.map((g) => g.week))].sort((a, b) => a - b);
+  const league = { season: d.season, name: d.name, isDemo: true, teams: d.teams.map((t) => ({ id: t.id, name: t.name })), played: d.games };
+
+  eq(typeof sr.draftOf, 'function', 'the module reads a manager\'s draft');
+  eq(sr.draftGoal(world), 'avg', 'the box is the Draft page\'s "Best avg week"');
+  eq(sr.draftGoal({ perfectWeekly: false }), 'value', 'and its "Most value" where no week can be scored');
+
+  // Before any search has run: the real draft and the two ends are there at once.
+  const ends = (x) => [x.steal.name, x.steal.overall, x.steal.valueDiff, x.miss.name, x.miss.overall, x.miss.valueDiff];
+  const first = sr.draftOf(world, 1);
+  same([first.state, first.goal, first.weeks, first.key, first.picks.length], ['ok', 'avg', 16, 'valueDiff', 16],
+    'Autumn: sixteen picks, read on the average week over all sixteen weeks');
+  same([first.pending, first.real, first.perfect, first.diff], [true, 110.3, null, null], 'Drafted 110.3 at once; the perfect draft still being searched for');
+  eq(sr.draftText(first), '110.3 a week', 'and the image says only what is known');
+  same(ends(first), ['Ravens D/ST', 61, 1.6, 'Cassius Marchetti', 60, -1.1], 'her steal and miss are the Draft page\'s tiles');
+  const four = sr.draftOf(world, 4);
+  same([four.real, ...ends(four)], [103.4, 'Holden Beaumont', 84, 1.6, 'Lamont Marchetti', 4, -2.8], 'Mitchel: 103.4, and his two ends');
+  const ten = sr.draftOf(world, 10);
+  same([ten.real, ...ends(ten)], [132.2, 'Kaden Beaumont', 50, 5.6, 'Deveon Quillen', 31, -1.1], 'Watkins: 132.2, and his two ends');
+
+  // The award: the top of that same Drafted figure, with no search run for it.
+  const DRAFTED = [[1, 110.3], [2, 112.6], [3, 110.4], [4, 103.4], [5, 87.7], [6, 119], [7, 112], [8, 90.1], [9, 109.5], [10, 132.2]];
+  same(league.teams.map((t) => [t.id, dw.draftedFigure(world, t.id, 'avg')]), DRAFTED, 'every manager\'s Drafted figure');
+  ok(league.teams.every((t) => dw.draftedFigure(world, t.id, 'avg') === dw.perfectFigures(world, t.id, 'avg').real),
+    'which is the Draft page\'s Drafted tile for each of them');
+  const R = sr.buildReview({ league, weeks, seasonWeeks: weeks.length, draftWorld: world });
+  const award = R.awards.find((a) => a.key === 'draft');
+  same(award && [award.label, award.teamId, award.name, award.value, award.text, award.detail],
+    ['Best draft', 10, 'Watkins', 132.2, '132.2', 'a week'], 'Best draft: Watkins, 132.2 a week');
+  eq(award && award.value, Math.max(...DRAFTED.map((r) => r[1])), 'the top of the ten');
+  eq(R.teams.find((t) => t.id === 10).name, 'Watkins', 'named as the review names that team');
+  const plain = sr.buildReview({ league, weeks, seasonWeeks: weeks.length });
+  ok(!plain.awards.some((a) => a.key === 'draft'), 'no draft read: no Best draft award');
+  eq(plain.awards.length, R.awards.length - 1, 'and every other award is as it was');
+
+  // The searches end (they run in slices, off the page's first drawing).
+  const until = Date.now() + 120000;
+  while (!(landed.has(1) && landed.has(4) && landed.has(10)) && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+  ok(landed.has(1) && landed.has(4) && landed.has(10), 'the page is told when each perfect draft is found');
+  const after = (id) => { const x = sr.draftOf(world, id); return [x.pending, x.real, x.perfect, x.diff, sr.draftText(x)]; };
+  same(after(1), [false, 110.3, 142.5, 32.2, '110.3 a week · perfect 142.5'], 'Autumn: perfect 142.5, +32.2');
+  same(after(4), [false, 103.4, 144, 40.6, '103.4 a week · perfect 144.0'], 'Mitchel: perfect 144.0, +40.6');
+  same(after(10), [false, 132.2, 144.5, 12.3, '132.2 a week · perfect 144.5'], 'Watkins: perfect 144.5, +12.3');
+  ok([1, 4, 10].every((id) => { const x = sr.draftOf(world, id); return x.diff === round1(x.perfect - x.real); }), '+/− is Perfect less Drafted, as printed');
+
+  // On the image and in the text copy.
+  const T1 = R.teams.find((t) => t.id === 1);
+  const line = { text: sr.draftText(sr.draftOf(world, 1)) };
+  same(sr.factsOf(R, T1, line).find((r) => r[0] === 'Draft'), ['Draft', '110.3 a week · perfect 142.5'], 'the image gets the draft\'s line');
+  ok(!sr.factsOf(R, T1).some((r) => r[0] === 'Draft'), 'and none before the draft is read');
+  ok(sr.reviewText(R, T1, { leagueName: d.name, season: d.season, isDemo: true, draft: line }).includes('Draft: 110.3 a week · perfect 142.5'), 'the text copy too');
+
+  // AN AUCTION (the public test league 1241838 is one): the perfect draft is
+  // for snake drafts only, so the box says so and the award is left out.
+  const auction = { auction: true, isDemo: false, name: 'Auction league', teams: league.teams, draft: { type: 'auction', picks: [] } };
+  eq(sr.draftOf(auction, 1).state, 'auction', 'an auction: the box says so');
+  eq(sr.draftAward(auction, league.teams), null, 'and there is no Best draft');
+  ok(!sr.buildReview({ league, weeks, seasonWeeks: weeks.length, draftWorld: auction }).awards.some((a) => a.key === 'draft'), 'not in the awards either');
+  eq(sr.draftText(sr.draftOf(auction, 1)), '', 'nor on the image');
+  // A whole auction world (one the Draft page built) reads the same way.
+  eq(sr.draftOf({ ...world, draft: { ...world.draft, type: 'auction' } }, 1).state, 'auction', 'whatever else the world holds');
+
+  // NO DRAFT: not read, not held yet, or nothing connected.
+  eq(sr.draftOf(null, 1).state, 'none', 'no draft read');
+  eq(sr.draftOf({ empty: true, draft: { type: 'snake', picks: [] } }, 1).state, 'none', 'a league that has not drafted');
+  eq(sr.draftAward(null, league.teams), null, 'no award from no draft');
+  eq(sr.draftText({ state: 'none' }), '', 'and no line');
+} catch (err) {
+  ok(false, 'the draft section ran', err && err.stack ? err.stack.split('\n').slice(0, 3).join(' | ') : err);
 }
 
 console.log(`\ntest-season-review: ${pass} passed, ${fail} failed`);

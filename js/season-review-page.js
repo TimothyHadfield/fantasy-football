@@ -19,8 +19,11 @@
 //   pickups, trades   the season's moves and rosters as the Decisions page
 //                     reads them (`fetchDecisionWorld`, js/season.js)
 //
-// The draft against the perfect draft is NOT here: the Draft page's review is
-// built inside js/draft-page.js and cannot be read from another page yet.
+//   the draft         the Draft page's own review, put together by the module
+//                     that page calls (js/draft-world.js: `demoDraftWorld`,
+//                     `liveDraftWorld`). Read AFTER the rest is on screen, and
+//                     the perfect draft is searched for in slices after that.
+//                     Snake drafts only: an auction gets one line and no award.
 
 import { generateDemoLeague } from './demo.js';
 import { generateDemoWeekRosters } from './demo-rosters.js';
@@ -31,12 +34,17 @@ import { finishedWeeks } from './summary-trend.js';
 import { standingsExplain } from './standings-table.js';
 import { statCard, clearPops, wirePops } from './pop.js';
 import { statsHref, weekHref } from './links.js';
-import { resultStripsHtml, swingHtml, sharedMax, esc } from './mini-viz.js';
+import { resultStripsHtml, swingHtml, sharedMax, laddersHtml, esc } from './mini-viz.js';
 import { scope } from './prefs.js';
 import { savedConfig, onConnection } from './connection.js';
 import {
   buildReview, factsOf, reviewText, recordText, signedText, pointsText, placeText,
 } from './season-review.js';
+// The draft's names, off the namespace: a browser still holding this morning's
+// js/season-review.js (Pages keeps js ten minutes) must not fail this import.
+import * as reviewLib from './season-review.js';
+import { demoDraftWorld, liveDraftWorld, fromCloud, draftedFigure } from './draft-world.js';
+import { valueText } from './value.js';
 import { CARD_W, CARD_SCALE, INK, cardFont, clip, safeContext, sizeCard, fileSlug, wireSend } from './send-card.js';
 
 const $ = (id) => document.getElementById(id);
@@ -60,6 +68,9 @@ const state = {
   nameOf: null,
   extras: 'none',      // 'loading' | 'ready' | 'failed': the rosters and moves
   extrasWhy: '',
+  // The draft's review (js/draft-world.js): 'none' | 'loading' | 'ready' | 'auction' | 'failed'.
+  draft: { status: 'none', world: null, why: '' },
+  draftLine: '',       // the draft's line on the image and in the text copy
   review: null,
   teamId: null,
   cardDrawn: false,
@@ -98,6 +109,10 @@ async function loadDemo() {
   state.extras = 'ready';
   state.extrasWhy = '';
   state.teamId = null;
+  // The sample draft, once the rest is drawn.
+  state.draft = { status: 'loading', world: null, why: '' };
+  const token = state.token;
+  setTimeout(() => loadDraft(token, null), 0);
   return true;
 }
 
@@ -133,12 +148,14 @@ async function loadLive() {
     state.nameOf = null;
     state.extras = weeks.length ? 'loading' : 'none';
     state.extrasWhy = '';
+    state.draft = { status: weeks.length ? 'loading' : 'none', world: null, why: '' };
     const mine = cfg.teamId;
     state.teamId = data.teams.some((t) => String(t.id) === String(mine)) ? data.teams.find((t) => String(t.id) === String(mine)).id : null;
     setStatus(weeks.length
       ? `Loaded ${data.name}. Reading rosters and moves…`
       : `Connected to ${data.name}, but no week of ${data.season} is finished yet.`);
-    if (weeks.length) loadExtras(token, data.name);
+    // The draft after the rosters and moves: its squads are then already read.
+    if (weeks.length) loadExtras(token, data.name).then(() => loadDraft(token, { cfg, name: data.name }));
     return true;
   } catch (err) {
     setStatus(err && err.message ? err.message : String(err), true);
@@ -167,6 +184,51 @@ async function loadExtras(token, name) {
   render();
 }
 
+/**
+ * THE DRAFT, read after everything else is on screen: the sample draft, or the
+ * league's as the Draft page reads it (and keeps it, in the same place). An
+ * auction stops at the draft itself: nothing more is asked of ESPN. The phone's
+ * synced copy holds no draft, so there nothing is asked at all.
+ * @param {{cfg, name}|null} live null for the sample league
+ */
+async function loadDraft(token, live) {
+  if (token !== state.token) return;
+  // A searched perfect draft has landed: the box and the image, if it is the manager on show.
+  const onPerfect = (madeBy, teamId) => {
+    const w = state.draft.world;
+    if (token !== state.token || !w || w.perfectFor !== madeBy || String(teamId) !== String(state.teamId)) return;
+    const team = currentTeam();
+    if (!team) return;
+    renderDraft(team);
+    renderCard(state.review, team);
+  };
+  let next;
+  try {
+    let world = null;
+    if (!live) world = await demoDraftWorld({ onPerfect });
+    else if (await fromCloud()) next = { status: 'failed', world: null, why: 'The draft needs the league read directly.' };
+    else {
+      world = await liveDraftWorld(live.cfg, {
+        say: (msg) => { if (token === state.token) setStatus(msg); },
+        onPerfect, snakeOnly: true,
+      });
+    }
+    if (world) {
+      next = world.auction || (world.draft && world.draft.type === 'auction') ? { status: 'auction', world: null, why: '' }
+        : world.empty ? { status: 'none', world: null, why: '' } : { status: 'ready', world, why: '' };
+    }
+  } catch (err) {
+    next = { status: 'failed', world: null, why: err && err.message ? err.message : String(err) };
+  }
+  if (token !== state.token) return;
+  state.draft = next;
+  if (live) {
+    if (state.extras === 'failed') setStatus(`Loaded ${live.name}, but not its rosters and moves: ${state.extrasWhy}`, true);
+    else setStatus(`Loaded ${live.name}.`);
+  }
+  render();
+}
+
 // ------------------------------------------------------------------ drawing
 
 const attr = (spec) => (spec ? statCard(spec, { prefix: POP }) : '');
@@ -187,6 +249,7 @@ function render() {
   state.review = buildReview({
     league: L, weeks: state.weeks, seasonWeeks: state.seasonWeeks,
     weekTeams: state.weekTeams, moveTeams: state.moveTeams, moves: state.moves, nameOf: state.nameOf,
+    draftWorld: state.draft.status === 'ready' ? state.draft.world : null,
   });
   const R = state.review;
   const team = currentTeam();
@@ -199,12 +262,13 @@ function render() {
 
   const none = !team;
   $('rvEmpty').hidden = !none;
-  for (const id of ['panelSeason', 'rvMoves', 'panelAwards', 'rvBar']) $(id).hidden = none;
+  for (const id of ['panelSeason', 'panelDraft', 'rvMoves', 'panelAwards', 'rvBar']) $(id).hidden = none;
   clearPops(POP);
   if (none) { state.cardDrawn = false; state.cardText = ''; return; }
 
   renderPicker(R, team);
   renderSeason(R, team);
+  renderDraft(team);
   renderPickups(team);
   renderTrades(team);
   renderAwards(R, team);
@@ -344,8 +408,138 @@ function renderTrades(team) {
     '</tbody></table></div>';
 }
 
+// ------------------------------------------------------------------ the draft
+
+/** A pick's +/− as the Draft page prints it: Value to a tenth, or places. */
+const pickSaid = (d, key) => (d === null || d === undefined ? '—'
+  : key === 'valueDiff' ? signedText(d) : `${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d)}`);
+const pickName = (r) => r.name || `Player ${r.playerId}`;
+
+/** One pick's card: the Draft page's own rows for him on its opening view. */
+function pickSpec(r, key) {
+  const d = r[key];
+  const word = d === null || d === undefined ? '' : d > 0 ? 'Steal' : d < 0 ? 'Miss' : 'Even';
+  return {
+    title: pickName(r),
+    sub: r.position || '',
+    rows: [
+      { label: 'Drafted', value: `Pick ${r.at ?? '—'}` },
+      ...(key === 'valueDiff'
+        ? [{ label: 'Expected value', value: valueText(r.expected) }, { label: 'Season value', value: valueText(r.valueNow) }]
+        : [{ label: 'Worth now', value: r.now === null || r.now === undefined ? '—' : `Pick ${r.now}` }]),
+    ],
+    total: word ? { label: word, value: pickSaid(d, key) } : null,
+    href: 'draft.html', hrefLabel: 'Open Draft',
+  };
+}
+
+/** The draft's box in one of its plain states: a line, and nothing else. */
+function draftLine(text) {
+  $('draftLine').textContent = text;
+  $('draftLine').hidden = false;
+  for (const id of ['rvDraftTiles', 'rvDraftDots', 'draftKey', 'draftExplain']) $(id).hidden = true;
+  $('rvDraftTiles').innerHTML = '';
+  $('rvDraftDots').innerHTML = '';
+}
+
+/**
+ * THE DRAFT BOX: this manager's draft in the Draft page's own figures
+ * (js/season-review.js `draftOf`, which reads js/draft-world.js). Drawn again,
+ * alone, when the perfect draft's search ends (`loadDraft`).
+ */
+function renderDraft(team) {
+  const D = state.draft;
+  state.draftLine = '';
+  if (D.status === 'auction') return draftLine('Auction draft: the perfect draft is for snake drafts only.');
+  if (D.status === 'failed') return draftLine(`Draft not read. ${D.why}`.trim());
+  if (D.status === 'none') return draftLine('No draft to read.');
+
+  const d = D.status === 'ready' && typeof reviewLib.draftOf === 'function' ? reviewLib.draftOf(D.world, team.id) : null;
+  if (D.status === 'ready' && (!d || d.state !== 'ok')) {
+    return draftLine(d && d.state === 'auction' ? 'Auction draft: the perfect draft is for snake drafts only.' : 'No draft to read.');
+  }
+  $('draftLine').hidden = true;
+  for (const id of ['rvDraftTiles', 'rvDraftDots', 'draftKey', 'draftExplain']) $(id).hidden = false;
+
+  // The five tiles keep their room while the draft is read and the perfect
+  // draft searched for: nothing under them moves when a figure lands.
+  const wait = '<div class="v muted">…</div>';
+  const unit = !d || d.goal !== 'value' ? 'a week' : 'value';
+  const fig = (k, v, card = '') => `<div class="stat"${card}><div class="k">${k}</div>` +
+    `${v === null ? wait : `<div class="v">${v}</div>`}<small>${unit}</small></div>`;
+  if (!d) {
+    const end = (k) => `<div class="stat rv-end"><div class="k">${k}</div>${wait}<small>&nbsp;</small></div>`;
+    $('rvDraftTiles').innerHTML = fig('Drafted', null) + fig('Perfect', null) + fig('+/−', null) + end('Best steal') + end('Biggest miss');
+    $('rvDraftDots').innerHTML = '';
+    $('draftKey').textContent = 'Reading the draft…';
+    $('draftExplain').hidden = true;
+    return;
+  }
+
+  state.draftLine = reviewLib.draftText(d);
+  const goalSaid = d.goal === 'avg' ? 'Best avg week' : d.goal === 'low' ? 'Best worst week' : 'Most value';
+  const card = attr({
+    title: team.name, sub: `Draft · ${goalSaid}`,
+    rows: [
+      { label: 'Drafted', value: d.real === null ? '—' : valueText(d.real) },
+      { label: 'Perfect', value: d.perfect === null ? (d.pending ? '…' : '—') : valueText(d.perfect) },
+    ],
+    total: { label: '+/−', value: d.diff === null ? (d.pending ? '…' : '—') : signedText(d.diff) },
+    foot: d.goal === 'value' ? 'The picks’ total value.' : `Best lineup by projection, all ${d.weeks} weeks.`,
+    href: 'draft.html', hrefLabel: 'Open Draft',
+  });
+  const blank = d.pending ? null : '—';
+  const end = (k, r) => `<div class="stat rv-end"${r ? attr(pickSpec(r, d.key)) : ''}><div class="k">${k}</div>` +
+    (r ? `<div class="v"><span class="${r[d.key] > 0 ? 'pos' : 'neg'}">${pickSaid(r[d.key], d.key)}</span></div>` +
+      `<small>${esc(pickName(r))}${r.position && r.position !== 'DST' ? ` ${esc(r.position)}` : ''}</small>`
+      : '<div class="v muted">—</div><small>&nbsp;</small>') + '</div>';
+  $('rvDraftTiles').innerHTML =
+    fig('Drafted', d.real === null ? '—' : valueText(d.real), card) +
+    fig('Perfect', d.perfect === null ? blank : valueText(d.perfect), card) +
+    fig('+/−', d.diff === null ? blank : signedText(d.diff), card) +
+    end('Best steal', d.steal) + end('Biggest miss', d.miss);
+
+  // THE PICKS AS DOTS (js/mini-viz.js `laddersHtml`): each of this manager's
+  // picks by its +/−, on the scale of every pick of the draft; the steal and
+  // the miss are the rings. Dots that would overlap stack, so the line's width
+  // on this screen decides how tall the picture is.
+  const all = D.world.rv.rows.map((r) => r[d.key]).filter(isNum);
+  const items = d.picks.filter((r) => isNum(r[d.key])).map((r) => ({
+    key: String(r.playerId), name: pickName(r), value: r[d.key], mine: r === d.steal || r === d.miss,
+  }));
+  if (items.length && all.length) {
+    const lo = Math.floor(Math.min(...all, 0));
+    const hi = Math.ceil(Math.max(...all, 0));
+    const wide = typeof matchMedia === 'function' && matchMedia('(min-width: 761px)').matches;
+    $('rvDraftDots').innerHTML = laddersHtml([{ pos: 'Picks', items }], {
+      lo, hi, width: wide ? 900 : 320, r: 5, ticks: [...new Set([lo, 0, hi])],
+    });
+    $('draftKey').textContent = 'Each dot is a pick’s +/−; rings are the steal and miss.';
+  } else {
+    $('rvDraftDots').innerHTML = '';
+    $('draftKey').textContent = '';
+  }
+  // The basis, in the Draft page's own words for the same figures (js/draft-page.js `drNote`).
+  const valued = d.key === 'valueDiff';
+  $('draftNote').textContent = (d.goal === 'value'
+    ? `Drafted and Perfect are the Draft page’s “Most value”: the total ${valued ? 'Season value' : 'worth now'} of the picks, and the highest those picks can reach. `
+    : `Drafted and Perfect are the Draft page’s “${goalSaid}”: each week the best lineup by projection plays, for all ${d.weeks} weeks, and the figure is the average week. ` +
+      'A played week counts what it scored, a week to come its projection. ') +
+    'In the perfect draft only this team drafts again, taking any player still on the board at each of its picks' +
+    (d.goal === 'value' ? '. ' : '; it is the best a search found, not proven best. ') +
+    (valued
+      ? 'A pick’s +/− is Season value minus the value expected at that pick.'
+      : 'A pick’s +/− is the pick minus where they would go now.');
+}
+
 /** What each award ranks: the figure, how it prints, and which end wins. */
 const AWARD_FIGURES = {
+  // The Draft box's Drafted figure, for every manager (js/draft-world.js).
+  draft: {
+    of: (t) => (state.draft.world ? draftedFigure(state.draft.world, t.id, reviewLib.draftGoal(state.draft.world)) : null),
+    text: (t) => valueText(draftedFigure(state.draft.world, t.id, reviewLib.draftGoal(state.draft.world))),
+    dir: 1,
+  },
   record: { of: (t) => t.place, text: (t) => recordText(t.record), dir: -1 },
   points: { of: (t) => t.points, text: (t) => pointsText(t.points), dir: 1 },
   high: { of: (t) => (t.best ? t.best.points : null), text: (t) => `${one(t.best.points)} · wk ${t.best.week}`, dir: 1 },
@@ -384,14 +578,16 @@ function renderAwards(R, team) {
  */
 function renderCard(R, team) {
   const L = state.league;
-  state.cardText = reviewText(R, team, { leagueName: L.name, season: L.season, isDemo: L.isDemo });
+  // The draft's line, once it is read (`renderDraft` keeps it).
+  const draft = state.draftLine ? { text: state.draftLine } : null;
+  state.cardText = reviewText(R, team, { leagueName: L.name, season: L.season, isDemo: L.isDemo, draft });
   $('shareText').textContent = state.cardText;
   const canvas = $('shareCanvas');
   if (!canvas) return;
   const ctx = safeContext(canvas);
 
   const pad = 28;
-  const facts = factsOf(R, team);
+  const facts = factsOf(R, team, draft);
   const trades = team.trades || [];
   const awards = R.awards;
   const demoBand = L.isDemo ? 46 : 0;
@@ -550,7 +746,18 @@ $('teamSelect').addEventListener('change', (e) => {
 });
 
 // One delegated set of listeners per box; the markup is redrawn underneath.
-for (const id of ['rvTiles', 'pickupsBody', 'tradesBody', 'awardsBody']) wirePops($(id));
+for (const id of ['rvTiles', 'rvDraftTiles', 'pickupsBody', 'tradesBody', 'awardsBody']) wirePops($(id));
+// A dot of the draft's picture: that pick (the Draft page's card for him).
+wirePops($('rvDraftDots'), {
+  selector: '.mv-dot[data-key]',
+  card: (el) => {
+    const w = state.draft.world;
+    const team = currentTeam();
+    const d = w && team && typeof reviewLib.draftOf === 'function' ? reviewLib.draftOf(w, team.id) : null;
+    const r = d && d.state === 'ok' ? d.picks.find((p) => String(p.playerId) === el.dataset.key) : null;
+    return r ? pickSpec(r, d.key) : null;
+  },
+});
 // A bar of the season strip: that week (the Stats page's card).
 wirePops($('rvStrip'), {
   selector: 'rect[data-week]',
