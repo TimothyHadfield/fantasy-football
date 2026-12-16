@@ -135,7 +135,10 @@
       "assertions": 37
     },
     "home-winpct-check.mjs": {
-      "assertions": 134
+      "assertions": 138
+    },
+    "home-playoffs-check.mjs": {
+      "assertions": 68
     },
     "cmp-check.mjs": {
       "assertions": 134,
@@ -353,10 +356,10 @@
       "assertions": 63
     },
     "test-usage.mjs": {
-      "assertions": 101
+      "assertions": 107
     },
     "player-lab-check.mjs": {
-      "assertions": 115
+      "assertions": 122
     },
     "pa-check.mjs": {
       "assertions": 106,
@@ -498,7 +501,7 @@
       "assertions": 66
     },
     "team-value-check.mjs": {
-      "assertions": 46
+      "assertions": 47
     },
     "test-pickup-guard.mjs": {
       "assertions": 159
