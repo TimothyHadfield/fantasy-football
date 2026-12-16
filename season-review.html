@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Season review &middot; Fantasy Football</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Fantasy">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#0f1115">
+<script src="js/site-status.js" defer></script>
+<link rel="stylesheet" href="css/app.css">
+<style>
+/* THE SEASON REVIEW (2026-12-15). Shell classes from css/app.css throughout;
+ * only what is this page's own is here. */
+
+/* Title and pickers on one line (the Stats page's rule), so the first box
+ * starts high on a phone. */
+.rv-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); margin-bottom: var(--sp-3); }
+.rv-head h1 { margin: 0; }
+.rv-head .page-bar { margin: 0; flex-wrap: nowrap; align-items: center; min-width: 0; }
+.rv-head .ctl { flex-direction: row; align-items: center; gap: var(--sp-2); min-width: 0; flex: 0 1 auto; }
+.rv-head .ctl-label { margin: 0; white-space: nowrap; }
+.rv-head .page-bar select { width: auto; min-width: 0; max-width: 220px; flex: 0 1 auto; }
+.rv-head .page-bar button { min-height: 36px; flex: 0 0 auto; }
+.page-foot > .sub { margin: 0; flex: 1 1 100%; font-size: var(--fs-2); }
+
+/* Six figures: one line on a laptop, two rows of three on a phone. */
+#rvTiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+#rvTiles .stat { cursor: default; }
+#rvTiles .stat small { overflow-wrap: anywhere; }
+
+/* The season as weeks: the Stats page's strip for one manager, so the name and
+ * record columns (already in the tiles) give their room to the bars. */
+#rvStrip .mv-strips { max-width: none; }
+#rvStrip .mv-strip-row { grid-template-columns: minmax(0, 1fr); border-bottom: none; }
+#rvStrip .mv-strip-name, #rvStrip .mv-strip-rec { display: none; }
+#rvStrip .mv-strip { height: 88px; }
+#rvStrip rect { cursor: pointer; }
+
+.rv-table { width: 100%; }
+.rv-table td.name { white-space: normal; }
+.rv-pos { color: var(--dim); font-size: var(--fs-2); font-weight: 400; }
+.rv-side { color: var(--dim); width: 1%; white-space: nowrap; }
+.rv-trade th { padding-top: var(--sp-3); color: var(--text); font-weight: 600; }
+.rv-table tbody tr.rv-trade:first-child th { padding-top: var(--cell-y); }
+
+/* The send pop-up, its card and its text copy: summary.html's rules, the same
+ * frame (see the long notes there). */
+.card-wrap {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  padding: 12px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+.card-wrap canvas { display: block; max-width: 100%; height: auto; border-radius: var(--r-2); }
+.sharetext {
+  margin: 12px 0 0;
+  padding: 12px;
+  background: #0d0f13;
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  color: var(--text);
+  font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+.send-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 14px 0 12px; }
+.send-row button { min-height: 40px; }
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+}
+.modal[hidden] { display: none; }
+.modal-back { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.62); }
+.modal-card {
+  position: relative;
+  width: min(100%, 820px);
+  max-height: 86vh;
+  max-height: 86dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px var(--pad-panel) 18px;
+  background: var(--panel);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-4);
+  box-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.8);
+}
+.modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.modal-head h2 { margin: 0; }
+.modal-x { flex: 0 0 auto; min-height: 44px; }
+.modal-card .lede { margin-top: 0; }
+
+@media (max-width: 760px) {
+  #rvTiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #rvTiles .stat { padding: var(--sp-2); }
+  #rvStrip .mv-strip { height: 64px; }
+  .rv-head .page-bar button, .rv-head .page-bar select { min-height: 44px; }
+  .modal { padding: 0; align-items: flex-end; }
+  .modal-card {
+    width: 100%;
+    max-height: 88vh;
+    max-height: 88dvh;
+    border-width: 1px 0 0;
+    border-radius: var(--r-4) var(--r-4) 0 0;
+    box-shadow: 0 -16px 40px -12px rgba(0, 0, 0, 0.85);
+  }
+  .send-row { gap: 8px; }
+  .send-row button { flex: 1 1 100%; min-height: 44px; }
+  .sharetext { font-size: 11.5px; padding: 10px; }
+  .card-wrap { padding: 8px; }
+}
+</style>
+</head>
+<body>
+
+<header class="site">
+  <div class="wrap wide">
+    <a class="brand" href="leagues.html">Fantasy Football</a>
+    <nav>
+      <a href="index.html">Home</a>
+      <a href="analysis.html">Team</a>
+      <a href="trade.html">Trade</a>
+      <a href="waivers.html">Players</a>
+      <a href="stats.html" class="here">League</a>
+    </nav>
+  </div>
+  <nav class="subnav" aria-label="League pages">
+    <div class="wrap wide">
+      <a href="stats.html">Stats</a>
+      <a href="schedule.html">Schedule</a>
+      <a href="playoffs.html">Playoffs</a>
+      <a href="summary.html">Summary</a>
+      <a href="season-review.html" class="active" aria-current="page">Review</a>
+    </div>
+  </nav>
+</header>
+
+<div class="wrap">
+
+  <div id="connBar"></div>
+
+  <!-- SEASON REVIEW (Tim, 2026-12-15: "the regular season ended so we could do
+       some stuff with that"). One manager at a time; every figure is one the
+       site already has (js/season-review.js names the owner of each). -->
+  <div class="rv-head">
+    <h1>Season review <span id="modeBadge" class="badge demo">Demo</span></h1>
+    <div class="page-bar" id="rvBar">
+      <div class="ctl">
+        <label class="ctl-label" for="teamSelect">Manager</label>
+        <select id="teamSelect"></select>
+      </div>
+      <button type="button" id="sendOpen" aria-haspopup="dialog">Send&hellip;</button>
+    </div>
+  </div>
+
+  <p class="empty-line" id="rvEmpty" hidden>No finished week yet.</p>
+
+  <section class="panel" id="panelSeason">
+    <h2>Season</h2>
+    <p class="lede" id="seasonLede"></p>
+    <div class="tiles" id="rvTiles"></div>
+    <div id="rvStrip"></div>
+    <p class="key-line">A bar a week, by points. Green won, red lost. Dashed: league average.</p>
+    <details class="explain">
+      <summary>What the numbers mean</summary>
+      <p class="panel-note">Luck is the Summary page&rsquo;s LUCK. Left on bench is the Week recap&rsquo;s missed points, added up: your best lineup by real scores, less what you scored.</p>
+    </details>
+  </section>
+
+  <div class="grid-2" id="rvMoves">
+    <section class="panel" id="panelPickups">
+      <h2>Best pickups</h2>
+      <p class="lede">Points in the starting lineup, while kept.</p>
+      <div id="pickupsBody"></div>
+      <p class="key-line" id="pickupsKey"></p>
+    </section>
+    <section class="panel" id="panelTrades">
+      <h2>Trades</h2>
+      <p class="lede">What each side has started for since.</p>
+      <div id="tradesBody"></div>
+      <details class="explain">
+        <summary>How this is counted</summary>
+        <p class="panel-note">A traded or added player counts only in weeks his new team started him, until he left its roster.</p>
+      </details>
+    </section>
+  </div>
+
+  <section class="panel" id="panelAwards">
+    <h2>League awards</h2>
+    <div id="awardsBody"></div>
+  </section>
+
+  <div class="page-foot">
+    <div class="segmented" id="sourceToggle">
+      <button type="button" data-src="demo" class="on">Demo data</button>
+      <button type="button" data-src="live">My ESPN league</button>
+    </div>
+    <div id="sourceStatus" class="panel-note"></div>
+    <p class="sub" id="pageSub">Sample season, to show the layout.</p>
+  </div>
+
+</div>
+
+<!-- SEND IT: the Summary page's pop-up, the same frame and ids, wired by
+     js/send-card.js. The image is drawn while it is closed. -->
+<div class="modal" id="sendModal" hidden>
+  <div class="modal-back" id="sendBack"></div>
+  <div class="modal-card" id="sendPanel" role="dialog" aria-labelledby="sendTitle">
+    <div class="modal-head">
+      <h2 id="sendTitle">Send it</h2>
+      <button type="button" class="modal-x" id="sendClose">Close</button>
+    </div>
+    <p class="lede">The review as an image for the group chat, with a plain-text copy underneath.</p>
+    <div class="card-wrap" id="cardWrap">
+      <canvas id="shareCanvas" aria-label="The season review, drawn as an image."></canvas>
+    </div>
+    <div class="send-row" id="sendRow">
+      <button type="button" id="shareBtn" class="primary" hidden>Share the image&hellip;</button>
+      <button type="button" id="downloadBtn">Download the image</button>
+      <button type="button" id="copyBtn">Copy as text</button>
+    </div>
+    <p class="ctl-hint" id="shareHint"></p>
+    <p class="panel-note" id="shareStatus"></p>
+    <pre class="sharetext" id="shareText" tabindex="0"></pre>
+  </div>
+</div>
+
+<script type="module" src="js/season-review-page.js"></script>
+<script type="module" src="js/connection.js"></script>
+<script type="module" src="js/touch-titles.js"></script>
+</body>
+</html>
