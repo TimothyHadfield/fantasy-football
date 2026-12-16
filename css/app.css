@@ -974,6 +974,20 @@ th.po-start, td.po-start,
 }
 .tc-close { flex: 0 0 auto; min-height: 44px; }
 
+/* The "Player lab" link on every card (js/player-card.js, 2026-12-01). In a
+ * sheet it sits in the button row. On a hover card it is pinned to the top
+ * corner, OUT of the flow, so nothing is drawn under the chart (touch-check
+ * reads this rule). A card the pointer has rested on is "held": it takes the
+ * pointer, with an invisible bridge over the gap, so the link can be reached. */
+.tipcard .tc-lab { color: var(--accent-hi); font-size: var(--fs-2); font-weight: 600; text-decoration: none; white-space: nowrap; pointer-events: auto; }
+.tipcard .tc-lab:hover { text-decoration: underline; text-underline-offset: 2px; }
+.tipcard .tc-lab-float { position: absolute; top: var(--sp-3); right: var(--sp-3); line-height: 1.4; }
+.tipcard.tc-has-lab:not(.sheet) .tc-ident { padding-right: 80px; }
+.tipcard.tc-held { pointer-events: auto; }
+.tipcard.tc-held::before { content: ""; position: absolute; left: 0; right: 0; top: -10px; height: 10px; }
+.tipcard.tc-held.tc-above::before { top: auto; bottom: -10px; }
+.tipcard.sheet .tc-lab { flex: 0 0 auto; display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--sp-2); font-size: var(--fs-3); }
+
 .tc-ident { font-weight: 650; margin-bottom: 2px; }
 .tc-head, .tc-pending, .tc-legend, .tc-note { color: var(--dim); font-size: var(--fs-1); }
 .tc-head { margin-bottom: var(--sp-2); }

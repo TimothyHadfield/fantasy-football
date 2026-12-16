@@ -471,6 +471,23 @@ const CARD_PROSE = [
  *      empty `<div>` behind would still be a hole in the card with a margin on
  *      it, and neither of the first two claims can see one.
  */
+// THE ONE THING THAT MAY FOLLOW THE CHART IN A HOVER CARD'S MARKUP: the "Player
+// lab" link (2026-12-01). It is last in the markup so the card still opens with
+// the man's name, and it is drawn in the card's TOP corner, out of the flow, so
+// it puts nothing under the chart. That is a claim about the stylesheet, so it
+// is read off the stylesheet: the link is let through only while css/app.css
+// pins `.tc-lab-float` absolutely to the top. Take that rule away (or pin it to
+// the bottom) and the link is a block under the chart again, and this fails.
+const LAB_FLOAT = 'tc-lab tc-lab-float';
+function labFloatIsOutOfFlow() {
+  const css = readFileSync(path.join(REPO, 'css/app.css'), 'utf8');
+  const m = /\.tipcard \.tc-lab-float\s*\{([^}]*)\}/.exec(css);
+  return Boolean(m && /position\s*:\s*absolute/.test(m[1]) &&
+    /(^|[;\s])top\s*:/.test(m[1]) && !/bottom\s*:/.test(m[1]));
+}
+/** A hover card's child that takes no room in the flow: the pinned lab link. */
+const isPinnedLab = (el) => (el.getAttribute('class') || '') === LAB_FLOAT && labFloatIsOutOfFlow();
+
 function checkWordsAreGone(c, card, where, { sheet }) {
   const vis = visibleText(card);
   for (const [name, re] of CARD_PROSE) {
@@ -484,13 +501,19 @@ function checkWordsAreGone(c, card, where, { sheet }) {
     blocks.filter((el) => !el.closest('.tc-key.sr-only'))
       .map((el) => el.textContent.slice(0, 60)).join(' | ') || 'none');
 
-  const after = [...card.children]
-    .slice([...card.children].findIndex((el) => el.classList.contains('tc-chart')) + 1)
+  const afterEls = [...card.children]
+    .slice([...card.children].findIndex((el) => el.classList.contains('tc-chart')) + 1);
+  // In a hover card the pinned Player lab link (see `isPinnedLab`) is not below
+  // the chart: one of them, last, is let through. In a sheet it is never drawn.
+  const pinned = sheet ? [] : afterEls.filter(isPinnedLab);
+  const after = afterEls.filter((el) => !pinned.includes(el))
     .map((el) => el.getAttribute('class') || '(unclassed)');
   const want = sheet ? ['tc-key sr-only', 'tc-actions'] : ['tc-key sr-only'];
   c.ok(`${where}: below the chart there is the sr-only key${sheet ? ' and the actions' : ''}, and nothing else`,
-    JSON.stringify(after) === JSON.stringify(want),
-    `below the chart: ${JSON.stringify(after)}`);
+    JSON.stringify(after) === JSON.stringify(want) && pinned.length <= 1 &&
+      (!pinned.length || pinned[0] === afterEls[afterEls.length - 1]),
+    `below the chart: ${JSON.stringify(afterEls.map((el) => el.getAttribute('class') || '(unclassed)'))}` +
+      `; css/app.css pins the lab link to the top: ${labFloatIsOutOfFlow()}`);
 }
 
 // The four ways of having NO number, each of which means something specific in
@@ -949,7 +972,7 @@ async function check(scenario, { document, window, errors, rejections }) {
       c.ok('and the hover card still says it all to a screen reader',
         srText(hover).length > 60, `sr-only text was "${srText(hover)}"`);
       c.ok('THE CHART IS THE LAST THING A HOVER CARD DRAWS — nothing follows it with a height',
-        [...hover.children].filter((el) => !el.classList.contains('sr-only'))
+        [...hover.children].filter((el) => !el.classList.contains('sr-only') && !isPinnedLab(el))
           .pop().classList.contains('tc-chart'),
         [...hover.children].map((el) => el.getAttribute('class')).join(' | '));
     }

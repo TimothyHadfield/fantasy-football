@@ -11,7 +11,7 @@
 //       <nav> Home | Team | Trade | Players | League </nav>
 //     </div>
 //     <nav class="subnav" aria-label="League pages">
-//       <div class="wrap wide"> Stats | Schedule | Playoffs | Summary </div>
+//       <div class="wrap wide"> Stats | Schedule | Playoffs | Summary | Review </div>
 //     </nav>
 //   </header>
 //
@@ -112,7 +112,8 @@ const GROUPS = {
   Team: [['Analysis', 'analysis.html'], ['Decisions', 'decisions.html'], ['Draft', 'draft.html']],
   Trade: [['Trade', 'trade.html']],
   Players: [['All players', 'waivers.html'], ['Player lab', 'player.html']],
-  League: [['Stats', 'stats.html'], ['Schedule', 'schedule.html'], ['Playoffs', 'playoffs.html'], ['Summary', 'summary.html']],
+  // Review (2026-12-15): the season review, Tim's go after "the regular season ended".
+  League: [['Stats', 'stats.html'], ['Schedule', 'schedule.html'], ['Playoffs', 'playoffs.html'], ['Summary', 'summary.html'], ['Review', 'season-review.html']],
 };
 /** Pages that carry the nav and are in no group: nothing in it is marked. */
 const OUTSIDE = ['debug.html', 'notifications.html'];

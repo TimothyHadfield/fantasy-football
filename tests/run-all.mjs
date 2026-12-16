@@ -153,6 +153,7 @@ const SUITES = [
   ['test-projhist-cloud.mjs', 'projection history in the cloud: each saved week goes up once and is never rewritten, and a browser without it reads it back'],
   ['cross-sim-check.mjs', 'Summary and Schedule simulate with identical inputs'],
   ['home-winpct-check.mjs', 'Home and Schedule quote the same win chance for the same game'],
+  ['home-playoffs-check.mjs', 'Home in the playoff weeks: your game, your chance and who to root for are the Bracket box’s own figures; the page’s new shape'],
   ['test-waiver-gain.mjs', 'Gain on the Players page: an add-and-drop priced by the Trade engine, against a brute force, and the prune proved'],
   ['test-playoff-stash.mjs', 'Gain on the Playoffs page: the playoff weeks only, over the floor, an open spot, the drop and its regular-season cost, no K or D/ST'],
   ['wv-test.mjs', 'the waiver-wire page'],
@@ -202,7 +203,8 @@ const SUITES = [
   ['test-summary-trend.mjs', 'the Summary page’s "Over time" maths: place after each week against standings counted from league 1241838’s real scores, LUCK through a week, gaps, the words and the line graph'],
   ['summary-trend-check.mjs', 'the Summary page’s "Over time" box: Place | Title % | Playoff % | Luck, every line ending on the table’s figure, past weeks simulated only when asked and reused by "Before week", gaps where no reading was saved, highlight and previews'],
   ['test-week-summary.mjs', 'the week recap: only finished weeks offered, missed points, booms and busts, new injuries and how long, the standings move'],
-  ['recap-cloud-check.mjs', 'the week recap and the injury report on Home, as the phone’s synced copy serves them: every block filled, Est. return and Up while out, nothing asked of ESPN'],
+  ['test-season-review.mjs', 'the season review: a hand-counted league (record, bench, pickup, trade, awards), the sample season against the Stats page and the week recap, league 1241838 against ESPN’s own record and points'],
+  ['recap-cloud-check.mjs','the week recap and the injury report on Home, as the phone’s synced copy serves them: every block filled, Est. return and Up while out, nothing asked of ESPN'],
   ['recap-previews-check.mjs', 'the week recap’s previews: every player opens his player card, every manager and score a stat card; hover beside, tap = sheet'],
   ['touch-check.mjs', 'the analysis grids on a screen with no hover — the tap-opened card'],
   // Last, because it boots all seven pages and is the slowest thing here that

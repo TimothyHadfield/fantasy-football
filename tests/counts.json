@@ -476,6 +476,9 @@
     "test-week-summary.mjs": {
       "assertions": 83
     },
+    "test-season-review.mjs": {
+      "assertions": 72
+    },
     "recap-cloud-check.mjs": {
       "assertions": 75
     },
