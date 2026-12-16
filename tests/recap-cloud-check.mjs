@@ -127,10 +127,13 @@ if (process.argv[2] === 'child') {
       ok(r.errors.length === 0, 'home: no errors', r.errors.join(' | '));
       ok(r.fetches.length === 0, 'home: no request left the page (rule 20)', r.fetches.join(', '));
       ok(r.asks.length === 0, 'home: nothing the phone would ask ESPN for', r.asks.join(', '));
-      ok(JSON.stringify(r.homeHeads) === JSON.stringify(['Player', 'Est. return', 'Up while out']), 'home: the injury report is Player | Est. return | Up while out', JSON.stringify(r.homeHeads));
+      // The copy carries a return week and no gainer for anybody, and a column
+      // that would be a dash in every row is not drawn (redesign, Home,
+      // 2026-12-15): so Player | Est. return, two cells a row.
+      ok(JSON.stringify(r.homeHeads) === JSON.stringify(['Player', 'Est. return']), 'home: the injury report is Player | Est. return (nobody is up while out, so that column is not drawn)', JSON.stringify(r.homeHeads));
       const row = (r.homeRows || []).find((x) => x[0].startsWith(r.hurtName || '?'));
       ok(!!row && row[1] === 'Wk 8', 'home: the OUT starter is back week 8, off the synced kickoffs', JSON.stringify(r.homeRows));
-      ok((r.homeRows || []).every((x) => x.length === 3), 'home: every row has the three cells');
+      ok((r.homeRows || []).length > 0 && (r.homeRows || []).every((x) => x.length === 2), 'home: every row has a cell under each heading');
 
       // SINCE YOU LAST LOOKED on the copy: recorded from what it holds, the box
       // absent on a first visit and filled on the next, and nothing asked of ESPN.

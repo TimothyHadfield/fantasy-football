@@ -87,6 +87,16 @@ export function pointsSplit(stats, items, posId, total) {
   return out;
 }
 
+/**
+ * The league's scoring items, off the schedule AS READ (js/season.js
+ * `fetchSchedule`). Never off `capture.normalizeSchedule`'s copy: that one
+ * does not carry them, and a split priced with no items files every point
+ * under `other` (seen on league 1241838, 2026-12-02: Josh Allen 100% Other).
+ */
+export function scoringItemsOf(schedule) {
+  return schedule && Array.isArray(schedule.scoringItems) ? schedule.scoringItems : [];
+}
+
 // ------------------------------------------------------------- one player
 
 /**

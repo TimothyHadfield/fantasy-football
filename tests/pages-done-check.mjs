@@ -723,12 +723,14 @@ if (booted(home, 'home')) {
   const inj = (run, who) => (run.injuries.find((r) => r[0].startsWith(who)) || []);
   // The Proj column went with Tim's new injury columns (2026-10-19): Player |
   // Est. return | Up while out. A finished starter and one still playing are
-  // both listed, three cells each.
-  ok('INJURIES: a finished starter is still listed, in the three columns',
-    inj(home.part, 'QB Cobras').length === 3, inj(home.part, 'QB Cobras'));
-  ok('a starter still playing is listed too', inj(home.part, 'RB Dingoes').length === 3, inj(home.part, 'RB Dingoes'));
+  // both listed. Since 2026-12-15 a column that is a dash in every row is
+  // left out (redesign, Home), and this fixture reads no return date and no
+  // gainer for anybody: so each is listed as his name alone, one cell.
+  ok('INJURIES: a finished starter is still listed, with no all-dash column beside the name',
+    inj(home.part, 'QB Cobras').length === 1, inj(home.part, 'QB Cobras'));
+  ok('a starter still playing is listed too', inj(home.part, 'RB Dingoes').length === 1, inj(home.part, 'RB Dingoes'));
   ok('switch off: the same two rows, and last week’s bench report',
-    inj(home.plain, 'QB Cobras').length === 3 && inj(home.plain, 'RB Dingoes').length === 3 &&
+    inj(home.plain, 'QB Cobras').length === 1 && inj(home.plain, 'RB Dingoes').length === 1 &&
     home.plain.benchWeek === 1 && home.plain.bench.length === 6, home.plain.injuries);
 }
 

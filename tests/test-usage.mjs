@@ -125,6 +125,34 @@ for (const p of fx.players) {
 ok('the four parts add up to ESPN\'s score on all 45 lines', badSum === 0, badSum);
 ok('"other" is exactly the league\'s remaining items on all 45 lines', badOther === 0, badOther);
 
+// --------------------------------- the items reach the split on a real league
+// Seen on league 1241838, 2026-12-02: Josh Allen's "Points by source" read
+// 100% Other. The page took the scoring items off `capture.normalizeSchedule`'s
+// copy of the schedule, which does not carry them, so every split was priced
+// with no items at all. They come off the schedule as read.
+{
+  const capture = await import(pathToFileURL(path.join(REPO, 'js/capture.js')).href);
+  const schedule = { leagueName: 'The Keeper League', teams: [], games: [], scoringItems: fx.scoringItems };
+  const normal = capture.normalizeSchedule(schedule, { isDemo: false });
+  const itemsOf = typeof U.scoringItemsOf === 'function' ? U.scoringItemsOf : () => null;
+  ok('the league\'s 47 scoring items are read off the schedule as read', itemsOf(schedule) === fx.scoringItems, String(itemsOf(schedule) && itemsOf(schedule).length));
+  ok('no schedule, or one with no items, gives none (never a throw)', Array.isArray(itemsOf(null)) && itemsOf(null).length === 0 && Array.isArray(itemsOf(normal)) && itemsOf(normal).length === 0);
+  const shareOther = (items) => {
+    const P = U.readEntry({ player: raw('Josh Allen') }, { weeks: WEEKS, items });
+    const t = U.totalsOf ? U.totalsOf(P, WEEKS) : null;
+    let pts = 0, other = 0;
+    for (const x of U.playedWeeks(P, WEEKS)) { pts += x.pts; other += x.split.other; }
+    return { share: other / pts, t };
+  };
+  ok('Allen priced with no items is the bug: every point is "other"', near(shareOther([]).share, 1, 1e-9), shareOther([]).share);
+  ok('Allen priced with the schedule\'s items: under a tenth of his points are "other"',
+    Math.abs(shareOther(itemsOf(schedule) || []).share) < 0.1, shareOther(itemsOf(schedule) || []).share);
+  const src = readFileSync(path.join(REPO, 'js/player-lab-page.js'), 'utf8');
+  ok('the lab page takes the items off the schedule as read, not off the normalized copy',
+    /U\.scoringItemsOf\(schedule\)/.test(src) && !/data\.scoringItems/.test(src));
+  ok('copies kept before the fix (v 1, every split "other") are not trusted', /got\.v === KEEP_V/.test(src) && /const KEEP_V = 2;/.test(src));
+}
+
 // ------------------------------------------------------------- a whole player
 const read = (name) => U.readEntry({ player: raw(name) }, { weeks: WEEKS, items: fx.scoringItems, teamOf: (id) => `T${id}` });
 const B = read('Bijan Robinson');

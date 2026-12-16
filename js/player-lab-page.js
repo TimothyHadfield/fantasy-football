@@ -46,6 +46,7 @@ export const POOL_MAX = 200;
 /** Rows in the opportunity grid (the picked player is added when he is not among them). */
 export const GRID_ROWS = 12;
 const KEEP = 'ff.lab.1.';
+const KEEP_V = 2;
 const NOUN = { QB: 'quarterbacks', RB: 'running backs', WR: 'wide receivers', TE: 'tight ends' };
 const hrefOf = (id) => `player.html?p=${id}`;
 
@@ -161,13 +162,15 @@ async function loadDemo() {
 function keptCopy(key) {
   try {
     const got = JSON.parse(localStorage.getItem(key) || 'null');
-    return got && got.v === 1 && Array.isArray(got.players) ? got : null;
+    // v 1 copies were made with no scoring items in hand (every point filed as
+    // "Other"), so they are read again once and written over as v 2.
+    return got && got.v === KEEP_V && Array.isArray(got.players) ? got : null;
   } catch { return null; }
 }
 
 function keep(key, lab, free) {
   const body = {
-    v: 1, at: Date.now(), weeks: lab.weeks, free,
+    v: KEEP_V, at: Date.now(), weeks: lab.weeks, free,
     mine: [...lab.mine], leagueName: lab.leagueName,
     players: [...lab.players.values()].map(U.pack),
     others: [...lab.others.values()].map((o) => [o.id, o.name, o.pos, o.team]),
@@ -234,8 +237,13 @@ async function loadLive(again = false) {
   const usageP = loadUsage();   // this site's own file, read once alongside
 
   let data;
+  let items = [];
   try {
-    data = capture.normalizeSchedule(await season.fetchSchedule(), { isDemo: false });
+    const schedule = await season.fetchSchedule();
+    data = capture.normalizeSchedule(schedule, { isDemo: false });
+    // The league's scoring items come off the schedule as read: the
+    // normalized copy drops them, and with none every point is "Other".
+    items = U.scoringItemsOf(schedule);
   } catch (err) {
     if (!stale()) setStatus(esc(err.message), true);
     return false;
@@ -246,7 +254,6 @@ async function loadLive(again = false) {
   for (let wk = 1; wk < Math.min(asOf, 19); wk += 1) weeks.push(wk);
   const key = `${KEEP}${saved.leagueId}-${saved.season}`;
   const got = keptCopy(key);
-  const items = data.scoringItems || [];
   const teamOf = (id) => espn.PRO_TEAMS[id] || '';
 
   // The phone's synced copy asks ESPN for nothing: the kept lines, or a quiet line.

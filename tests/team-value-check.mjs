@@ -297,8 +297,14 @@ if (!process.argv[2]) {
     ok('demo: a team that did not trade leaves the trade faint', / on$/.test(cls(D.other, 7)) && / dim$/.test(D.other.trades[0].cls), D.other.trades[0].cls);
     ok('demo: pressing the chip again clears it', D.cleared.points.length === 140 && D.cleared.chips.every((c) => !c.on) && D.prefCleared === 'none', `${D.cleared.points.length} / ${D.prefCleared}`);
     ok('the page turns to a real league: the sample league’s graph is gone at once, not left up while the real one is read',
-      !!D.switched && !D.switched.hasSvg && D.switched.chips.length === 0 && D.switched.key === '' && D.switched.empty === '',
-      D.switched ? `svg ${D.switched.hasSvg}, ${D.switched.chips.length} chips, "${D.switched.empty}"` : 'the badge change was never seen');
+      !!D.switched && !D.switched.hasSvg && D.switched.chips.length === 0 && D.switched.key === '',
+      D.switched ? `svg ${D.switched.hasSvg}, ${D.switched.chips.length} chips` : 'the badge change was never seen');
+    // Measured on the public league 1241838, 2026-12-15: the read takes 16 to
+    // 18 seconds (the same before and after the Analysis redesign), and for all
+    // of it the box held a title, a lede and nothing else. It says its own
+    // empty line meanwhile, the one it ends on when there is nothing to draw.
+    ok('and while the real league is read the box says its one empty line, never nothing at all',
+      !!D.switched && D.switched.empty === 'No Values to draw yet.', D.switched ? `"${D.switched.empty}"` : 'the badge change was never seen');
   }
 
   // ------------------------------------------------------------------ live

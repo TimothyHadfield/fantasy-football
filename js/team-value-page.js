@@ -48,7 +48,7 @@ const NONE = 'No Values to draw yet.';
 const state = {
   key: null,        // which league the box shows: 'demo' or 'live:<league>:<season>'
   token: 0,         // bumped by every load, so a slow one cannot paint over a newer
-  loading: false,   // a league is being read: an empty box says nothing meanwhile
+  loading: false,   // a league is being read: an empty box says `NONE` meanwhile
   stale: false,     // Sync now was pressed: the league on show is to be read again
   hist: null,
   trades: [],       // `tradesFrom`'s
@@ -105,8 +105,11 @@ function draw() {
     if (chips) chips.innerHTML = '';
     if (key) key.innerHTML = '';
     if (note) { note.textContent = ''; note.hidden = true; }
-    // Nothing is said while a league is still being read.
-    const quiet = state.key === null || state.loading;
+    // Nothing is said before the page's first render. While a league is being
+    // read the box says its one empty line: a real league's read was measured
+    // at 16 to 18 seconds (1241838, 2026-12-15), and a box holding only a title
+    // and a lede for that long read as broken.
+    const quiet = state.key === null;
     if (empty) { empty.textContent = quiet ? '' : NONE; empty.classList.toggle('hidden', quiet); }
     return;
   }

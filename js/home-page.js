@@ -72,6 +72,7 @@ import * as weekStore from './store.js';
 import * as assumedTrade from './assumed-trade.js';
 // The playoff weeks' box at the top of the page (Tim, 2026-12-15).
 import * as homePlayoffs from './home-playoffs.js';
+import * as mv from './mini-viz.js';
 
 const $ = (id) => document.getElementById(id);
 const store = prefs.scope('home');
@@ -121,6 +122,7 @@ const state = {
   // The playoff weeks' box: `{ got, teamId, model }` (readPlayoffLead), or null
   // in the regular season, on demo data and once the bracket is decided.
   playoffs: null,
+  playoffsReading: false,   // the playoff weeks' box is being read: its place is held
 };
 
 // ------------------------------------------------------------------ formatting
@@ -907,6 +909,7 @@ function loadDemo(note = '') {
   state.isDemo = true;
   playoffRun++;            // a playoff read still out is not this league's
   state.playoffs = null;
+  state.playoffsReading = false;
 
   const schedule = generateDemoSchedule();
   const week = currentWeek(schedule);
@@ -1025,15 +1028,20 @@ async function readPlayoffLead(wanted) {
   const schedule = state.schedule;
   const mine = () => wanted() && run === playoffRun && state.schedule === schedule;
   // The same league read again (Sync now) keeps its box until the new one is in.
-  if (state.playoffs && state.playoffs.leagueKey !== leagueKeyNow()) {
-    state.playoffs = null;
-    renderPlayoffs();
-  }
+  if (state.playoffs && state.playoffs.leagueKey !== leagueKeyNow()) state.playoffs = null;
+  // ITS PLACE IS HELD WHILE IT IS READ. The read was measured at several
+  // seconds on a real league (1241838, 2026-12-15), and the box then arrived
+  // above everything already on the page and pushed it all down. The schedule
+  // in hand already says whether these are the playoff weeks, so the box is
+  // there from the first paint, empty at about its own height.
+  state.playoffsReading = playoffWeeksNow();
+  renderPlayoffs();
   try {
     const got = await homePlayoffs.readPlayoffs({ schedule, season, synced: await syncedCopy() });
     if (!mine()) return;
     if (!got) {
       state.playoffs = null;
+      state.playoffsReading = false;
       renderPlayoffs();
       return;
     }
@@ -1048,7 +1056,33 @@ async function readPlayoffLead(wanted) {
     if (!mine()) return;
     state.playoffs = null;
   }
+  state.playoffsReading = false;
   renderPlayoffs();
+}
+
+/** The playoff weeks, off the schedule already held: asks nobody anything. */
+function playoffWeeksNow() {
+  if (state.isDemo || !state.schedule) return false;
+  try {
+    return homePlayoffs.inPlayoffWeeks(capture.normalizeSchedule(state.schedule, { isDemo: false }));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * IN THE PLAYOFF WEEKS THE MOVES WAITING GO UNDER THE GAMES (redesign, Home):
+ * the page leads with the playoff box and the week's matchups, and the trade
+ * and waiver lines follow them. Nothing is removed; the same element is moved,
+ * and moved back for a league in its regular season or the sample league.
+ */
+function placePending(after) {
+  const pend = $('pendingMoves');
+  const games = $('matchups');
+  if (!pend || !games || !games.parentNode || pend.parentNode !== games.parentNode) return;
+  const isAfter = games.nextElementSibling === pend;
+  if (after && !isAfter) games.parentNode.insertBefore(pend, games.nextSibling);
+  else if (!after && isAfter) games.parentNode.insertBefore(pend, games);
 }
 
 function leagueKeyNow() {
@@ -1073,6 +1107,28 @@ function renderPlayoffs() {
   const box = $('playoffPanel');
   if (!box) return;
   const p = state.isDemo ? null : state.playoffs;
+  paintPlayoffBox({ p, waiting: !p && !state.isDemo && state.playoffsReading, teamId: state.teamId });
+}
+
+/**
+ * The playoff box in one of its three states: the box (`p`), its place held
+ * while it is read (`waiting`), or nothing. Exported for tests/test-home.mjs.
+ */
+export function paintPlayoffBox({ p = null, waiting = false, teamId = null } = {}) {
+  const box = $('playoffPanel');
+  if (!box) return;
+  placePending(Boolean(p) || waiting);
+  box.classList.toggle('is-waiting', !p && waiting);
+  if (!p && waiting) {
+    // The box's place, held: the title the markup already carries and an empty
+    // card the size of what is coming (`.po-wait`, index.html). No words.
+    $('playoffTitle').textContent = 'Playoffs';
+    $('playoffLede').textContent = '';
+    $('playoffBody').innerHTML = `<div class="po-wait${teamId == null ? '' : ' has-team'}" aria-hidden="true"></div>`;
+    $('playoffNote').innerHTML = '';
+    box.removeAttribute('hidden');
+    return;
+  }
   if (!p) {
     box.setAttribute('hidden', '');
     return;
@@ -2238,10 +2294,17 @@ function gameCard(g, m, first = true) {
   const box = g.espnUrl
     ? `<a class="gbox" href="${esc(g.espnUrl)}" target="_blank" rel="noopener">ESPN box score</a>`
     : '';
+  // THE WIN CHANCE AS A BAR (redesign, docs/redesign-plan.md Home): the chance
+  // the sentence under it quotes, the top team's share from the left, drawn
+  // the way the Schedule page's Rest of season and the playoff box draw
+  // theirs (js/mini-viz.js). No figure of its own; none on a game under way,
+  // a final, or a bye, which have no chance to draw.
+  const bar = !bye && !g.played && isNum(g.homeWinPct) ? mv.splitBarHtml(g.homeWinPct, 1 - g.homeWinPct) : '';
   return `<div class="game${g.played ? '' : ' upcoming'}${g.mine ? ' mine' : ''}"${exact}>
       <div class="ghead"><span>${g.played ? 'Final' : 'Upcoming'}</span>${box}${first ? '<span>Proj · Pts</span>' : ''}</div>
       ${side('home', g.homeName, g.homeProjected, g.homeScore, g.homeId)}
       ${bye ? '' : side('away', g.awayName, g.awayProjected, g.awayScore, g.awayId)}
+      ${bar}
       <div class="gmeta"><span${pop(metaSpec(g, m))}>${meta}</span></div>
       ${swapLines(g.swaps)}
     </div>`;
@@ -2283,12 +2346,19 @@ function renderInjuries(m) {
     : '<span class="muted">—</span>');
   // Sorted by when he is back: the season first, then the latest week.
   const backRank = (e) => (e?.back === 'season' ? 99 : isNum(e?.back) ? e.back : 0);
+  // A COLUMN THAT IS A DASH IN EVERY ROW IS LEFT OUT (redesign,
+  // docs/redesign-plan.md Home: "9 of 10 rows show — in both extra columns;
+  // hide a column that is empty for every row"). One row with something to
+  // say brings its column back for the whole table.
+  const backText = (p) => returnLabel(p.est || {});
+  const showBack = m.injuries.some((p) => backText(p) !== '—');
+  const showGains = m.injuries.some((p) => p.est?.gains && p.est.gains.length);
   const rows = m.injuries
     .map(
       (p) => `<tr${p.teamId === m.teamId ? ' class="me"' : ''}>
           <td class="name wrap">${pref(p.player, `${esc(p.name)} <span class="muted">${esc(p.position)}</span>`)}</td>
-          <td class="left" data-v="${backRank(p.est)}">${esc(returnLabel(p.est || {}))}</td>
-          <td class="left wrap gains">${gains(p.est?.gains)}</td>
+          ${showBack ? `<td class="left" data-v="${backRank(p.est)}">${esc(backText(p))}</td>` : ''}
+          ${showGains ? `<td class="left wrap gains">${gains(p.est?.gains)}</td>` : ''}
         </tr>`
     )
     .join('');
@@ -2296,8 +2366,8 @@ function renderInjuries(m) {
   $('injuries').innerHTML = `<div class="table-scroll"><table id="injuryTable">
       <thead><tr>
         <th class="name" data-sort title="A starter with an injury designation">Player</th>
-        <th class="left" data-sort title="${esc(RETURN_TITLE)}">Est. return</th>
-        <th class="left wrap" title="${esc(GAINS_TITLE)}">Up while out</th>
+        ${showBack ? `<th class="left" data-sort title="${esc(RETURN_TITLE)}">Est. return</th>` : ''}
+        ${showGains ? `<th class="left wrap" title="${esc(GAINS_TITLE)}">Up while out</th>` : ''}
       </tr></thead>
       <tbody>${rows}</tbody>
     </table></div>`;

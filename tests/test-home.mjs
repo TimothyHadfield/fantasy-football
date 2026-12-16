@@ -506,16 +506,26 @@ if (process.argv[2]) {
       {
         const heads = Array.from(document.querySelectorAll('#injuryTable thead th')).map((h) => h.textContent.trim());
         facts.demoInjuryHeads = heads.join('|');
-        if (heads.join('|') !== 'Player|Est. return|Up while out') {
-          problems.push(`demo: the injury table's headings are ${JSON.stringify(heads)}, expected Player | Est. return | Up while out`);
+        // Since 2026-12-15 (redesign, Home) a column that would be a dash in
+        // every row is left out: the headings are Player, then whichever of
+        // the two has something to say, in that order, and no drawn column is
+        // all dashes.
+        const all3 = ['Player', 'Est. return', 'Up while out'];
+        if (heads[0] !== 'Player' || heads.join('|') !== all3.filter((h) => heads.includes(h)).join('|')) {
+          problems.push(`demo: the injury table's headings are ${JSON.stringify(heads)}, expected Player, then Est. return and Up while out where a row has one`);
         }
         const rows = Array.from(document.querySelectorAll('#injuries tbody tr'));
         if (!rows.length) problems.push('demo: no injured starters, so the injury columns are not exercised');
+        const cell = (r, i) => (r.children[i]?.textContent || '').trim();
         for (const r of rows) {
-          const ret = (r.children[1]?.textContent || '').trim();
-          if (r.children.length !== 3 || !/^(Season|Wk \d+|~\w{3} \d+|—)$/.test(ret)) {
-            problems.push(`demo: injury row "${(r.children[0]?.textContent || '').trim()}" has ${r.children.length} cells, return "${ret}"`);
+          const at = heads.indexOf('Est. return');
+          const ret = at < 0 ? null : cell(r, at);
+          if (r.children.length !== heads.length || (ret !== null && !/^(Season|Wk \d+|~\w{3} \d+|—)$/.test(ret))) {
+            problems.push(`demo: injury row "${cell(r, 0)}" has ${r.children.length} cells under ${heads.length} headings, return "${ret}"`);
           }
+        }
+        for (let i = 1; i < heads.length; i += 1) {
+          if (rows.length && rows.every((r) => cell(r, i) === '—')) problems.push(`demo: the injury table draws "${heads[i]}" with a dash in every row`);
         }
       }
 
@@ -765,7 +775,9 @@ if (process.argv[2]) {
           if (cellText(c[0]) !== `${p.name} ${p.position}`) {
             problems.push(`pref: linking changed the name cell to "${cellText(c[0])}", expected "${p.name} ${p.position}"`);
           }
-          if (c.length !== 3) problems.push(`pref: ${p.name}'s row has ${c.length} cells, expected Player | Est. return | Up while out`);
+          // One cell a heading; a column all dashes is not drawn (2026-12-15).
+          const headCount = document.querySelectorAll('#injuryTable thead th').length;
+          if (c.length !== headCount || headCount < 1 || headCount > 3) problems.push(`pref: ${p.name}'s row has ${c.length} cells under ${headCount} headings`);
 
           const nameA = c[0].querySelector('a.pref');
           if (!nameA) { problems.push(`pref: ${p.name} is not a link`); continue; }
@@ -783,8 +795,10 @@ if (process.argv[2]) {
           if (!says.includes(p.name) || !/Players page/.test(says)) problems.push(`pref: ${p.name}'s link does not say where it goes: "${says}"`);
 
           // The two name columns are the ones that give way on a phone.
-          if (!/\bwrap\b/.test(clsOf(c[0])) || !/\bwrap\b/.test(clsOf(c[2]))) {
-            problems.push(`fit: ${p.name}'s player and Up while out cells are not the wrapping ones ("${clsOf(c[0])}", "${clsOf(c[2])}")`);
+          // (Up while out is there only when a row has a gainer to list.)
+          const gainsCell = c.find((x) => /\bgains\b/.test(clsOf(x)));
+          if (!/\bwrap\b/.test(clsOf(c[0])) || (gainsCell && !/\bwrap\b/.test(clsOf(gainsCell)))) {
+            problems.push(`fit: ${p.name}'s player and Up while out cells are not the wrapping ones ("${clsOf(c[0])}", "${gainsCell ? clsOf(gainsCell) : ''}")`);
           }
         }
 
@@ -1004,7 +1018,10 @@ if (process.argv[2]) {
               return !t || /\n/.test(t) || t.length > 90;
             }).map(cellText);
             facts.headTitles = heads.length - bad.length;
-            if (heads.length !== 8 || bad.length) problems.push(`card: headings without a one-line title: ${JSON.stringify(bad)} of ${heads.length}`);
+            // The bench table's five, and the injury table's one to three
+            // (a column all dashes is not drawn since 2026-12-15).
+            const injHeads = all('#injuryTable thead th').length;
+            if (heads.length !== 5 + injHeads || injHeads < 1 || injHeads > 3 || bad.length) problems.push(`card: headings without a one-line title: ${JSON.stringify(bad)} of ${heads.length}`);
             const words = [
               ...seen,
               ...all('[title]').map((el) => el.getAttribute('title')),
@@ -1238,13 +1255,17 @@ if (process.argv[2]) {
           }
           const heads = Array.from(document.querySelectorAll('#injuryTable thead th')).map(cellText);
           facts.injuryHeads = heads.join('|');
-          if (heads.join('|') !== 'Player|Est. return|Up while out') {
-            problems.push(`return: the injury table's headings are ${JSON.stringify(heads)}`);
+          // NOTHING READ FOR THE TWO COLUMNS: every row would be a dash in
+          // both, so neither column is drawn (redesign, Home, 2026-12-15:
+          // "hide a column that is empty for every row"). Until then this
+          // table was three columns wide with two of them all dashes.
+          if (heads.join('|') !== 'Player') {
+            problems.push(`return: with nothing read the injury table's headings are ${JSON.stringify(heads)}, expected Player alone`);
           }
-          // Nothing read for the two columns: every row says so with a dash.
+          if (!rowsOf('#injuries').length) problems.push('return: no injured starter in the fixture, so the empty columns are not exercised');
           for (const row of rowsOf('#injuries')) {
             const c = Array.from(row.children);
-            if (c.length !== 3 || cellText(c[1]) !== '—' || cellText(c[2]) !== '—') {
+            if (c.length !== 1 || !cellText(c[0])) {
               problems.push(`return: with nothing read, "${cellText(c[0])}" reads ${JSON.stringify(c.map(cellText))}`);
             }
           }
@@ -1282,6 +1303,11 @@ if (process.argv[2]) {
             for (const r of rowsOf('#injuries')) {
               if (r !== row && cellText(r.children[2]) !== '—') problems.push(`return: "${cellText(r.children[0])}" lists ${cellText(r.children[2])}`);
             }
+            // One row with something to say brings both columns back for all.
+            const headsB = Array.from(document.querySelectorAll('#injuryTable thead th')).map(cellText).join('|');
+            if (headsB !== 'Player|Est. return|Up while out' || rowsOf('#injuries').some((r) => r.children.length !== 3)) {
+              problems.push(`return: with a return week and a gainer read, the headings are "${headsB}"`);
+            }
             if (!/Est\. return is ESPN/.test(text('injuryNote')) || !/Up while out/.test(text('injuryNote'))) {
               problems.push(`return: the injury note does not say what the two columns are: "${text('injuryNote').slice(-200)}"`);
             }
@@ -1291,6 +1317,40 @@ if (process.argv[2]) {
               benchRosters: { week: 1, teams: lastB }, last: { week: 1, teams: lastB }, injury }));
             const row2 = rowsOf('#injuries').find((r) => cellText(r.children[0]).startsWith(hurt.name));
             if (!row2 || cellText(row2.children[1]) !== 'Season') problems.push(`return: out for the season reads "${row2 && cellText(row2.children[1])}"`);
+          }
+
+          // (b2) THE PLAYOFF BOX'S PLACE IS HELD WHILE IT IS READ, and in the
+          // playoff weeks the moves waiting sit under the games (redesign,
+          // Home, 2026-12-15). Measured on league 1241838 before this: the
+          // box arrived seconds late, above everything, and pushed the page
+          // down; the pending lines sat between the box and the games.
+          {
+            const el = (id) => document.getElementById(id);
+            const kids = () => Array.from(el('matchups').parentNode.children);
+            const pendAfter = () => kids().indexOf(el('pendingMoves')) === kids().indexOf(el('matchups')) + 1;
+            const pendBefore = () => kids().indexOf(el('pendingMoves')) === kids().indexOf(el('matchups')) - 1;
+            if (typeof home.paintPlayoffBox !== 'function') {
+              problems.push('playoff box: home-page.js has no paintPlayoffBox, so its place cannot be held');
+            } else {
+              if (!pendBefore()) problems.push('playoff box: outside the playoff weeks the moves waiting are not straight above the games');
+              home.paintPlayoffBox({ p: null, waiting: true, teamId: 3 });
+              const box = el('playoffPanel');
+              const hold = box.querySelector('#playoffBody .po-wait');
+              facts.playoffHold = Boolean(hold);
+              if (box.hasAttribute('hidden') || !hold || !/\bis-waiting\b/.test(box.getAttribute('class') || '')) {
+                problems.push('playoff box: while it is read the box is not on the page holding its place');
+              }
+              if (cellText(el('playoffTitle')) !== 'Playoffs' || cellText(el('playoffLede')) !== '' || (hold && cellText(hold) !== '')) {
+                problems.push(`playoff box: its held place says "${cellText(el('playoffTitle'))}" / "${cellText(el('playoffLede'))}", expected the bare title and no words`);
+              }
+              if (!pendAfter()) problems.push('playoff box: in the playoff weeks the moves waiting are not straight under the games');
+              if (!el('pendingMoves') || !el('deadlines')) problems.push('playoff box: a line was removed, not moved');
+              home.paintPlayoffBox({ p: null, waiting: false });
+              if (!box.hasAttribute('hidden') || /\bis-waiting\b/.test(box.getAttribute('class') || '')) {
+                problems.push('playoff box: with nothing to say and nothing being read it is still on the page');
+              }
+              if (!pendBefore()) problems.push('playoff box: back in the regular season the moves waiting did not go back above the games');
+            }
           }
 
           // (c) ESPN's box score, one link a game. The league's id, the

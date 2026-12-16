@@ -55,6 +55,27 @@
 #playoffTiles { max-width: 420px; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
 #playoffBody .game .mv-split { margin-top: var(--sp-2); }
 #playoffBody .side .trec { min-width: 10px; }
+/* Its place, held while it is read (js/home-page.js renderPlayoffs): an empty
+   dashed card at about the height the box measured on a real league, so the
+   boxes under it stay where they are when it fills in. */
+#playoffPanel.is-waiting .model-tag,
+#playoffPanel.is-waiting .lede,
+#playoffPanel.is-waiting details.explain { display: none; }
+/* Heights measured on league 1241838, 2026-12-15 (WebKit, 1440 and 393 wide):
+   the box with no team picked, and with one (your game and the three tiles). */
+#playoffBody .po-wait { min-height: 234px; border: 1px dashed var(--line); border-radius: 8px; }
+#playoffBody .po-wait.has-team { min-height: 339px; }
+@media (max-width: 760px) {
+  #playoffBody .po-wait { min-height: 358px; }
+  #playoffBody .po-wait.has-team { min-height: 463px; }
+}
+
+/* The win chance as a bar, between the two teams and the sentence that quotes
+   it; the bar is the divider there, so the sentence drops its own rule. */
+#matchups .game > .mv-split { margin-top: var(--sp-2); }
+#matchups .game > .mv-split + .gmeta { border-top: 0; padding-top: 0; }
+/* In the playoff weeks the moves waiting sit under the games. */
+#matchups + .pend-list { margin: var(--sp-3) 0 0; }
 
 /* Matchup cards. Three columns — team, projected, actual — so the projected
    column still lines up on a week where nothing has kicked off. */

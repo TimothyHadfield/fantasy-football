@@ -344,6 +344,18 @@ async function homeChild(league) {
     return {
       home: names[0], away: names[1], meta,
       exact: c.hasAttribute('data-home-win') ? Number(c.getAttribute('data-home-win')) : null,
+      // The win chance as a bar: the top team's share, in per cent of the bar.
+      bar: (() => {
+        const a = c.querySelector('.mv-split .a');
+        const w = a ? /width:\s*([\d.]+)%/.exec(a.getAttribute('style') || '') : null;
+        return w ? Number(w[1]) : null;
+      })(),
+      barBeforeMeta: (() => {
+        const kids = Array.from(c.children);
+        const bar = kids.findIndex((k) => /\bmv-split\b/.test(k.getAttribute('class') || ''));
+        const line = kids.findIndex((k) => /\bgmeta\b/.test(k.getAttribute('class') || ''));
+        return bar >= 0 && line === bar + 1;
+      })(),
       claim: claimFrom(meta, names[0], names[1]),
       proj: Array.from(c.querySelectorAll('.tproj')).map((n) => clean(n.textContent)),
       box: c.querySelector('a.gbox')?.getAttribute('href') ?? null,
@@ -612,6 +624,13 @@ for (const league of Object.keys(LEAGUES)) {
     // Home's unrounded chance is the Schedule route's, to 0.1 percentage point.
     ok(`${label}: Home's exact chance ${h.exact} equals Schedule's ${g.p.toFixed(4)} to 0.1 pt`,
       typeof h.exact === 'number' && Math.abs(h.exact - g.p) < 0.001, h.meta);
+
+    // THE BAR (redesign, Home, 2026-12-15) is that same chance and no other:
+    // the top team's share of its width is the card's own unrounded figure,
+    // and it sits straight above the sentence that quotes it.
+    ok(`${label}: Home draws the chance as a bar, the top team's share ${(h.exact * 100).toFixed(1)}% of it`,
+      typeof h.bar === 'number' && Math.abs(h.bar - h.exact * 100) < 0.11 && h.barBeforeMeta === true,
+      `bar ${h.bar}, card ${h.exact}, above the sentence ${h.barBeforeMeta}`);
 
     // What each page PRINTS: the same favourite and the same whole percent.
     const want = favClaim(g);
