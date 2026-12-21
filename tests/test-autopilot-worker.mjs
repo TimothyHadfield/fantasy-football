@@ -985,7 +985,7 @@ const runAt = async (w, at, force = true) => { w.clock.now = at; return w.run(fo
   const manifest = JSON.parse(src('extension/manifest.json'));
   same(manifest.permissions, ['storage', 'cookies', 'alarms'], 'one new permission: alarms');
   same(manifest.host_permissions, ['https://lm-api-reads.fantasy.espn.com/*', 'https://lm-api-writes.fantasy.espn.com/*'], 'no new hosts');
-  same(manifest.version, '0.7.0', 'version 0.7.0');
+  same(manifest.version, '0.7.1', 'version 0.7.1');
   // The popup: a second switch, off by default.
   const popup = src('extension/popup.html');
   ok(/id="pickup"[^>]*role="switch"[^>]*aria-checked="false"/.test(popup.replace(/\s+/g, ' ')), 'the popup’s pickup switch starts off');

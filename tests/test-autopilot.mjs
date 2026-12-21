@@ -540,7 +540,7 @@ const cases = (autopilot) => {
     ['0.5.9', '0.6.0', false], ['0.5.0', '0.6.0', false], ['', '0.6.0', false], [null, '0.6.0', false],
     [undefined, '0.6.0', false], ['abc', '0.6.0', false], ['0.6', '0.6.0', true],
   ]) same(A.versionAtLeast(have, want), yes, `extension ${JSON.stringify(have)} ${yes ? 'is' : 'is not'} at least ${want}`);
-  same(JSON.parse(src('extension/manifest.json')).version, '0.7.0', 'the extension is version 0.7.0');
+  same(JSON.parse(src('extension/manifest.json')).version, '0.7.1', 'the extension is version 0.7.1');
 }
 
 // ===========================================================================
