@@ -144,21 +144,31 @@ function relayFromEspnFrame() {
   const area = chrome.storage && chrome.storage.local;
   if (!area) return;
   let last = null;
+  let timer = null;
   const push = () => {
     const now = localStorage.getItem('ff.prefs');
     if (last === null) { last = now; return; }   // the seeded value is the baseline
     if (now === last || typeof now !== 'string') return;
     last = now;
-    area.get([MIRROR], (got) => {
-      const m = got && got[MIRROR];
-      if (!m || !m.keys) return;
-      // Only the league the site has open; another league's choices stay here.
-      if (leagueOf(m.keys['ff.connection']) !== leagueOf(localStorage.getItem('ff.connection'))) return;
-      area.set({ [MIRROR]: { at: Date.now(), from: 'espn', keys: { ...m.keys, 'ff.prefs': withSiteSources(now, m.keys['ff.prefs']) } } });
-    });
+    // After an extension reload this copy is cut off (same as relayFromSite):
+    // stop quietly instead of throwing "Extension context invalidated" every poll.
+    try {
+      area.get([MIRROR], (got) => {
+        const m = got && got[MIRROR];
+        if (!m || !m.keys) return;
+        // Only the league the site has open; another league's choices stay here.
+        if (leagueOf(m.keys['ff.connection']) !== leagueOf(localStorage.getItem('ff.connection'))) return;
+        try {
+          area.set({ [MIRROR]: { at: Date.now(), from: 'espn', keys: { ...m.keys, 'ff.prefs': withSiteSources(now, m.keys['ff.prefs']) } } });
+        } catch { /* cut off mid-call */ }
+      });
+    } catch {
+      if (timer !== null) clearInterval(timer);
+      timer = null;
+    }
   };
   window.addEventListener('DOMContentLoaded', push);
-  setInterval(push, POLL_MS);
+  timer = setInterval(push, POLL_MS);
   window.addEventListener('pagehide', push);
 }
 
@@ -199,13 +209,16 @@ if (inScope) {
       chrome.runtime.sendMessage(request, (res) => {
         const err = chrome.runtime.lastError;
         if (err) {
-          reply(msg.id, { ok: false, error: `Extension unavailable: ${err.message}` });
+          reply(msg.id, { ok: false, error: /context invalidated/i.test(err.message)
+            ? 'The extension was updated. Refresh this page to reconnect.'
+            : `Extension unavailable: ${err.message}` });
           return;
         }
         reply(msg.id, res || { ok: false, error: 'No response from the extension.' });
       });
     } catch (err) {
-      reply(msg.id, { ok: false, error: err.message });
+      const cut = /context invalidated/i.test(String(err && err.message));
+      reply(msg.id, { ok: false, error: cut ? 'The extension was updated. Refresh this page to reconnect.' : err.message });
     }
   });
 
