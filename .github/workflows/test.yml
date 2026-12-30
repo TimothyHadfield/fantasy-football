@@ -98,6 +98,11 @@ jobs:
         with:
           enablement: true
 
+      # Each page carries the commit it was published from; js/site-status.js
+      # compares it before saying a newer version is live. The same line is in
+      # deploy-now.yml.
+      - run: sed -i "0,/<\/title>/s//<\/title>\n<meta name=\"build\" content=\"$GITHUB_SHA\">/" *.html
+
       # Uploads the whole repo. The action itself excludes .git and .github;
       # tests/node_modules is never created in this job.
       # One name per attempt: a rerun uploads a second file, and deploy-pages

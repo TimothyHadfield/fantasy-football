@@ -60,7 +60,7 @@
       "assertions": 165
     },
     "site-status-check.mjs": {
-      "assertions": 95
+      "assertions": 117
     },
     "test-extension.mjs": {
       "assertions": 384
@@ -93,8 +93,8 @@
       "assertions": 247
     },
     "test-cloud-wiring.mjs": {
-      "assertions": 396,
-      "scenarios": 29
+      "assertions": 416,
+      "scenarios": 31
     },
     "test-trade-odds.mjs": {
       "assertions": 139
@@ -378,7 +378,7 @@
       "assertions": 86
     },
     "test-bracket.mjs": {
-      "assertions": 918
+      "assertions": 943
     },
     "playoffs-bracket-check.mjs": {
       "assertions": 1367

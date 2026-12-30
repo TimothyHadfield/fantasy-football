@@ -45,8 +45,9 @@ function boot({
   readyState = 'complete',
   visibility = 'visible',
   fetchImpl,
+  page = PAGE,
 } = {}) {
-  const { document } = parseHTML(PAGE);
+  const { document } = parseHTML(page);
   const url = new URL(href);
   if (lastModified !== NO_STAMP) Object.defineProperty(document, 'lastModified', { value: lastModified });
   Object.defineProperty(document, 'readyState', { value: readyState, configurable: true });
@@ -157,6 +158,46 @@ for (const lm of [NO_STAMP, '', 'not a date']) {
     b.runTimers();
     await b.settle();
     eq(b.bars().length, 0, `no bar when live is ${lm}`);
+  }
+}
+// GitHub's servers date one deploy up to six seconds apart (2026-12-30).
+const at = (seconds) => new Date(PUBLISHED_DATE.getTime() + seconds * 1000).toUTCString();
+const pageOf = (sha) => PAGE.replace('</title>', `</title>\n${sha ? `<meta name="build" content="${sha}">` : ''}`);
+/** A server: HEAD answers with a date, GET with a page of the given build. */
+const server = (lastModified, liveSha, { getOk = true } = {}) => async (u, init) => (init.method === 'HEAD'
+  ? headReply(lastModified)()
+  : { ok: getOk, status: getOk ? 200 : 503, text: async () => pageOf(liveSha) });
+const checkOf = async (own, fetchImpl) => {
+  const b = boot({ page: pageOf(own), fetchImpl });
+  b.runTimers();
+  for (let i = 0; i < 4; i++) await b.settle();
+  return b;
+};
+{
+  for (const s of [1, 2, 6]) {
+    eq((await checkOf('aaa111', server(at(s), 'aaa111'))).bars().length, 0, `no bar: the same build dated ${s}s later by another server`);
+    eq((await checkOf(null, server(at(s), null))).bars().length, 0, `no bar: no build stamp, dated ${s}s later`);
+  }
+  eq((await checkOf('aaa111', server(at(3600), 'aaa111'))).bars().length, 0, 'no bar: the same commit published again an hour later');
+
+  // A real update is still noticed, however soon after the last one.
+  for (const s of [3, 90, 3600]) {
+    const b = await checkOf('aaa111', server(at(s), 'bbb222'));
+    eq(b.bars('is-newer').length, 1, `the bar shows for another build dated ${s}s later`);
+    eq(b.fetches.length, 2, 'after two requests: the date, then the page');
+    eq(b.fetches[1].init.cache, 'no-store', 'the page is read past the cache');
+  }
+  // A copy from before the stamps, and a live page without one, go by the date.
+  eq((await checkOf(null, server(at(3600), 'bbb222'))).bars('is-newer').length, 1, 'an unstamped copy goes by the date');
+  eq((await checkOf('aaa111', server(at(3600), null))).bars('is-newer').length, 1, 'so does an unstamped live page');
+  eq((await checkOf('aaa111', server(at(0), 'bbb222'))).fetches.length, 1, 'the page is not read unless its date is later');
+  eq((await checkOf('aaa111', server(at(3600), 'bbb222', { getOk: false }))).bars().length, 0, 'silent when the page will not come');
+
+  // Both ways of publishing write the stamp this script reads.
+  for (const file of ['test.yml', 'deploy-now.yml']) {
+    const yml = fs.readFileSync(repoFile('.github/workflows/' + file), 'utf8');
+    const stamp = yml.indexOf('<meta name=\\"build\\" content=\\"$GITHUB_SHA\\">');
+    ok(stamp > 0 && stamp < yml.indexOf('upload-pages-artifact@'), `${file} stamps the pages before uploading them`);
   }
 }
 {
@@ -321,9 +362,10 @@ for (const href of ['file:///C:/site/index.html', 'about:blank']) {
   // It must stay a classic script: no import/export, no top-level await.
   ok(!/^\s*(import|export)\b/m.test(SOURCE), 'no import or export statements');
   ok(!/\bconsole\./.test(SOURCE.replace(/\/\/.*$/gm, '')), 'no console calls');
-  // Two: the HEAD check for a newer page, and Reload's refresh of kept files.
+  // Three: the HEAD check for a newer page, the read of its build stamp, and
+  // Reload's refresh of kept files.
   const fetchCalls = SOURCE.replace(/\/\/.*$/gm, '').match(/\bfetch\s*\(/g) || [];
-  eq(fetchCalls.length, 2, 'exactly two fetches in the source');
+  eq(fetchCalls.length, 3, 'exactly three fetches in the source');
 }
 {
   // Reload replaces the browser's kept scripts and styles BEFORE reloading: a

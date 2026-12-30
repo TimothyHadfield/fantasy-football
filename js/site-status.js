@@ -17,9 +17,13 @@
 //
 //  2. Once, about five seconds after load and only while the tab is visible,
 //     ONE request: a HEAD of this same page, bypassing the cache. If what is
-//     live is newer than what is on screen, a slim bar offers a reload. Pages
-//     are cached for ten minutes, which is how the stale copy happens. Any
-//     failure is silent. Never on file://.
+//     live has a later date, the page itself is read and its build stamp (the
+//     commit, written into <head> by the two deploy workflows) is compared
+//     with this one's: only a different commit is a newer version. The date
+//     alone is not enough, because GitHub's servers date the same deploy a few
+//     seconds apart. A slim bar then offers a reload. Pages are cached for ten
+//     minutes, which is how the stale copy happens. Any failure is silent.
+//     Never on file://.
 //
 //  3. A red strip when something breaks the page and nothing caught it: a
 //     <script> that failed to load (a module whose import 404s fires this),
@@ -175,6 +179,22 @@
   var checked = false;
   var newerShown = false;
 
+  // GitHub's servers date one deploy up to six seconds apart (measured
+  // 2026-12-30), so without build stamps only a wider gap counts as newer.
+  var SERVER_SKEW_MS = 60000;
+  var BUILD_RE = /<meta name="build" content="([^"]+)">/;
+
+  function ownBuild() {
+    var meta = d.querySelector('meta[name="build"]');
+    return (meta && meta.getAttribute('content')) || null;
+  }
+
+  function showNewer() {
+    if (newerShown) return;
+    newerShown = true;
+    prepend(makeBar('is-newer', 'A newer version of the site is live.'));
+  }
+
   function checkForNewer() {
     if (checked) return;
     checked = true;
@@ -185,12 +205,19 @@
     } catch (e) { return; }
     if (!p || typeof p.then !== 'function') return;
     p.then(function (res) {
-      if (!res || !res.ok || !res.headers || newerShown) return;
+      if (!res || !res.ok || !res.headers) return null;
       var live = toDate(res.headers.get('last-modified'));
-      if (live && live.getTime() > published.getTime()) {
-        newerShown = true;
-        prepend(makeBar('is-newer', 'A newer version of the site is live.'));
-      }
+      var gap = live ? live.getTime() - published.getTime() : 0;
+      if (!(gap > 0)) return null;
+      var mine = ownBuild();
+      if (!mine) { if (gap > SERVER_SKEW_MS) showNewer(); return null; }
+      return w.fetch(w.location.href, { cache: 'no-store' }).then(function (page) {
+        return page && page.ok ? page.text() : null;
+      }).then(function (html) {
+        if (html == null) return;
+        var found = BUILD_RE.exec(html);
+        if (found ? found[1] !== mine : gap > SERVER_SKEW_MS) showNewer();
+      });
     }).catch(function () { /* silent by design */ });
   }
 

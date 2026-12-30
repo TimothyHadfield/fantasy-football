@@ -39,6 +39,11 @@ jobs:
         with:
           enablement: true
 
+      # Each page carries the commit it was published from; js/site-status.js
+      # compares it before saying a newer version is live. The same line is in
+      # test.yml's deploy job.
+      - run: sed -i "0,/<\/title>/s//<\/title>\n<meta name=\"build\" content=\"$GITHUB_SHA\">/" *.html
+
       # One name per attempt: a rerun uploads a second file, and deploy-pages
       # refuses two of the same name ("Artifact count is 2", 2026-12-01).
       - uses: actions/upload-pages-artifact@v3
