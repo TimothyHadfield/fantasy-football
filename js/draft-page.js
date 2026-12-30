@@ -43,6 +43,7 @@ import { startFigure, startText } from './start-avg.js';
 import { shortName } from './actual-season-table.js';
 import { scope } from './prefs.js';
 import { savedConfig, onConnection, coarsePointer } from './connection.js';
+import { parseLeagueId, NOT_A_LEAGUE } from './league-id.js';
 // The shared stat card and the site's links, off their namespaces: a browser
 // holding an older copy of either must not fail this page's import.
 import * as popCard from './pop.js';
@@ -1286,8 +1287,9 @@ async function enterRoom() {
   const status = $('setupStatus');
   state.mode = $('setupMode').value;
   state.level = $('setupLevel').value;
-  state.leagueId = $('setupLeague').value.trim();
-  state.teams = Number($('setupTeams').value) || 10;
+  const typedLeague = $('setupLeague').value.trim();
+  state.leagueId = parseLeagueId(typedLeague) || '';
+  state.teams =Number($('setupTeams').value) || 10;
   state.rounds = Number($('setupRounds').value) || 16;
 
   // Practice never touches ESPN. It is the one thing on this site that works
@@ -1306,7 +1308,7 @@ async function enterRoom() {
   status.textContent = 'Loading player pool…';
   try {
     if (state.source === 'live') {
-      if (!state.leagueId) throw new Error('Enter your league ID first.');
+      if (!state.leagueId) throw new Error(typedLeague ? NOT_A_LEAGUE : 'Enter your league ID first.');
       state.players = await loadLivePool();
       state.syncMode = 'live';
     } else {

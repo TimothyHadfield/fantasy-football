@@ -125,8 +125,69 @@ export function normalizeSchedule(raw, { isDemo }) {
     // sets them apart from the regular season; nothing here draws them. Empty
     // for demo, a stub, and any source that did not send them.
     playoffGames: (raw.playoffGames || []).map((g) => ({ ...g })),
+    // ESPN's own order of the league (`espn.parseLeague` teams' `seed`), best
+    // first, or null when it did not number every team. See `realBracket`.
+    playoffSeeds: isDemo ? null : seedOrder(teams),
     isDemo,
   };
+}
+
+/** Team ids in ESPN's seed order; null unless every team has its own seed. */
+function seedOrder(teams) {
+  const seeds = teams.map((t) => t.seed);
+  if (!teams.length || !seeds.every((s) => Number.isFinite(s))) return null;
+  if (new Set(seeds).size !== teams.length) return null;
+  return teams.slice().sort((a, b) => a.seed - b.seed).map((t) => t.id);
+}
+
+/**
+ * THE BRACKET ESPN IS REALLY PLAYING, for a regular season that is over.
+ *
+ * The simulation seeds a season by wins, then points for. A league may break a
+ * tie another way (head to head) or seed its division winners first, and then
+ * the site's bracket had two teams the wrong way round: league 1241838,
+ * 2026-12, two 9-5 teams swapped, so its semi-finals were pairs that never
+ * met, no result matched them, and a team already knocked out was drawn in the
+ * final. Once ESPN has set the seeds and the games, there is nothing to model.
+ *
+ * @returns {{seeds?: Array, seedsFrom?: string, real?: Array}} `seeds`: every
+ *   team id, seed 1 first. `seedsFrom`: 'espn' when they are ESPN's numbers;
+ *   'games' when a reading carries none (an older synced copy) and they are
+ *   read off the first round (byes first, then our own table's order).
+ *   `real`: per round, the [home, away] pairs ESPN lists. A key is left out
+ *   when there is nothing to say.
+ */
+function realBracket(data, banked, weeks, field) {
+  const out = {};
+  if (data.isDemo) return out;
+  const ids = data.teams.map((t) => t.id);
+  const listed = weeks.map((w) => (data.playoffGames || []).filter((g) =>
+    g && g.week === w && g.tier === 'WINNERS_BRACKET'));
+  const real = listed.map((games) => games
+    .filter((g) => banked.has(g.homeId) && banked.has(g.awayId))
+    .map((g) => [g.homeId, g.awayId]));
+  if (real.some((pairs) => pairs.length)) out.real = real;
+
+  // A game this site settled before ESPN did is not in ESPN's seeds yet.
+  const settled = !data.games.some((g) => g.early === true);
+  if (settled && data.playoffSeeds && data.playoffSeeds.length === ids.length) {
+    out.seeds = data.playoffSeeds.slice();
+    out.seedsFrom = 'espn';
+    return out;
+  }
+  const inRound = new Map();                        // team -> 0 with a bye, 1 playing
+  for (const g of listed[0] || []) {
+    const both = banked.has(g.homeId) && banked.has(g.awayId);
+    for (const id of [g.homeId, g.awayId]) if (banked.has(id)) inRound.set(id, both ? 1 : 0);
+  }
+  if (inRound.size === field) {
+    const rank = (id) => inRound.get(id) ?? 2;
+    const b = (id) => banked.get(id);
+    out.seeds = ids.slice().sort((x, y) => (rank(x) - rank(y)) ||
+      (b(y).wins - b(x).wins) || (b(y).pointsFor - b(x).pointsFor));
+    out.seedsFrom = 'games';
+  }
+  return out;
 }
 
 /**
@@ -952,6 +1013,7 @@ export function simulationInputs({ data, isRemaining, proj, sigma, live = null }
   const games = [];
   let playable = 0;
   let liveGames = 0;
+  let undecided = 0;
 
   for (const g of data.games) {
     if (g.homeId == null || g.awayId == null) continue;        // bye: nothing to play out
@@ -985,7 +1047,7 @@ export function simulationInputs({ data, isRemaining, proj, sigma, live = null }
     // A game in progress is neither banked nor played out: half a scoreline is
     // not a result, and winnerOf() returns null for it.
     const winner = winnerOf(g);
-    if (winner === null) continue;
+    if (winner === null) { undecided++; continue; }
 
     const h = banked.get(g.homeId);
     const a = banked.get(g.awayId);
@@ -1018,6 +1080,12 @@ export function simulationInputs({ data, isRemaining, proj, sigma, live = null }
   ];
   // Only when a week is in progress, so every other key is the key it was.
   if (liveGames) keyParts.push(games.map((g) => [g.homeLeft ?? null, g.awayLeft ?? null]));
+  // THE REGULAR SEASON IS OVER: ESPN's seeds and games, not our own.
+  if (!games.length && !undecided && data.games.length) {
+    const said = realBracket(data, banked, weeks, field);
+    Object.assign(playoff, said);
+    if (said.seeds || said.real) keyParts.push([said.seeds || null, said.real || null]);
+  }
 
   const out = { teamIds, banked, games, playable, sigma, playoff, keyParts };
   // Which week was played out from its score so far, for the page's note.

@@ -1002,6 +1002,19 @@ if (process.argv[2]) {
                 problems.push(`card: ${t.name}'s Cost cell "${cellText(c[4])}" is not benched − started`);
               }
             }
+            // THE LINE FOR A SQUAD THAT MISSED NOTHING says how many the league
+            // starts, never "nine" (a new-user test, 2026-12-30): with no bench
+            // man left behind, one starter a squad here, then eight.
+            const final6 = home.buildModel(fin6);
+            for (const [want, extra] of [['one', 0], ['eight', 7]]) {
+              const clean = final6.bench.map((r) => ({ ...r, miss: null,
+                squad: { ...r.squad, starters: [...r.squad.starters.slice(0, 1), ...Array(extra).fill(r.squad.starters[0])] } }));
+              home.render({ ...final6, bench: clean, teamCount: want === 'eight' ? 8 : 10 });
+              const line = cellText(rowsOf('#bench')[0].children[3]);
+              if (line !== `started the right ${want}`) problems.push(`bench: a squad starting ${want} reads "${line}"`);
+              if (want === 'eight' && !/the other seven squads/.test(text('benchNote'))) problems.push('bench: an eight-team league is told of "nine" other squads');
+            }
+            home.render(final6);
             facts.benchCardRows = checked;
             if (checked !== 10) problems.push(`card: ${checked} bench rows had their cards checked, expected 10`);
           }

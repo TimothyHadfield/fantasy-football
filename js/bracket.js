@@ -22,7 +22,7 @@
 //   seedGuide    one team: how often each seed, and its title chance from there
 //   rootGuide    one team: each game left, and which result is better for them
 
-import { simulateSeason, winProbability } from './forecast.js';
+import { simulateSeason, winProbability, seatReal } from './forecast.js';
 
 /**
  * The fewest simulated seasons a figure may be counted from and still be
@@ -253,6 +253,8 @@ export function bracketView(sim, choices = {}, locks = null) {
   for (let round = 0; round < rec.rounds; round++) {
     const matches = [];
     const next = [];
+    // The games ESPN lists for this round, as the simulation sat them.
+    if (rec.real) seatReal(alive, rec.real[round]);
     for (let i = 0; i < alive.length; i += 2) {
       const index = i >> 1;
       const aId = alive[i];

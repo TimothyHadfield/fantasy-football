@@ -30,6 +30,7 @@
 
 import * as leagues from './leagues.js';
 import * as cloud from './cloud.js';
+import { parseLeagueId, NOT_A_LEAGUE } from './league-id.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -204,18 +205,10 @@ document.addEventListener('keydown', (ev) => {
 
 // -------------------------------------------------------------- add a league
 
-/** '123456', or an ESPN address with `leagueId=123456` in it. Null otherwise. */
-function parseLeagueId(raw) {
-  const s = String(raw == null ? '' : raw).trim();
-  const inLink = s.match(/[?&#]leagueId=(\d{1,12})(?!\d)/i);
-  if (inLink) return inLink[1];
-  return /^\d{1,12}$/.test(s) ? s : null;
-}
-
 async function addLeague() {
   if (busy) return;
   const id = parseLeagueId(input.value);
-  if (!id) { say('Enter a league ID or ESPN link.', true); return; }
+  if (!id) { say(NOT_A_LEAGUE, true); return; }
   if (readList().some((l) => String(l.leagueId) === id)) { say('Already in your list.'); return; }
 
   busy = true;

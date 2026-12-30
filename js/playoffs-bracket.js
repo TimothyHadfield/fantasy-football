@@ -160,8 +160,10 @@ function bracketNote(sim, view, ctx) {
   const meta = sim.playoff || {};
   const field = meta.teams;
   const said = ctx.data.playoffs || {};
+  // The regular season is over and the seeds are ESPN's: nothing to explain.
+  const espns = meta.seedsFrom === 'espn';
   const parts = [
-    `Seeds: the ${field} teams with the highest Playoffs %, in order of their average place in the final table over the ` +
+    espns ? 'Seeds are ESPN’s own.' : `Seeds: the ${field} teams with the highest Playoffs %, in order of their average place in the final table over the ` +
     `${count(sim.runs)} simulated seasons, each drawn once. In any one season the seeds can differ.`,
     'Proj is that team’s projected points in that round’s week: the figure, and the colour, of the Teams table’s column for that week. ' +
     'Move a team on and the next round shows what they are projected there.',
@@ -170,9 +172,9 @@ function bracketNote(sim, view, ctx) {
     'With no pick, the side more likely to win is drawn in the next round. A pick fixes that game in every simulated season: ' +
     'the team you move on wins its game in that round whoever it meets, and the other team shown loses theirs ' +
     '(with a bye that round, they lose their next game). The regular season and the seeds do not change.',
-    `The bracket is fixed by seed${meta.byes ? `, the top ${meta.byes} skip the first round` : ''}, and a tied playoff game goes to the higher seed. ` +
-    `Seeds are ordered by wins, then points for; divisions and head-to-head tie-breaks are not modelled.` +
-    `${said.reseed === true ? ' This league reseeds after each round; that is not modelled either.' : ''}`,
+    `The bracket is fixed by seed${meta.byes ? `, the top ${meta.byes} skip the first round` : ''}, and a tied playoff game goes to the higher seed.` +
+    `${espns ? '' : ' Seeds are ordered by wins, then points for; divisions and head-to-head tie-breaks are not modelled.' +
+      `${said.reseed === true ? ' This league reseeds after each round; that is not modelled either.' : ''}`}`,
     view.rounds.some((r) => r.matches.some((m) => m.locked))
       ? 'A playoff game already final is locked on its real winner.' : '',
   ];

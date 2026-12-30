@@ -366,6 +366,25 @@ export function playoffRoundCount(fieldSize) {
   return Math.round(Math.log2(bracketSeeds(fieldSize).length));
 }
 
+/**
+ * Sit the pairs ESPN is really playing side by side, in place.
+ *
+ * `alive` holds who is in each bracket position (neighbours play each other);
+ * `pairs` are the round's real games. A pair already side by side, or with a
+ * team no longer in, changes nothing. So a league that reseeds after a round,
+ * or draws its bracket another way, still plays its own games here.
+ */
+export function seatReal(alive, pairs) {
+  for (const [a, b] of pairs || []) {
+    const i = alive.indexOf(a);
+    const j = alive.indexOf(b);
+    if (i < 0 || j < 0 || (i ^ 1) === j) continue;
+    const other = alive[i ^ 1];
+    alive[i ^ 1] = b;
+    alive[j] = other;
+  }
+}
+
 // -------------------------------------------------------------- final placing
 //
 // WHERE A TEAM FINISHES, which is a different question from where it finished
@@ -465,6 +484,10 @@ export function playoffRoundCount(fieldSize) {
  *   two draws are taken either way, so no other game changes, and the regular
  *   season is untouched (it has its own stream). Two picks that collide in one
  *   game (both to win, or both to lose) leave it played as drawn.
+ *   And, for a regular season that is over (`capture.simulationInputs`):
+ *   `seeds`, ESPN's own order of the teams, which then IS the table (ignored
+ *   while a game is still to play); and `real`, the pairs ESPN lists for each
+ *   round, which then meet in that round.
  * @param {boolean}  [o.record=false]  also return `record`: what each run came
  *   to. `place[run * n + team]` is that team's 0-based place in the table (its
  *   seed, when under `field`), `champ[run]` the champion's team index (-1 with
@@ -617,6 +640,20 @@ export function simulateSeason({
     }
   }
 
+  // ESPN'S OWN SEEDS AND GAMES (`playoff.seeds`, `playoff.real`). `rankOf` is
+  // null unless the table is settled and ESPN placed every team.
+  let rankOf = null;
+  const given = playoff && !gameCount && !skipped && Array.isArray(playoff.seeds) ? playoff.seeds : null;
+  if (given && given.length === n && ids.every((id) => given.includes(id))) {
+    rankOf = ids.map((id) => given.indexOf(id));
+    if (bracket) bracket.meta.seedsFrom = playoff.seedsFrom || 'espn';
+  }
+  const real = bracket && Array.isArray(playoff.real)
+    ? Array.from({ length: bracket.rounds }, (_, r) => (playoff.real[r] || [])
+      .filter(([a, b]) => index.has(a) && index.has(b))
+      .map(([a, b]) => [index.get(a), index.get(b)]))
+    : null;
+
   // WHAT EACH RUN CAME TO (`record`). Three small typed arrays, filled as the
   // run goes; nothing is counted from them here.
   const rec = record ? {
@@ -668,7 +705,9 @@ export function simulateSeason({
     // PLAYOFF SEEDING rule (ESPN: "Playoff Seeding Tie Breaker: Total Points
     // For"), so the seeds below are this same order read from the top, not a
     // second notion of who finished above whom.
-    order.sort((x, y) => (wins[y] - wins[x]) || (pf[y] - pf[x]));
+    // Once ESPN has seeded the teams itself, its order is the order.
+    if (rankOf !== null) order.sort((x, y) => rankOf[x] - rankOf[y]);
+    else order.sort((x, y) => (wins[y] - wins[x]) || (pf[y] - pf[x]));
     for (let place = 0; place < n; place++) tableCounts[order[place]][place] += 1;
     for (let i = 0; i < n; i++) winTotals[i] += wins[i];
     if (rec !== null) for (let place = 0; place < n; place++) rec.place[r * n + order[place]] = place;
@@ -697,6 +736,7 @@ export function simulateSeason({
       for (let round = 0; round < bracket.rounds; round++) {
         const mean = bracket.roundMean[round];
         const beaten = roundLosers[round];
+        if (real !== null) seatReal(alive.subarray(0, width), real[round]);
         for (let i = 0; i < width; i += 2) {
           const a = alive[i];
           const b = alive[i + 1];
@@ -878,6 +918,8 @@ export function simulateSeason({
       champ: rec.champ,
       homeWon: rec.homeWon,
     };
+    // The games ESPN lists, per round, as team ids (`seatReal`).
+    if (real !== null) out.record.real = real.map((pairs) => pairs.map(([a, b]) => [ids[a], ids[b]]));
   }
   return out;
 }

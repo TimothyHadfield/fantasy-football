@@ -44,6 +44,7 @@ import { INJURY_RANK, healthy, injuryLabel, injuryClass } from './injury.js';
 // one column of the same kind of number, across the same ten squads, in the
 // same week.
 import { heatScale, heatOf, heatStanding, heatMarkHtml, describeHeat, ordinal } from './heat.js';
+import { countWord } from './count-words.js';
 // THE PREVIEWS (Tim, 2026-10-08: "a bad preview is any player reference in the
 // home section"). A player's name opens the classic player card, built from the
 // weeks this page already holds; a number opens a stat card of the parts it is
@@ -2473,11 +2474,16 @@ function renderBench(m) {
     return pop(spec);
   };
 
+  // How many the league starts: the fullest lineup of the week (an empty spot
+  // leaves one squad a man short, never the whole league).
+  const spots = Math.max(0, ...m.bench.map((r) => r.squad?.starters?.length || 0));
+  const rightCount = spots ? countWord(spots) : 'lineup';
+
   const rows = m.bench
     .map((r) => {
       const miss = r.miss
         ? `${who(r.miss.benched)} over ${who(r.miss.started)}`
-        : '<span class="muted">started the right nine</span>';
+        : `<span class="muted">started the right ${rightCount}</span>`;
       return `<tr${r.id === m.teamId ? ' class="me"' : ''}>
           <td class="name wrap"${pop(teamSpec(m, r.id))}>${esc(r.name)}</td>
           ${numCell(r.started, { scale: heatStarted, card: startedCard(r) })}
@@ -2523,7 +2529,7 @@ function renderBench(m) {
     // the method, the same split the Stats page uses.
     (heatStarted
       ? `<strong>The colours.</strong> ${describeHeat(heatStarted, {
-        what: 'what the other nine squads started with that week',
+        what: `what the other ${countWord(m.teamCount - 1)} squads started with that week`,
         high: 'a big week', low: 'a poor one',
       })} <strong>Bench</strong> is not shaded because a big bench is depth, and byes, as ` +
         'often as it is a mistake — neither direction is reliably good. <strong>Cost</strong> ' +

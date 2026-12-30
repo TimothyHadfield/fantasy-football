@@ -1315,6 +1315,9 @@ export function parseLeague(raw) {
     ...teamIdentity(t, names),
     abbrev: t.abbrev || '',
     owners: t.owners || [],
+    // ESPN's own place for the team, by the league's own tie-break and
+    // divisions. Once the regular season is over it IS the playoff seed.
+    seed: Number.isFinite(t.playoffSeed) && t.playoffSeed > 0 ? t.playoffSeed : null,
     roster: (t.roster?.entries || []).map((e) => ({
       playerId: e.playerId,
       lineupSlotId: e.lineupSlotId,

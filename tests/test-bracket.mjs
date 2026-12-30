@@ -16,6 +16,7 @@
 
 import { simulateSeason, winProbability, bracketSeeds } from '../js/forecast.js';
 import * as bracket from '../js/bracket.js';
+import { readFileSync } from 'node:fs';
 
 let pass = 0, fail = 0;
 const ok = (cond, msg, extra = '') => {
@@ -421,6 +422,76 @@ for (const m of rv.rounds[0].matches) {
   const g = bracket.seedGuide(res, 1);
   ok(g.rows.length === 5, 'four seeds and missing in the guide');
   ok(bracket.bracketView(simulateSeason({ ...inputs, playoff: null, runs: 100, seed: 1 })) === null, 'no bracket in the simulation, no view');
+}
+
+// ------------------------------- ESPN's own seeds and games (a real December)
+//
+// League 1241838 as ESPN had it on 2026-12-30, week 17 to come. Teams 8 and 10
+// both finished 9-5; the league breaks that head to head, so ESPN seeds 8
+// first though 10 scored 125 more. The site seeded by points, so its
+// semi-finals were pairs that never met, neither result locked, and team 8,
+// beaten in its semi-final, was drawn in the final (a new-user test).
+{
+  const raw = JSON.parse(readFileSync(new URL('./fixtures/playoffs-1241838-2026-wk17.json', import.meta.url), 'utf8'));
+  const mem = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)),
+    removeItem: (k) => mem.delete(k), key: (i) => [...mem.keys()][i] ?? null, get length() { return mem.size; },
+  };
+  globalThis.fetch = async (url) => {
+    if (!/leagues\/|leagueHistory/.test(String(url))) throw new Error(`no network: ${url}`);
+    return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => raw, text: async () => JSON.stringify(raw) };
+  };
+  const capture = await import('../js/capture.js');
+  const season = await import('../js/season.js');
+  const home = await import('../js/home-playoffs.js');
+  (await import('../js/espn.js')).configure({ leagueId: '1241838', season: 2026 });
+  const schedule = await season.fetchSchedule({ settle: false });
+  const build = (sched) => {
+    const data = capture.normalizeSchedule(sched, { isDemo: false });
+    // The last week is the only one still to play, so the only one projected.
+    const wk17 = new Map([[17, new Map(data.teams.map((t) => [t.id, 120 + (t.id % 4)]))]]);
+    const league = capture.simulationInputs({
+      data, isRemaining: (g) => capture.gameState(g) !== 'final', proj: wk17, sigma: 24,
+    });
+    const locks = bracket.locksFrom(data.playoffGames, league.playoff.weeks);
+    const sim = bracket.runBracket(league, { runs: 4000, seed: SEED, locks });
+    return { data, proj: wk17, league, sim, view: bracket.bracketView(sim, {}, locks) };
+  };
+  const pairsOf = (r) => r.matches.filter((m) => !m.bye).map((m) => [m.a.teamId, m.b.teamId].sort((a, b) => a - b).join('v')).sort();
+  const check = (label, sched) => {
+    const { data, proj, league, sim, view } = build(sched);
+    same(league.playoff.weeks, [15, 16, 17], `${label}: three rounds, weeks 15 to 17`);
+    same(view.rounds.map(pairsOf), [['2v3', '6v7'], ['2v10', '6v8'], ['6v10']], `${label}: every round is ESPN's own games`);
+    ok(view.rounds[0].matches.concat(view.rounds[1].matches).every((m) => m.bye || m.locked), `${label}: every game already played is locked on its result`);
+    same(view.rounds[1].matches.map((m) => m.winner).sort((a, b) => a - b), [6, 10], `${label}: the teams going on are the ones that won`);
+    ok(rowOf(sim, 8).pTitle === 0 && rowOf(sim, 8).pFinal === 0, `${label}: the beaten semi-finalist has no title chance and no final`, `${rowOf(sim, 8).pTitle} ${rowOf(sim, 8).pFinal}`);
+    ok(rowOf(sim, 6).pFinal === 1 && rowOf(sim, 10).pFinal === 1, `${label}: the finalists are in the final for certain`);
+    close(rowOf(sim, 6).pTitle + rowOf(sim, 10).pTitle, 1, 1e-9, `${label}: one of the two wins the title`);
+    same(teamIds.filter((id) => rowOf(sim, id).pBye === 1).sort((a, b) => a - b), [8, 10], `${label}: the byes are ESPN's`);
+    // Home's playoff box, off the same run.
+    const lead = home.playoffLead({ data, inputs: league, proj, teamId: 6, runs: 4000, seed: SEED });
+    ok(lead && lead.agrees === true && lead.me === 'playing' && lead.mine.b.id === 10, `${label}: Home draws the same final and agrees with the bracket`, JSON.stringify(lead && [lead.agrees, lead.me]));
+    ok(lead && lead.title === rowOf(sim, 6).pTitle, `${label}: and quotes the same title chance`);
+    const beaten = home.playoffLead({ data, inputs: league, proj, teamId: 8, runs: 4000, seed: SEED });
+    ok(beaten && !beaten.title, `${label}: Home gives the beaten team no title chance`, JSON.stringify(beaten && [beaten.me, beaten.title]));
+    return { view, league };
+  };
+  const espnOrder = raw.teams.slice().sort((a, b) => a.playoffSeed - b.playoffSeed).map((t) => t.id);
+  const live = check('ESPN', schedule);
+  same(live.view.seeds.slice(0, 6).map((s) => s.teamId), espnOrder.slice(0, 6), 'the seeds are ESPN’s');
+  // A copy synced before the site kept ESPN's seeds: read off the games.
+  const older = { ...schedule, teams: schedule.teams.map((t) => { const { seed: gone, ...rest } = t; return rest; }) };
+  check('OLDER COPY', older);
+  // The cache key moves with them, so a repaint cannot keep the old bracket.
+  ok(JSON.stringify(live.league.keyParts) !== JSON.stringify(build({ ...older, playoffGames: [] }).league.keyParts), 'the seeds and games are in the cache key');
+  // Not while the season is still being played: ESPN's order today is no seed.
+  const wk14 = { ...schedule, playoffGames: [], games: schedule.games.map((g) => (g.week === 14 ? { ...g, played: false, winner: null, homeScore: 0, awayScore: 0 } : g)) };
+  delete wk14.byWeek;
+  const mid = capture.simulationInputs({
+    data: capture.normalizeSchedule(wk14, { isDemo: false }), isRemaining: (g) => capture.gameState(g) !== 'final', proj: null, sigma: 24,
+  });
+  ok(mid.games.length === 5 && !('seeds' in mid.playoff) && !('real' in mid.playoff), 'a season still being played is seeded by the simulation, as before');
 }
 
 console.log(fail ? `${pass} passed, ${fail} failed` : `All ${pass} assertions passed`);

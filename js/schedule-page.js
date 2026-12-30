@@ -56,6 +56,7 @@ import { describeFloors } from './floor.js';
 // these ten numbers even the same kind of thing" are genuinely hard questions
 // and the answers are not guessable from the column headings.
 import { heatScale, heatOf, heatMarkHtml, describeHeat } from './heat.js';
+import { countWord } from './count-words.js';
 import { enableSort, resort } from './sortable.js';
 import { savedConfig, onConnection } from './connection.js';
 import { scope } from './prefs.js';
@@ -3895,12 +3896,12 @@ function paintSimulation(sim, inputs) {
   // on screen.
   const simExample = heatCols.place
     ? describeHeat(heatCols.place, {
-      what: 'where the other nine teams finish', unit: false,
+      what: `where the other ${countWord(state.data.teams.length - 1)} teams finish`, unit: false,
       high: 'finishing higher', low: 'finishing lower',
     })
     : heatCols.wins
       ? describeHeat(heatCols.wins, {
-        what: 'the wins the other nine teams are projected', unit: false,
+        what: `the wins the other ${countWord(state.data.teams.length - 1)} teams are projected`, unit: false,
         high: 'more wins', low: 'fewer',
       })
       : '';

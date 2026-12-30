@@ -11,6 +11,7 @@
 import * as espn from './espn.js';
 import * as bridge from './bridge.js';
 import { savedConfig, onConnection } from './connection.js';
+import { parseLeagueId, NOT_A_LEAGUE } from './league-id.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -59,9 +60,11 @@ onConnection((conn) => {
 // -------------------------------------------------------------------- probing
 
 async function check() {
-  const leagueId = $('leagueId').value.trim();
+  const typed = $('leagueId').value.trim();
   const season = Number($('season').value.trim());
-  if (!leagueId) { setStatus('Enter a league ID.', 'err'); return; }
+  if (!typed) { setStatus('Enter a league ID.', 'err'); return; }
+  const leagueId = parseLeagueId(typed);
+  if (!leagueId) { setStatus(NOT_A_LEAGUE, 'err'); return; }
 
   espn.configure({ leagueId, season });
 

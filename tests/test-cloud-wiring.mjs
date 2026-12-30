@@ -815,8 +815,96 @@ SCENARIOS['page-plain'] = async () => {
   ok('and the main menu’s list is not written by a browser that connected to nothing', !store.saved.has('ff.leagues'));
 };
 
-// -------------------------------------------------------------- desktop-sync
+// ---------------------------------------------------------------- connect-box
 //
+// The bar as somebody new meets it (a new-user test, 2026-12-30): a league
+// LINK pasted into the box was sent to ESPN whole, whose refusal read as "this
+// league is private" for a public one; the sign-in sentence sat after "try your
+// ID:", between the words and the field they lead to; and the line went on
+// saying "pick your team" once a team was picked.
+
+SCENARIOS['connect-box'] = async () => {
+  const cloud = await import(moduleUrl('js/cloud.js'));
+  cloud.configure({ transport: makeFake({ user: null }) });
+  const { document, store } = await bootPage('index.html', { espnScale: LIVE });
+  const $ = (id) => document.getElementById(id);
+  const said = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
+  const click = (el) => el.dispatchEvent(new globalThis.Event('click', { bubbles: true }));
+  const type = async (text) => {
+    $('connLeague').value = text;
+    $('connLeague').dispatchEvent(new globalThis.Event('input', { bubbles: true }));
+    click($('connSync'));
+    // Past the wait for an extension that is not there, and the read after it.
+    await new Promise((r) => setTimeout(r, 2000));
+  };
+
+  const lead = () => said(document.querySelector('.conn-main'));
+  ok('LAPTOP: the sign-in sentence is there', /sign in below to read the copy it sent\./.test(lead()), lead());
+  ok('LAPTOP: the sentence before the field is the one that leads into it', /enter the ID of a public one:$/.test(lead()), lead());
+
+  const asked = store.espnCalls.length;
+  await type('Tim and friends');
+  eq(said(document.querySelector('.conn-err')), 'Enter a league ID or ESPN link.', 'words that are not an ID are said to be that');
+  eq(store.espnCalls.length, asked, 'and ESPN is not asked about them');
+  ok('nor is anything saved', !store.saved.has('ff.connection'), store.saved.get('ff.connection'));
+
+  // The phone's sentence, drawn by the next change of state.
+  const mouse = globalThis.matchMedia;
+  globalThis.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
+  await type('');
+  ok('PHONE: the sign-in sentence is there', /sign in below to read the copy it sent\./.test(lead()), lead());
+  ok('PHONE: the sentence before the field is the one that leads into it', /try your ID:$/.test(lead()), lead());
+  eq(said(document.querySelector('.conn-err')), 'Enter your league ID.', 'an empty box still asks for the ID');
+  globalThis.matchMedia = mouse;
+
+  await type('https://fantasy.espn.com/football/league?leagueId=1241838&seasonId=2026');
+  const leagueReads = store.espnCalls.slice(asked).filter((u) => /\/leagues\//.test(u));
+  ok('A PASTED LINK: ESPN is asked for the league in it',
+    leagueReads.length > 0 && leagueReads.every((u) => /\/leagues\/1241838(\?|$)/.test(u)), leagueReads[0]);
+  eq(JSON.parse(store.saved.get('ff.connection') || '{}').leagueId, '1241838', 'and the ID is what is saved');
+  ok('it connected, with no error', !document.querySelector('.conn-err') && said($('connBar')).includes(LIVE.name), said($('connBar')));
+
+  const line = () => said(document.querySelector('.conn-state'));
+  eq(line(), 'Live · pick your team', 'with no team chosen the line asks for one');
+  const team = $('connTeam');
+  team.value = '2';
+  team.dispatchEvent(new globalThis.Event('change', { bubbles: true }));
+  eq(JSON.parse(store.saved.get('ff.connection')).teamId, 2, 'the team is saved');
+  eq(line(), 'Live', 'A TEAM PICKED: the line stops asking');
+  ok('and the list was not rebuilt under the finger', $('connTeam') === team);
+};
+
+// ------------------------------------------------------------- stats-reading
+//
+// Two Stats panels said "The weekly lineups could not be read" for as long as
+// the read took, because they were painted before it began (the same new-user
+// test). ESPN's answer for the week still to play is held back here.
+
+SCENARIOS['stats-reading'] = async () => {
+  const cloud = await import(moduleUrl('js/cloud.js'));
+  cloud.configure({ apiKey: '', authDomain: '', projectId: '', appId: '', ownerUid: '' });
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const { document } = await bootPage('stats.html', {
+    prefs: { 'stats.source': 'live' },
+    connection: { leagueId: '1241838', season: SEASON, teamId: null },
+    espnScale: LIVE,
+    fetchWith: (inner) => async (url, opts) => {
+      if (/mRoster/.test(url) && /scoringPeriodId=3/.test(url)) await held;
+      return inner(url, opts);
+    },
+    waitMs: 3000,
+  });
+  const msgs = () => ['winMsg', 'paMsg'].map((id) => {
+    const el = document.getElementById(id);
+    return el.hasAttribute('hidden') ? '' : el.textContent.replace(/\s+/g, ' ').trim();
+  });
+  ok('the league is on screen', /Live League/.test(document.getElementById('pageSub').textContent), document.getElementById('pageSub').textContent);
+  eq(msgs().join(' | '), 'Reading the weekly lineups… | Reading the weekly lineups…', 'WHILE IT READS: both panels say it is being read');
+  release();
+  await new Promise((r) => setTimeout(r, 1500));
+  ok('AFTER: neither says it is reading or could not be read', !msgs().some((m) => /Reading|could not/.test(m)), msgs().join(' | '));
+};
 // The other end of the wire: the machine WITH the extension, publishing
 // unasked. This is the half that has to happen by itself — Tim opening the
 // site on his computer is the only event that refreshes what his phone sees,
@@ -1344,7 +1432,7 @@ SCENARIOS['account-phone'] = async () => {
 // not <select>.value, the table conveniences, or a window location. See
 // tests/README.md for the two gotchas.
 
-async function bootPage(page, { prefs = null, connection = null, espnScale = null, cloudRecord = null, withBridge = null, waitMs = 2200, extra = null } = {}) {
+async function bootPage(page, { prefs = null, connection = null, espnScale = null, cloudRecord = null, withBridge = null, waitMs = 2200, extra = null, fetchWith = null } = {}) {
   const { parseHTML } = await import('linkedom');
   const html = readFileSync(repoFile(page), 'utf8');
   const { window, document } = parseHTML(html);
@@ -1405,6 +1493,7 @@ async function bootPage(page, { prefs = null, connection = null, espnScale = nul
   const espnCalls = espnScale
     ? installFetch(espnScale.scale, espnScale.name)
     : (() => { const c = []; globalThis.fetch = async (u) => { c.push(String(u)); throw new Error(`unexpected network call: ${u}`); }; return c; })();
+  if (fetchWith) globalThis.fetch = fetchWith(globalThis.fetch);
 
   // js/bridge.js decides at import whether there is a window at all, and in
   // these scenarios its first import is below — so the extension has to be

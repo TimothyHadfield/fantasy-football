@@ -39,6 +39,7 @@ import {
 import {
   heatScale, heatOf, heatMarkHtml, describeHeat, describeHeatPerColumn, heatStanding, ordinal,
 } from './heat.js';
+import { countWord } from './count-words.js';
 // ROSTER STRENGTH AND FUTURE PROJ DIFF (Tim, 2026-10-08): a squad's best-lineup
 // week, the very arithmetic the Analysis page's Weekly totals are made of.
 import { lineupWeekTotals, futureAverages, futureDiffs } from './lineup-avg.js';
@@ -611,7 +612,7 @@ function renderMainTable() {
     // scale the table was drawn with, so the two can never drift.
     heatAvg
       ? `<strong>Avg:</strong> ${describeHeat(heatAvg, {
-        what: 'what the other nine teams average a week',
+        what: `what the other ${countWord(s.teams.length - 1)} teams average a week`,
         high: 'scoring more than the league', low: 'scoring less',
       })}`
       : 'Nothing is coloured yet: a scale needs at least two teams with a number in the ' +
@@ -623,13 +624,13 @@ function renderMainTable() {
       : '',
     heatFA
       ? `<strong>F&minus;A:</strong> ${describeHeat(heatFA, {
-        what: 'the margins the other nine teams are winning or losing by',
+        what: `the margins the other ${countWord(s.teams.length - 1)} teams are winning or losing by`,
         high: 'winning by more', low: 'losing by more',
       })}`
       : '',
     heatLuckWk
       ? `<strong>Luck/wk:</strong> ${describeHeat(heatLuckWk, {
-        what: 'how far the other nine teams are landing from their own projections',
+        what: `how far the other ${countWord(s.teams.length - 1)} teams are landing from their own projections`,
         high: 'beating the projection', low: 'falling short of it',
       })}`
       : '',
@@ -2571,6 +2572,15 @@ function renderAccuracy() {
 // made from the first render's own rows showed the sample league over a real one.
 let winRows = [];
 
+/**
+ * Is the weekly-lineups read still to finish? True before it has started too:
+ * these panels are painted once before the read begins, and said "could not be
+ * read" for the whole of it. A read that is over leaves `state.oppProj`, its
+ * answer or its error, so only then is "could not be read" true.
+ */
+const lineupsToCome = (key) => Boolean(key) &&
+  (state.oppPending === key || !(state.oppProj && state.oppProj.key === key));
+
 function renderWinSources() {
   const table = $('winTable');
   if (!table) return;
@@ -2587,7 +2597,7 @@ function renderWinSources() {
   const weeksOf = (list) => `${list.length === 1 ? 'Week' : 'Weeks'} ${list.join(', ')}`;
   const msg = !any
     ? (noGames() || (over && !over.some((w) => s.weekNumbers.includes(w))) ? 'No finished week yet.'
-      : state.oppPending === key ? 'Reading the weekly lineups…' : 'The weekly lineups could not be read.')
+      : lineupsToCome(key) ? 'Reading the weekly lineups…' : 'The weekly lineups could not be read.')
     : out.left.length ? `${weeksOf(out.left)} left out: lineups not read.` : '';
   $('winMsg').textContent = msg;
   setHidden($('winMsg'), !msg);
@@ -2752,7 +2762,7 @@ function renderProjAccuracy() {
   drawProjAccuracy({
     held: here(state.weekTeams) ? state.weekTeams.map : null,
     weeks: noGames() ? [] : s.isDemo ? s.weekNumbers : here(state.sched) ? state.sched.over : null,
-    reading: state.oppPending === key,
+    reading: lineupsToCome(key),
     demo: Boolean(s.isDemo),
     byes: state.byes,
   });
@@ -3824,7 +3834,7 @@ function renderWeeklyTable() {
       : 'Margin is your score minus your opponent’s, so the league row would be zero ' +
         'every week by construction and is left out. The colours are unaffected — they are ' +
         'measured from each week’s own ten values, not from the league row.',
-    describeHeatPerColumn({ group: 'week', what: 'what the other nine teams did' }),
+    describeHeatPerColumn({ group: 'week', what: `what the other ${countWord(state.stats.teams.length - 1)} teams did` }),
     part === null
       ? ''
       : `Week ${part} is still being played. A matchup is counted as soon as every starter ` +

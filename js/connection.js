@@ -15,6 +15,7 @@ import * as projHistory from './proj-history.js';
 import * as leagues from './leagues.js';
 import * as assumedTrade from './assumed-trade.js';
 import { configure, fetchLeague, AuthError } from './espn.js';
+import { parseLeagueId, NOT_A_LEAGUE } from './league-id.js';
 
 const KEY = 'ff.connection';
 // index.html and the data pages predate this bar and speak this key.
@@ -510,6 +511,16 @@ async function connect({ again = false } = {}) {
     render();
     return;
   }
+  // A pasted ESPN address is read for its league. Anything else that is not an
+  // ID is said to be that, rather than asked of ESPN: the refusal read as "this
+  // league is private" for a league anyone can see (a new-user test).
+  const leagueId = parseLeagueId(state.leagueId);
+  if (!leagueId) {
+    state.error = NOT_A_LEAGUE;
+    render();
+    return;
+  }
+  state.leagueId = leagueId;
   state.busy = true;
   state.error = '';
   render();
@@ -1460,11 +1471,6 @@ function render() {
     // ESPN's cookies are third-party from github.io and a page cannot set the
     // Cookie header. That is a browser wall, not a layout problem.
     const phone = coarsePointer();
-    const advice = phone
-      ? 'A phone cannot install the bridge extension, so a <strong>private</strong> league ' +
-        'has to be read on your computer. A public league works here &mdash; try your ID:'
-      : 'Showing demo data. Install the Fantasy Football Bridge extension to read a ' +
-        'private league, or enter the ID of a public one:';
     // And the third thing that can be true, which is new: his computer may
     // already have published this league. That is the one route to a private
     // league on a phone, so it is worth a sentence — but only once we know he
@@ -1472,8 +1478,15 @@ function render() {
     const cloudLine = cloud.isConfigured() && state.cloudKnown && !state.cloudUser
       ? ' If you have already opened the site on your computer, sign in below to read the copy it sent.'
       : '';
+    // It goes BEFORE the sentence that ends in a colon: that one leads into the
+    // field, and nothing may come between them.
+    const advice = phone
+      ? 'A phone cannot install the bridge extension, so a <strong>private</strong> league ' +
+        `has to be read on your computer.${cloudLine} A public league works here &mdash; try your ID:`
+      : `Showing demo data.${cloudLine} Install the Fantasy Football Bridge extension to read a ` +
+        'private league, or enter the ID of a public one:';
     body = `
-      <span class="conn-main"><strong>Not connected.</strong> ${advice}${cloudLine}</span>
+      <span class="conn-main"><strong>Not connected.</strong> ${advice}</span>
       <input id="connLeague" class="conn-input" inputmode="numeric" placeholder="League ID"
              value="${esc(state.leagueId)}">
       <button type="button" id="connSync" class="conn-btn">${state.busy ? 'Connecting…' : 'Connect'}</button>
@@ -1541,6 +1554,14 @@ function render() {
       save();
       noteLeague();
       rememberProfile();
+      // The line said "pick your team" until now. Its words only: a rebuild
+      // would take the list from under the finger that is on it.
+      const said = el.querySelector('.conn-state');
+      const now = lineView({ connected, synced, stale, direct });
+      if (said && now.state) {
+        said.textContent = now.state;
+        said.className = `conn-state${now.loud ? ' is-loud' : ''}`;
+      }
       document.dispatchEvent(new CustomEvent('ff:connection', { detail: currentConnection() }));
     });
   }
