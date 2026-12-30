@@ -73,7 +73,7 @@ import { stdev } from './stats.js';
 // to print in a sentence. The season sheet prints its nine pairs under the
 // table instead (`seasonBars`), which is the same promise kept table-shaped.
 import { heatScale, heatOf, heatMarkHtml, describeHeatPerColumn } from './heat.js';
-import { countWord } from './count-words.js';
+import { countWord, othersOf } from './count-words.js';
 // THE STAT CARD AND THE SITE'S DEEP LINKS (Tim, 2026-10-08): "If the user is
 // curious about a number or it's breakdown … they should be able to hover over
 // it and show a preview. … build any connectors by clicking on the preview."
@@ -2224,7 +2224,7 @@ function renderOverviewNote(grid) {
     // than just describing the colours.
     parts.push(
       `<strong>Green is a better number than the other squads have and red is a worse one</strong>. ` +
-      describeHeatPerColumn({ group: 'column', what: `the other ${countWord(state.data.teams.length - 1)} squads` })
+      describeHeatPerColumn({ group: 'column', what: `the other ${othersOf(state.data)}squads` })
     );
 
     parts.push(
@@ -2295,7 +2295,7 @@ function renderOverviewNote(grid) {
   parts.push(
     `<strong>Green is a better number than the other squads have in that column this week and red ` +
     `is a worse one</strong>. ` +
-    describeHeatPerColumn({ group: 'column', what: `the other ${countWord(state.data.teams.length - 1)} squads` })
+    describeHeatPerColumn({ group: 'column', what: `the other ${othersOf(state.data)}squads` })
   );
 
   parts.push(
@@ -5207,7 +5207,7 @@ function renderSeasonNote(weeks, rows, bars, avgScales) {
   parts.push(
     `<strong>The Avg column is on its own scale</strong>, and it is not the one the week cells ` +
     `beside it use. A week cell is measured against every squad’s every week at that slot; an Avg ` +
-    `is measured against <strong>the other ${countWord(state.data.teams.length - 1)} squads’ Avg at the same slot</strong>` +
+    `is measured against <strong>the other ${othersOf(state.data)}squads’ Avg at the same slot</strong>` +
     (historyWeeks(weeks).size
       ? `. It has to be a `
       : ` — which is the very number the all-teams grid at the top of the page shows for each of ` +
@@ -5221,10 +5221,10 @@ function renderSeasonNote(weeks, rows, bars, avgScales) {
 
   parts.push(
     `<strong>The Starting lineup band is coloured per WEEK COLUMN</strong>: this squad’s week-9 ` +
-    `total against the other ${countWord(state.data.teams.length - 1)} squads’ week-9 totals, and never across the season. A week the ` +
+    `total against the other ${othersOf(state.data)}squads’ week-9 totals, and never across the season. A week the ` +
     `whole league is quiet in — a heavy bye week — is not a bad week for everybody, and one scale ` +
     `across the row would draw it as a red stripe down every squad’s sheet. Its <strong>Avg</strong> ` +
-    `is measured against the other ${countWord(state.data.teams.length - 1)} squads’ lineup averages` +
+    `is measured against the other ${othersOf(state.data)}squads’ lineup averages` +
     (historyWeeks(weeks).size ? '.' : ', which is the Total on the grid above.')
   );
 

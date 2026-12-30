@@ -39,7 +39,7 @@ import {
 import {
   heatScale, heatOf, heatMarkHtml, describeHeat, describeHeatPerColumn, heatStanding, ordinal,
 } from './heat.js';
-import { countWord } from './count-words.js';
+import { othersOf } from './count-words.js';
 // ROSTER STRENGTH AND FUTURE PROJ DIFF (Tim, 2026-10-08): a squad's best-lineup
 // week, the very arithmetic the Analysis page's Weekly totals are made of.
 import { lineupWeekTotals, futureAverages, futureDiffs } from './lineup-avg.js';
@@ -612,7 +612,7 @@ function renderMainTable() {
     // scale the table was drawn with, so the two can never drift.
     heatAvg
       ? `<strong>Avg:</strong> ${describeHeat(heatAvg, {
-        what: `what the other ${countWord(s.teams.length - 1)} teams average a week`,
+        what: `what the other ${othersOf(s)}teams average a week`,
         high: 'scoring more than the league', low: 'scoring less',
       })}`
       : 'Nothing is coloured yet: a scale needs at least two teams with a number in the ' +
@@ -624,13 +624,13 @@ function renderMainTable() {
       : '',
     heatFA
       ? `<strong>F&minus;A:</strong> ${describeHeat(heatFA, {
-        what: `the margins the other ${countWord(s.teams.length - 1)} teams are winning or losing by`,
+        what: `the margins the other ${othersOf(s)}teams are winning or losing by`,
         high: 'winning by more', low: 'losing by more',
       })}`
       : '',
     heatLuckWk
       ? `<strong>Luck/wk:</strong> ${describeHeat(heatLuckWk, {
-        what: `how far the other ${countWord(s.teams.length - 1)} teams are landing from their own projections`,
+        what: `how far the other ${othersOf(s)}teams are landing from their own projections`,
         high: 'beating the projection', low: 'falling short of it',
       })}`
       : '',
@@ -3834,7 +3834,7 @@ function renderWeeklyTable() {
       : 'Margin is your score minus your opponent’s, so the league row would be zero ' +
         'every week by construction and is left out. The colours are unaffected — they are ' +
         'measured from each week’s own ten values, not from the league row.',
-    describeHeatPerColumn({ group: 'week', what: `what the other ${countWord(state.stats.teams.length - 1)} teams did` }),
+    describeHeatPerColumn({ group: 'week', what: `what the other ${othersOf(state.stats)}teams did` }),
     part === null
       ? ''
       : `Week ${part} is still being played. A matchup is counted as soon as every starter ` +
