@@ -3,9 +3,9 @@
 Live: https://timothyhadfield.github.io/fantasy-football/ · Repo: https://github.com/TimothyHadfield/fantasy-football
 
 ## START HERE
-_Last updated 2026-12-15 ~21:40 (checkpoint after the evening's manager wave; its five builders are done, nothing is in flight). For Claude only; Tim doesn't read this. Catch-up authorizes nothing: only "Authorized next steps" below is approved work._
+_Last updated 2026-12-30 (new-user bug fixes); last full checkpoint 2026-12-15. Nothing is in flight. For Claude only; Tim doesn't read this. Catch-up authorizes nothing: only "Authorized next steps" below is approved work._
 1. Read this file, then the last entries of `chat.md`.
-2. **Live = `main` at 9a87614** (measured 12-15 ~21:20: `tests` run 49713364323 green on all five shards + its deploy job; `js/usage.js`, `js/home-page.js`, `js/draft-world.js`, `season-review.html` byte-equal on the live site by curl). The OneDrive checkout lags: `git fetch`, branch from `origin/main`. Leave the untracked `test-cloud-wiring.mjs`, `waivers-page.js`, `js/bots.js`, `tests/baseline-ai.js`, `$p/` there (not ours; stray files from other sessions).
+2. **Live = newest `main`** (each page carries its commit in `<meta name="build">`, stamped at deploy). The OneDrive checkout lags: `git fetch`, branch from `origin/main`. Leave the untracked `test-cloud-wiring.mjs`, `waivers-page.js`, `js/bots.js`, `tests/baseline-ai.js`, `$p/` there (not ours; stray files from other sessions).
 3. Nothing is ever deleted; old detail is in `docs/archive/`. This file before the 12-15 trim, byte-identical: **`docs/archive/progress-2026-12-15.md`** (every Status line in full: ids, suites, measurements; each 12-15 builder's own Open and NOT verified lines). Before that: `progress-2026-12-03.md` (redesign wave, 12-01 pause notes), `progress-2026-11-30.md` ("trims" 3–10), `progress-2026-10-28.md` (Status 10-16 → 10-26), `progress-2026-10-16.md`, `progress-2026-10-15b.md` (Phase 2–4), `progress-2026-10-15.md` (Decisions D1–D16), `progress-2026-10-09.md`, `progress-2026-10-06.md` (per-feature paragraphs with data shapes: read the matching one before touching a feature), `progress-2026-10-02.md`, `progress-2026-09-21.md` (the old 250 KB PROGRESS), `handoff-2026-09-21.md` (rules 1–18 in full). Queues: `AUDIT.md`, `docs/trade-rework-plan.md` (4 and 6 not built).
 
 Read-before-touching (sections of `docs/archive/progress-2026-09-21.md` unless noted):
@@ -28,8 +28,13 @@ Read-before-touching (sections of `docs/archive/progress-2026-09-21.md` unless n
 Tim, 2026-09-21: "I basically want to keep working on big improvements in the display, formating, and calculation system with the cite. Something I want to get down really well is the Trading system. I want the cite to offer virtually the perfect trade to the user."
 Since 2026-09-29 he sends one concrete feature ask at a time. Tim, 2026-12-15: "One thing is fantasy the regular season ended so we could do some stuff with that." No job is in flight; the next thing he sees should be the list under "Open for Tim".
 
-## Status (all on `main`, live at 9a87614)
+## Status (all on `main`, live)
 Short lines, newest first. Full text (Tim's words, method, ids, suites, measurements): `docs/archive/progress-2026-12-15.md`.
+
+**New-user bugs 2026-12-30** (list: `manager-data/new-user-test-2026-12.md` at the Code Projects root):
+- Finished playoff rounds seat ESPN's own winners and seeds, on the bracket, Home and the odds (`playoffSeeds`/`realBracket` in `js/capture.js`, `seatReal` in `js/forecast.js`); unplayed rounds are simulated as before.
+- Every league box takes an ID or a pasted ESPN link (`js/league-id.js`). "Pick your team" goes away on picking. Stats says "could not be read" only once a read has ended. "right nine" etc. follow the league's lineup size (`js/count-words.js`; '' while no league is read).
+- The "newer version" bar compares the build stamp, not only Last-Modified: GitHub's servers date one deploy 1–6 s apart (`js/site-status.js`; both workflows write the stamp).
 
 **Built 2026-12-15 (evening wave):**
 - **Season review (8e955a5; Tim's go: "Season review page: one page per manager … It can be sent as an image like Summary"):** `season-review.html`, fifth League link "Review". Manager picker + Send (`js/send-card.js`). Boxes: Season (six tiles + a bar a week), Draft, Best pickups, Trades, League awards. **No new formula:** pure `js/season-review.js` reads `luckThrough`, `missedPoints`, `fetchDecisionWorld`; regular season only. **Draft box + "Best draft" award (47b6012):** the Draft page's review moved, lines unchanged, into shared `js/draft-world.js` (`assembleDraft`, `demoDraftWorld`, `liveDraftWorld(cfg, {snakeOnly})`); `byeWeekOf` now in `js/bye-week.js`. Drafted / Perfect / +/− on "Best avg week", Best steal / Biggest miss; award = top Drafted figure; the perfect draft is searched in slices (about 3–8 s). Auction (1241838): one line, no award. Draft page proven unchanged (its three suites + demo figures byte-identical). test-season-review 105.
@@ -182,7 +187,7 @@ Full text of D1–D16 and every 2026-09-27 → 2026-10-07 decision: `docs/archiv
 - **Ended trades / Pending moves:** NO REAL ESPN pending or trade-history record ever seen; shapes from cwendt94/espn-api and dustinJ15/fantasy (cited in `js/pending.js`, `js/trade-outcome.js`).
 - **Draft:** Perfect draft and Draft room weeks on a real snake league or a draft in progress (1241838 is an auction; stub and demo only); 16 of 20 optima unproven; iPhone search speed; shared `optimalLineup` is not optimal in a league with both RB/WR and WR/TE slots (left alone).
 - **Saved-reading paths** (Summary Before week + Over time, Team value by week, Player analysis, Change in value): stub or seeded copies only; 1241838 holds no saved readings and no trades.
-- **Bracket + Team guide:** real playoff results stub-tested only; seeds after the regular season come from the sim, not ESPN; divisions, head-to-head tie-breaks and reseeding are not modelled.
+- **Bracket + Team guide:** since 12-30 finished rounds are tested on 1241838's real results (one league, 2026); divisions, head-to-head tie-breaks and reseeding are not modelled.
 - **Since / Synergy (12-01):** two real visits 6 h apart; Synergy's Backup line on a real synced copy.
 - **Trade:** the Them half of Chance and the This week column on a real league mid-week; no real ESPN trade/offer record in the past-trades table.
 - **Zero = base:** lineup trade engine and Proj-mode slot grids still use the positional floor, not the fill (on purpose). **IR return:** the Players trend-arrow note wording is stale.

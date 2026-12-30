@@ -41,3 +41,11 @@ Every entry from 2026-10-09 to the 2026-11-30 Draft room ones, and the five buil
 - **Built:** extension 0.7.1 (888e293): frame relay stops its poll when cut off; bridge replies "The extension was updated. Refresh this page to reconnect." instead of the raw error. 9668c80: test-autopilot + test-autopilot-worker pin the manifest version (0.7.0 → 0.7.1; CI had failed on that only).
 - **Verified how:** scratchpad vm harness with a dead `chrome.*` (old 5 throws / new 0); test-extension 384, bridge-lineup 99, espn-tabs 68, autopilot 250, autopilot-worker 338, autopilot-practice 119; CI `tests` green on 9668c80.
 - **Open:** not seen in Tim's real Chrome (he must reload the extension to get 0.7.1).
+
+## 2026-12-30 — bugs a new-user test found (builder, branch newuser-1230)
+- **Asked:** Tim to the manager: "proceede with your recommended picks of improvements"; the pick was to use each site like a new user and fix the clear bugs. Only the list's "Bugs"; its "For Tim" part is untouched.
+- **Cause:** (1) the bracket re-simulated finished playoff games and seeded ties its own way, so a knocked-out team stood in the final; (2) the connect box sent a pasted link to ESPN as if it were an ID and called the answer "private"; (3) the pick-your-team line was drawn once; (4) Stats read "nothing yet" as "failed"; (5) "nine" was typed into the text; (6) a sentence in the connect box was out of order; (7) the newer-version bar trusted Last-Modified, which GitHub's servers date 1–6 s apart for one deploy.
+- **Built:** PROGRESS.md "New-user bugs 2026-12-30". New `js/league-id.js`, `js/count-words.js`; fixture `tests/fixtures/playoffs-1241838-2026-wk17.json` (the public league's real results).
+- **Verified how:** seen failing on 35b6653: test-bracket 16, test-home 3, site-status 8, test-cloud-wiring's connect box and Stats. Then the full suite on GitHub, all five shards, before main.
+- **Trouble:** the first count-words change read `state.data.teams` with no league read and broke Analysis; text-audit caught it.
+- **Open:** the "pick your team" check was never seen failing on the old code. New or changed words for Tim: "Seeds are ESPN's own.", the reordered connect sentence, "Enter a league ID or ESPN link." in the connect box, Draft and debug. The same Last-Modified flaw is in the board-game kit, Smart Advisor and Estimator Quiz (told to the manager).
