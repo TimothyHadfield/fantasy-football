@@ -386,6 +386,9 @@
     "test-backup.mjs": {
       "assertions": 80
     },
+    "test-season-save.mjs": {
+      "assertions": 69
+    },
     "test-leagues.mjs": {
       "assertions": 140
     },

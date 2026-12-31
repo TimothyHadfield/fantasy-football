@@ -93,6 +93,7 @@ const SUITES = [
   ['owner-names.mjs', 'real names instead of team names: the ESPN members join'],
   ['test-snapshots.mjs', 'the time machine: what is recorded, and what comes back'],
   ['test-backup.mjs', 'Export archive / Import: every kind of saved week and the preferences in one file, back byte for byte, nothing overwritten'],
+  ['test-season-save.mjs', 'Save whole season: every request in the zip as ESPN sent it, one at a time, a failed one said and asked again; the check fails when a week, a page of players, a pick or a byte is gone'],
   ['test-leagues.mjs', 'the main menu’s data layer: the list of leagues, park and restore on a switch, the mark that stops a stale page overwriting, looking a league up'],
   ['test-accounts.mjs', 'an account’s main menu: the list in a document of its own, two lists merged (newest "You are", removed stays removed), sent marks kept per account'],
   ['menu-account-check.mjs', 'the main menu signed in: the sign-in control, a second device shows the account’s leagues, one read on load and one write on a change'],

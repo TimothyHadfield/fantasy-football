@@ -372,6 +372,7 @@ button.rc-side:hover:not(:disabled) { background: none; }
   color: var(--dim);
   line-height: 1.55;
 }
+.snap-state:empty { margin: 0; }
 .snap-state strong { color: var(--text); }
 .snap-state .neg strong { color: var(--err); }
 .snap-state .pos strong { color: var(--accent); }
@@ -761,10 +762,14 @@ details.explain .panel-note p:last-child { margin-bottom: 0; }
         <button type="button" id="snapSave">Save this week</button>
         <button type="button" id="snapExport">Export archive</button>
         <button type="button" id="snapImport">Import&hellip;</button>
+        <button type="button" id="seasonSave">Save whole season</button>
         <button type="button" id="snapDelete" class="hidden">Delete this week</button>
         <input type="file" id="snapFile" accept="application/json,.json" hidden>
       </div>
     </div>
+    <!-- How "Save whole season" is going, and what its check found
+         (js/season-save-page.js). Empty until it is pressed. -->
+    <div id="seasonSaveState" class="snap-state" aria-live="polite"></div>
     <div id="replayBanner" class="replay-banner hidden"></div>
     <!-- What is kept, and the one thing to act on (weeks not yet exported).
          Always visible; the why and how sit in #snapStatus below. -->
@@ -789,6 +794,7 @@ details.explain .panel-note p:last-child { margin-bottom: 0; }
 </div>
 
 <script type="module" src="js/schedule-page.js"></script>
+<script type="module" src="js/season-save-page.js"></script>
 <script type="module" src="js/connection.js"></script>
 <!-- A title attribute draws nothing on iOS, and this site puts real content in
      them. One tag, no page-module changes: see js/touch-titles.js. -->
