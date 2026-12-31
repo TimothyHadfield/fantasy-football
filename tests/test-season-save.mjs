@@ -179,6 +179,13 @@ store.set(`ff.value.${LEAGUE}-${SEASON}`, '{"lines":{}}');
 store.set(`ff.weeks.9.${LEAGUE}.${SEASON}.4`, '{"kept":1}');
 store.set(`ff.weeks.9.777.${SEASON}.4`, '{"other":1}');
 store.set(`ff.value.1${LEAGUE}-${SEASON}`, '{"other":2}');
+// The Draft page's own two: neither has a league in its name (js/draft-page.js save, pushHistory).
+const ROOM = JSON.stringify({ mode: 'live', level: 'normal', source: 'live', leagueId: LEAGUE, slot: 4, espnSlot: { leagueId: LEAGUE, slot: 4 }, teams: 10, rounds: 17,
+  drafted: Array.from({ length: 170 }, (_, i) => ({ playerId: 1000 + i, overall: i + 1, mine: i % 10 === 3 })) });
+const HISTORY = JSON.stringify([{ at: 1, slot: 4, total: 1800 }]);
+store.set('ff-draft-room-v1', ROOM);
+store.set('ff-draft-history-v1', HISTORY);
+store.set('ff.connection', JSON.stringify({ leagueId: LEAGUE, season: SEASON }));
 store.set('ff.cloud', JSON.stringify({ [`uid/${LEAGUE}::${SEASON}`]: 1 }));
 store.set('ff.profileSaved', 'someone');
 store.set(`firebase:authUser:${LEAGUE}:${SEASON}`, 'token');
@@ -217,8 +224,12 @@ const zip = await openZip(first.blob);
 const w5 = JSON.parse((await zip.text('weeks/week-05/rosters.json')).text);
 eq(w5.teams[2].roster.entries[4], entryOf(3, 4, 5, 17, false), 'an answer is in the file whole, exactly as ESPN sent it, accents included');
 const kept = JSON.parse((await zip.text('site/storage.json')).text);
-eq(Object.keys(kept).sort(), ['ff.prefs', `ff.value.${LEAGUE}-${SEASON}`, `ff.weeks.9.${LEAGUE}.${SEASON}.4`].sort(), 'this league’s own keys and the preferences, no other league’s, no account');
-eq(Object.keys(siteStorage('777', SEASON)).sort(), ['ff.prefs', `ff.weeks.9.777.${SEASON}.4`].sort(), 'and for the other league, its own');
+const DRAFT_KEYS = ['ff-draft-history-v1', 'ff-draft-room-v1'];
+eq(Object.keys(kept).sort(), [...DRAFT_KEYS, 'ff.prefs', `ff.value.${LEAGUE}-${SEASON}`, `ff.weeks.9.${LEAGUE}.${SEASON}.4`].sort(), 'this league’s own keys, the draft room and the preferences, no other league’s, no account');
+eq([kept['ff-draft-room-v1'], kept['ff-draft-history-v1']], [ROOM, HISTORY], 'the followed draft and the practice results are in the file as they are stored');
+eq(Object.keys(siteStorage('777', SEASON)).sort(), [...DRAFT_KEYS, 'ff.prefs', `ff.weeks.9.777.${SEASON}.4`].sort(), 'and for the other league, its own');
+const earlier = await checkSeason(await alter(first.blob, edit('site/storage.json', (d) => { for (const k of DRAFT_KEYS) delete d[k]; })));
+ok('a file saved before the draft room was in it still passes', earlier.ok, JSON.stringify(earlier.lines.filter((l) => l.ok === false)));
 eq(JSON.parse((await zip.text('site/archive.json')).text).backup, 1, 'the site’s own file is the one Import reads');
 
 // ================================================= 2. after the season

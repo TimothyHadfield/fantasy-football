@@ -2,5 +2,7 @@ node_modules/
 config.json
 .DS_Store
 Thumbs.db
+# Save whole season's file: it holds the league's chat.
+fantasy-season-*.zip
 .claude/worktrees/
 .claude/test/

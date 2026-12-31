@@ -137,9 +137,15 @@ const worthAgain = (res) => !res.ok && !(res.status >= 400 && res.status < 500 &
 // --------------------------------------------------------------- what is held
 
 /**
+ * Records whose key names no league, taken as they stand: the preferences, the
+ * copy of ESPN's draft, the followed draft (slot and picks), the practice results.
+ */
+const NAMELESS = new Set(['ff.prefs', 'ff-draft-review-v1', 'ff-draft-room-v1', 'ff-draft-history-v1']);
+
+/**
  * What this browser alone keeps for the league, as it is stored: every `ff`
- * key with the league and season in its name, and the preferences. Not the
- * account, the sync notes or other leagues' choices.
+ * key with the league and season in its name, and the NAMELESS ones below. Not
+ * the account, the sync notes or other leagues' choices.
  */
 export function siteStorage(leagueId, season, storage = globalThis.localStorage) {
   const out = {};
@@ -148,7 +154,7 @@ export function siteStorage(leagueId, season, storage = globalThis.localStorage)
     for (let i = 0; i < storage.length; i++) {
       const k = storage.key(i);
       if (!k || !/^ff[.-]/.test(k) || /^ff\.(cloud|leagues|profileSaved)/.test(k)) continue;
-      if (k === 'ff.prefs' || k === 'ff-draft-review-v1' || mine.test(k)) out[k] = storage.getItem(k);
+      if (NAMELESS.has(k) || mine.test(k)) out[k] = storage.getItem(k);
     }
   } catch { /* what was read so far still stands */ }
   return out;
