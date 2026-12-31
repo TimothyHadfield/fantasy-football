@@ -19,6 +19,8 @@
 //   pickups, trades   the season's moves and rosters as the Decisions page
 //                     reads them (`fetchDecisionWorld`, js/season.js)
 //
+//   our advice        those same rosters and slots, through js/advice-page.js
+//
 //   the draft         the Draft page's own review, put together by the module
 //                     that page calls (js/draft-world.js: `demoDraftWorld`,
 //                     `liveDraftWorld`). Read AFTER the rest is on screen, and
@@ -27,7 +29,7 @@
 
 import { generateDemoLeague } from './demo.js';
 import { generateDemoWeekRosters } from './demo-rosters.js';
-import { fetchSeasonData, fetchSchedule, fetchDecisionWorld } from './season.js';
+import { fetchSeasonData, fetchSchedule, fetchDecisionWorld, cloudSource } from './season.js';
 import * as espn from './espn.js';
 import * as capture from './capture.js';
 import { finishedWeeks } from './summary-trend.js';
@@ -45,6 +47,7 @@ import {
 import * as reviewLib from './season-review.js';
 import { demoDraftWorld, liveDraftWorld, draftedFigure } from './draft-world.js';
 import { valueText } from './value.js';
+import { renderAdvice, followedHere } from './advice-page.js';
 import { CARD_W, CARD_SCALE, INK, cardFont, clip, safeContext, sizeCard, fileSlug, wireSend } from './send-card.js';
 
 const $ = (id) => document.getElementById(id);
@@ -68,6 +71,9 @@ const state = {
   nameOf: null,
   extras: 'none',      // 'loading' | 'ready' | 'failed': the rosters and moves
   extrasWhy: '',
+  slots: null,         // the league's starting slots
+  cfg: null,           // the connected league; its teamId is Tim's own team
+  onCopy: false,       // read off the synced copy (the phone)
   // The draft's review (js/draft-world.js): 'none' | 'loading' | 'ready' | 'auction' | 'failed'.
   draft: { status: 'none', world: null, why: '' },
   draftLine: '',       // the draft's line on the image and in the text copy
@@ -103,6 +109,9 @@ async function loadDemo() {
   // for the moves (its one trade is not in the recap's rosters).
   state.weekTeams = new Map(weeks.map((w) => [w, generateDemoWeekRosters(w).teams]));
   const world = await fetchDecisionWorld({ demo: true });
+  state.slots = world.slots;
+  state.cfg = null;
+  state.onCopy = false;
   state.moveTeams = world.rosters;
   state.moves = world.moves;
   state.nameOf = (id) => world.players.get(id) || null;
@@ -143,6 +152,8 @@ async function loadLive() {
     state.weeks = weeks;
     state.seasonWeeks = schedule.weeks.length;
     state.weekTeams = null;
+    state.slots = null;
+    state.cfg = cfg;
     state.moveTeams = null;
     state.moves = null;
     state.nameOf = null;
@@ -169,7 +180,10 @@ async function loadExtras(token, name) {
     const world = await fetchDecisionWorld({
       onProgress: (done, total, label) => { if (token === state.token) setStatus(`${label} (${done}/${total})`); },
     });
+    const onCopy = Boolean(await cloudSource().catch(() => null));
     if (token !== state.token) return;
+    state.onCopy = onCopy;
+    state.slots = world.slots;
     state.weekTeams = world.rosters;
     state.moves = world.moves;
     state.nameOf = (id) => world.players.get(id) || null;
@@ -261,17 +275,37 @@ function render() {
 
   const none = !team;
   $('rvEmpty').hidden = !none;
-  for (const id of ['panelSeason', 'panelDraft', 'rvMoves', 'panelAwards', 'rvBar']) $(id).hidden = none;
+  for (const id of ['panelSeason', 'panelAdvice', 'panelDraft', 'rvMoves', 'panelAwards', 'rvBar']) if ($(id)) $(id).hidden = none;
   clearPops(POP);
   if (none) { state.cardDrawn = false; state.cardText = ''; return; }
 
   renderPicker(R, team);
   renderSeason(R, team);
+  renderOurAdvice(R, team);
   renderDraft(team);
   renderPickups(team);
   renderTrades(team);
   renderAwards(R, team);
   renderCard(R, team);
+}
+
+/**
+ * OUR ADVICE is about Tim's own team, so it goes away while the picker is on
+ * somebody else. With no team chosen (the sample, a league just being looked
+ * at) it follows the picker.
+ */
+function renderOurAdvice(R, team) {
+  const panel = $('panelAdvice');
+  if (!panel) return;
+  const own = state.cfg ? R.teams.find((t) => String(t.id) === String(state.cfg.teamId)) : null;
+  const mine = Boolean(own) && own.id === team.id;
+  panel.hidden = Boolean(own) && !mine;
+  if (panel.hidden) return;
+  renderAdvice({
+    $, team, mine, extras: state.extras, why: state.extrasWhy,
+    weekTeams: state.weekTeams, weeks: state.weeks, slots: state.slots,
+    followed: mine ? followedHere(state.cfg) : new Map(), onCopy: state.onCopy,
+  });
 }
 
 function renderPicker(R, team) {
@@ -745,7 +779,7 @@ $('teamSelect').addEventListener('change', (e) => {
 });
 
 // One delegated set of listeners per box; the markup is redrawn underneath.
-for (const id of ['rvTiles', 'rvDraftTiles', 'pickupsBody', 'tradesBody', 'awardsBody']) wirePops($(id));
+for (const id of ['rvTiles', 'advWeeks', 'rvDraftTiles', 'pickupsBody', 'tradesBody', 'awardsBody']) if ($(id)) wirePops($(id));
 // A dot of the draft's picture: that pick (the Draft page's card for him).
 wirePops($('rvDraftDots'), {
   selector: '.mv-dot[data-key]',

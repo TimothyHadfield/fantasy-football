@@ -299,7 +299,18 @@ eq(world.draft?.picks?.[4]?.bid, 7, `the draft opens with its bids ${world.error
 eq(world.men?.get(CUT)?.byWeek?.[2]?.act, 12, 'and the cut man’s weeks');
 ok('the laptop read a draft to compare with', laptopDraft.rv && laptopDraft.rv.rows.length === 44, laptopDraft.error);
 eq(world.rv?.rows.map((x) => [x.playerId, x.soFar, x.diff]), laptopDraft.rv?.rows.map((x) => [x.playerId, x.soFar, x.diff]), 'the phone’s draft review is the laptop’s, man for man');
-ok('the decisions open', Boolean(await season.fetchDecisionWorld().catch(() => null)));
+const opened = await season.fetchDecisionWorld().catch(() => null);
+ok('the decisions open', Boolean(opened));
+{
+  // "Our advice" off the copy. Every squad benches man 9 (RB, 19 projected) and
+  // man 10 (WR, 20) behind men 1, 2, 6 (11, 12, 16) and 3, 4 (13, 14): the best
+  // lineup starts 9 and 6 at RB, 10 and 4 at WR and 3 at FLEX, and sits men 1
+  // and 2: 19 + 20 - 11 - 12 = 16 promised, and 16 got (each scored 1 over).
+  const { checkAdvice } = await import(moduleUrl('js/advice-check.js'));
+  const c = checkAdvice({ weekTeams: opened?.rosters, weeks: [1, 2, 3, 4], slots: opened?.slots });
+  eq([c.rows.length, c.left, c.teamLeft], [12, [4], []], 'our advice reads the regular weeks off the copy, and names a week it lacks');
+  eq([...new Set(c.rows.map((x) => `${x.promised}/${x.got}`))], ['16/16'], 'with the figures worked out by hand');
+}
 eq(calls, [], 'AND ESPN WAS ASKED FOR NOTHING');
 fake.reads.length = 0;
 season.forgetCloud();

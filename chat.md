@@ -62,3 +62,11 @@ Every entry from 2026-10-09 to the 2026-11-30 Draft room ones, and the five buil
 - **Verified how:** test-season-vault runs the real payload builder against a fake Firestore (43 checks fail on 0e0c3b7). Every page in WebKit at 393 px, clock 15 Sep 2027, ESPN blocked, a copy of league 1241838: all 14 opened from the copy, no page errors. Week 1, team 4 = 145.86 asserted in the test (pages print one decimal).
 - **Trouble:** the plan's 1.8 MB is 2.5 MB; its player-week counts are one too high (a WR projected 8.8 who sat out).
 - **Open:** a past season shows no Values (`pastSeason()`, older rule), so "Team value by week" is empty in September. All new wording is Claude's.
+
+## 2026-12-31 — Season vault, slice 3: "Our advice" (builder fantasy-advice, branch our-advice)
+- **Asked:** "was our advice any good?", go: "I like those catan themes and the other ideas you have."; "proceed with the next phases without permission or confirmation".
+- **Built:** the Our advice box on Season review: start/sit only, his season without a verdict, the league line with one, a row a week, swaps in the sheet, empty chairs apart from real choices, followed / recorded. Shown for his own team only; with no team chosen it follows the picker.
+- **Verified how:** a second recount from ESPN's raw replies with a brute-force lineup, all 160 team-weeks equal (116.30 set, 118.79 ours, +2.49 ± 1.87); the live reader gives the same 14-week totals for all ten teams. The poison test fails in all 16 weeks with a reader that leaks.
+- **Trouble:** the plan's "perfect" 133.44 is 133.70 by exact search (cause not checked; the box does not print it). The page counts the regular season, so it shows +2.3 ± 2.1 (140 team-weeks), not the 16-week +2.5.
+- **Open:** wording is Claude's; the Thursday figure in the toggle is the plan's own, not recounted; prose ceiling 119 -> 153. Never seen: a real autopilot log, a real synced copy, Tim's league.
+- Moved out of PROGRESS.md's Season review line for the cap: "Drafted / Perfect / +/− on "Best avg week", Best steal / Biggest miss; award = top Drafted figure"; "Draft page proven unchanged (its three suites + demo figures byte-identical)."

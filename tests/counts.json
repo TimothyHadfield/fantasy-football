@@ -300,6 +300,9 @@
     "test-proj-accuracy.mjs": {
       "assertions": 136
     },
+    "test-advice-check.mjs": {
+      "assertions": 411
+    },
     "stats-fit.mjs": {
       "assertions": 174
     },

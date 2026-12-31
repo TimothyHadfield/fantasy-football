@@ -54,6 +54,13 @@
 #rvDraftDots .mv-ladder-pos { display: none; }
 #rvDraftDots .mv-dot { cursor: pointer; }
 
+/* Our advice: three figures, the league's line, then the weeks beside the two groups. */
+#advTiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#advTiles .stat { cursor: default; }
+#advCols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); align-items: start; }
+#advTiles[hidden], #advCols[hidden] { display: none; }
+#advWeeks .adv-go { cursor: pointer; }
+
 .rv-table { width: 100%; }
 .rv-table td.name { white-space: normal; }
 .rv-pos { color: var(--dim); font-size: var(--fs-2); font-weight: 400; }
@@ -119,6 +126,8 @@
   #rvTiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   #rvTiles .stat { padding: var(--sp-2); }
   #rvStrip .mv-strip { height: 64px; }
+  #advTiles .stat { padding: var(--sp-2); }
+  #advCols { grid-template-columns: minmax(0, 1fr); }
   #rvDraftTiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   #rvDraftTiles .stat { grid-column: span 2; padding: var(--sp-2); }
   #rvDraftTiles .stat.rv-end { grid-column: span 3; }
@@ -192,6 +201,26 @@
     <details class="explain">
       <summary>What the numbers mean</summary>
       <p class="panel-note">Luck is the Summary page&rsquo;s LUCK. Left on bench is the Week recap&rsquo;s missed points, added up: your best lineup by real scores, less what you scored.</p>
+    </details>
+  </section>
+
+  <!-- OUR ADVICE (Tim, 2026-12-31: "was our advice any good?"): drawn by
+       js/advice-page.js. Hidden while the picker is on somebody else. -->
+  <section class="panel" id="panelAdvice">
+    <h2>Our advice</h2>
+    <p class="empty-line" id="advLine" hidden></p>
+    <div class="tiles" id="advTiles"></div>
+    <p class="lede" id="advLeague"></p>
+    <div id="advCols">
+      <div class="table-scroll" id="advWeeks"></div>
+      <div class="table-scroll" id="advGroups"></div>
+    </div>
+    <p class="key-line" id="advKey"></p>
+    <details class="explain" id="advExplain">
+      <summary>How this is counted</summary>
+      <p class="panel-note">Who to start, nothing else. This is today&rsquo;s rule run on that week&rsquo;s numbers: the highest projected lineup from the players on the roster. Nobody wrote the advice down at the time.</p>
+      <p class="panel-note">The projections are ESPN&rsquo;s last ones before each game, so the figures hold for checking before every kickoff. Decided on Thursday it is worth far less: +0.3 a week instead of +2.6 in a public test league, weeks 9&ndash;16 of 2026.</p>
+      <p class="panel-note">Promised is by projection, Got is by real scores. Empty chair: a starter projected 0, or an open slot. Real choice: every other week where the lineups differ. Same: our lineup was the one set. Followed: the autopilot set it; recorded: its log has it. &plusmn; is the 95% range, counted by week.</p>
     </details>
   </section>
 
