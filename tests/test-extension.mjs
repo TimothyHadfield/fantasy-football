@@ -215,6 +215,40 @@ for (const bad of [0, 26, -1, 1.5, 'x', NaN, Infinity]) {
   eq(new URL(w.calls[0].url).searchParams.get('scoringPeriodId'), '13', 'a real week is passed through');
 }
 
+// Week 0, the moves before the first game: for the list of moves alone.
+{
+  const w = makeWorker();
+  const res = await w.send(okMsg({ views: ['mTransactions2'], scoringPeriodId: 0 }));
+  ok(res && res.ok === true, 'week 0 of the moves is read');
+  eq(w.calls.length && new URL(w.calls[0].url).search, '?view=mTransactions2&scoringPeriodId=0', 'and asked for as week 0');
+}
+for (const [views, week] of [[['mRoster'], 0], [['mTransactions2', 'mRoster'], 0], [['mTransactions2'], -1], [['mTransactions2'], '0'], [['mTransactions2'], '']]) {
+  const w = makeWorker();
+  const res = await w.send(okMsg({ views, scoringPeriodId: week }));
+  ok(res && res.ok === false && !w.calls.length, `${views} of week ${JSON.stringify(week)} is refused`);
+}
+
+// The league's chat, board and activity: one path, two views, GET only.
+for (const view of ['kona_league_communication', 'kona_league_messageboard']) {
+  const w = makeWorker();
+  const res = await w.send({ type: 'COMMUNICATION', season: 2026, leagueId: '1241838', view, filter: { topics: { limit: 25 } } });
+  ok(res && res.ok === true, `${view} is read`);
+  eq(w.calls.length && w.calls[0].url, `https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/2026/segments/0/leagues/1241838/communication/?view=${view}`, 'on the read host, that path alone');
+  ok(w.calls.length === 1 && !w.calls[0].init.method && !w.calls[0].init.body, 'a GET with no body');
+  eq(w.calls.length && w.calls[0].headers['x-fantasy-filter'], '{"topics":{"limit":25}}', 'its filter as a header');
+}
+for (const bad of [{ view: 'mTeam' }, { view: '' }, { view: ['kona_league_communication', 'x'] }, { leagueId: '1/../2' }, { season: '../2026' }]) {
+  const w = makeWorker();
+  const res = await w.send({ type: 'COMMUNICATION', season: 2026, leagueId: '1241838', view: 'kona_league_communication', ...bad });
+  ok(res && res.ok === false && !/Unknown request/.test(res.error) && !w.calls.length, `refused: ${JSON.stringify(bad)}`);
+}
+{
+  const w = makeWorker();
+  const res = await w.send({ type: 'COMMUNICATION', season: 2026, leagueId: '1241838', view: 'kona_league_communication' },
+    { id: EXT_ID, origin: 'https://fantasy.espn.com', url: 'https://fantasy.espn.com/football/team/trade' });
+  ok(res && res.ok === false && !w.calls.length, 'a page that is not the site may not read the chat');
+}
+
 // The season endpoint has its own, much shorter, allow-list.
 {
   const w = makeWorker();

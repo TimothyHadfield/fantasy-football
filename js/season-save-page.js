@@ -56,7 +56,9 @@ async function run() {
       line(`<span class="${check.ok ? 'pos' : 'neg'}"><strong>${esc(check.summary)}</strong></span>`) +
       line(`In Downloads: ${esc(res.name)} (${mb(res.blob.size)}, ${mins} min).`) +
       check.lines.map((l) => line(
-        `<span class="${l.ok ? 'pos' : 'neg'}"><strong>${l.ok ? 'Pass' : 'Fail'}</strong></span> ${esc(l.text)}`)).join(''));
+        l.ok === null
+          ? `<strong>Note</strong> ${esc(l.text)}`
+          : `<span class="${l.ok ? 'pos' : 'neg'}"><strong>${l.ok ? 'Pass' : 'Fail'}</strong></span> ${esc(l.text)}`)).join(''));
   } catch (err) {
     draw(line(`<span class="neg"><strong>Nothing saved.</strong></span> ${esc(err.message)}`));
   } finally {

@@ -387,7 +387,7 @@
       "assertions": 80
     },
     "test-season-save.mjs": {
-      "assertions": 69
+      "assertions": 78
     },
     "test-leagues.mjs": {
       "assertions": 140

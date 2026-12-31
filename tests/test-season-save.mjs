@@ -91,6 +91,16 @@ function espn({ nowWeek = 17, closed = false } = {}) {
   };
   const answer = (req) => {
     if (req.seasonView) return { display: true, settings: { proTeams: [] } };
+    // The shape cwendt94/espn-api reads; ESPN shows it only to a signed-in member.
+    const topic = (kind, n) => ({ id: `${kind}${n}`, type: kind, date: Date.UTC(2026, 8, 2 + n, 18), messages: [{ id: `${kind}${n}-a`, date: Date.UTC(2026, 8, 2 + n, 18), content: 'hi' }] });
+    if (req.talkView === 'kona_league_messageboard') {
+      const only = Object.keys(req.filter?.topicsByType || {})[0];
+      return { topicsByType: Object.fromEntries(['CHAT_LEAGUE', 'NOTE'].filter((k) => !only || k === only).map((k) => [k, Array.from({ length: only ? 12 : 3 }, (_, i) => topic(k, i))])) };
+    }
+    if (req.talkView) {
+      const { limit, offset } = req.filter.topics;
+      return { topics: Array.from({ length: 130 }, (_, i) => topic('ACT', i)).slice(offset, offset + limit) };
+    }
     const views = req.views.join(',');
     const base = { id: Number(LEAGUE), seasonId: SEASON, scoringPeriodId: req.week ?? nowWeek };
     if (views.includes('mSettings')) {
@@ -181,7 +191,7 @@ const good = await checkSeason(first.blob);
 ok('a save during week 17 passes', good.ok, JSON.stringify(good.lines.filter((l) => !l.ok)));
 ok('but it is a safety copy, not the final one', good.final === false && /^Safety copy complete\. Save again after week 17 is over\.$/.test(good.summary), good.summary);
 ok('and says which week is still open', /Week 17 is not over yet/.test(lineOf(good, 'weeks').text), lineOf(good, 'weeks').text);
-eq(good.lines.map((l) => l.id), ['file', 'weeks', 'players', 'scores', 'results', 'draft', 'site'], 'every check reports, in one order');
+eq(good.lines.map((l) => l.id), ['file', 'weeks', 'players', 'scores', 'results', 'draft', 'site', 'early', 'chat', 'activity'], 'every check reports, in one order');
 ok('1,072 players a week', /1,072 players/.test(lineOf(good, 'players').text), lineOf(good, 'players').text);
 ok('158 team weeks add up: 16 weeks of ten, two of week 15’s ten on a bye with no opponent', /158 of 158/.test(lineOf(good, 'scores').text), lineOf(good, 'scores').text);
 ok('78 results: 16 weeks of five, less the two byes', /78 of 78 games/.test(lineOf(good, 'results').text), lineOf(good, 'results').text);
@@ -189,9 +199,11 @@ ok('170 picks', /170 picks \(10 teams × 17 rounds\)/.test(lineOf(good, 'draft')
 ok('one saved trade', /1 saved trade\./.test(lineOf(good, 'site').text), lineOf(good, 'site').text);
 
 ok('requests go one at a time', today.together === false);
-eq(today.calls.length, 7 + 17 * 9 + 2, 'seven once, nine a week, two of injury details');
-ok('only reads are asked for: no week outside 1–17, no view the installed extension refuses',
-  today.calls.every((c) => (c.week == null || (c.week >= 1 && c.week <= 17)) && (c.seasonView || c.views.every((v) => ['mSettings', 'mTeam', 'mRoster', 'mMatchup', 'mMatchupScore', 'mDraftDetail', 'mTransactions2', 'mNav', 'mStandings', 'mStatus', 'kona_player_info', 'mPositionalRatings', 'mPendingTransactions', 'kona_playercard'].includes(v)))));
+eq(today.calls.length, 7 + 17 * 9 + 2 + 7, 'seven once, nine a week, two of injury details, seven of extras');
+const firstExtra = today.calls.findIndex((c) => c.talkView || c.week === 0);
+ok('the extras come after everything else', firstExtra === 7 + 17 * 9 + 2);
+ok('for the season itself: no week outside 1–17, no view the extension before 0.8.0 refuses',
+  today.calls.slice(0, firstExtra).every((c) => (c.week == null || (c.week >= 1 && c.week <= 17)) && (c.seasonView || c.views.every((v) => ['mSettings', 'mTeam', 'mRoster', 'mMatchup', 'mMatchupScore', 'mDraftDetail', 'mTransactions2', 'mNav', 'mStandings', 'mStatus', 'kona_player_info', 'mPositionalRatings', 'mPendingTransactions', 'kona_playercard'].includes(v)))));
 eq(addressOf({ season: 2026, leagueId: '12', views: ['mRoster', 'mTeam'], week: 4 }),
   'https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/2026/segments/0/leagues/12?view=mRoster&view=mTeam&scoringPeriodId=4', 'the address written down is ESPN’s read address');
 const m = first.manifest;
@@ -304,6 +316,30 @@ const TIMEOUT = { ok: false, status: 0, error: 'ESPN did not respond within 15 s
   const none = await save(shut);
   ok('signed out from the start: no file, and the reason', none.ok === false && none.error === 'Sign in to ESPN.' && !none.blob, JSON.stringify(none));
 }
+
+// ================================================= 5. the extras: chat, activity, before week 1
+ok('chat: every kind of topic in full, counted once', lineOf(good, 'chat').text === 'Chat: 24 messages, Sep 2 to Sep 13.' && lineOf(good, 'chat').ok === true, lineOf(good, 'chat').text);
+ok('activity: two pages, then an empty one', /^Activity list: 130 messages, /.test(lineOf(good, 'activity').text), lineOf(good, 'activity').text);
+ok('before week 1: its moves', lineOf(good, 'early').text === 'Before week 1: 1 move.', lineOf(good, 'early').text);
+{
+  forgetHeld();
+  const r = espn();
+  r.fault = (req) => (req.talkView || req.week === 0 ? { ok: false, status: 400, error: 'Reload the extension in Chrome, then save again.' } : null);
+  const res = await save(r);
+  const c = await checkSeason(res.blob);
+  ok('an old extension: the season is still whole, and the file is not called incomplete', c.ok && !/incomplete/.test(res.name) && res.manifest.failed.length === 0, JSON.stringify(c));
+  ok('and the three are said to be missing, with what to do, neither pass nor fail',
+    ['early', 'chat', 'activity'].every((id) => lineOf(c, id).ok === null && /not saved\. Reload the extension/.test(lineOf(c, id).text)), JSON.stringify(c.lines));
+  ok('each asked once, and written in the manifest', r.calls.filter((q) => q.talkView || q.week === 0).length === 3 && res.manifest.extrasFailed.length === 3);
+}
+{
+  const r = espn();
+  r.fault = (req) => (req.talkView === 'kona_league_communication' && req.filter.topics.offset ? { ok: true, status: 200, data: { topics: [{ id: 'ACT0', date: 1 }, { id: 'ACT1', date: 1 }] } } : null);
+  await save(r);
+  ok('a list that repeats itself is not asked for ever', r.calls.filter((q) => q.talkView === 'kona_league_communication').length === 2);
+}
+eq(addressOf({ season: 2026, leagueId: '12', talkView: 'kona_league_messageboard' }),
+  'https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/2026/segments/0/leagues/12/communication/?view=kona_league_messageboard', 'the chat’s address as written down');
 
 // ------------------------------------------------------------------------------
 for (const f of fails) console.log(`FAIL ${f}`);

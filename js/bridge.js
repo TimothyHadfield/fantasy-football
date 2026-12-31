@@ -233,6 +233,11 @@ export function seasonView({ season, view, timeoutMs }) {
   return ask({ type: 'SEASON', season: Number(season), view }, { timeoutMs });
 }
 
+/** The league's chat, message board or activity. Extension 0.8.0 and later; an older one answers "Unknown request". */
+export function communication({ leagueId, season, view, filter, timeoutMs }) {
+  return ask({ type: 'COMMUNICATION', leagueId: String(leagueId), season: Number(season), view, filter }, { timeoutMs });
+}
+
 /**
  * Stage a trade so ESPN's own trade page opens with BOTH sides ticked.
  *

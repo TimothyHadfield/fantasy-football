@@ -164,7 +164,10 @@ function leagueUrl({ season, leagueId, views, scoringPeriodId, rosterForTeamId }
     .map((v) => ['view', v]);
   if (scoringPeriodId != null) {
     const wk = Number(scoringPeriodId);
-    if (!Number.isInteger(wk) || wk < 1 || wk > 25) throw new Error('Bad scoring period.');
+    // Week 0 is ESPN's name for "before week 1": the moves made between the
+    // draft and the first game. For the list of moves alone (Save whole season).
+    const lowest = Array.isArray(views) && views.length === 1 && views[0] === 'mTransactions2' && scoringPeriodId === 0 ? 0 : 1;
+    if (!Number.isInteger(wk) || wk < lowest || wk > 25) throw new Error('Bad scoring period.');
     params.push(['scoringPeriodId', String(wk)]);
   }
   // One team's roster instead of every team's (a tenth of the answer). ESPN's
@@ -182,6 +185,20 @@ function seasonUrl({ season, view }) {
   const s = requireSeason(season);
   if (!ALLOWED_SEASON_VIEWS.has(view)) throw new Error(`View "${view}" is not allowed.`);
   return buildUrl(`${API_PREFIX}seasons/${s}`, [['view', view]]);
+}
+
+/**
+ * The league's own words (0.8.0, for Save whole season): its chat and message
+ * board, and its activity list. A GET on the read host, one path, two views;
+ * nothing here can post a message.
+ */
+const ALLOWED_TALK_VIEWS = new Set(['kona_league_communication', 'kona_league_messageboard']);
+
+function communicationUrl({ season, leagueId, view }) {
+  const s = requireSeason(season);
+  const id = requireLeagueId(leagueId);
+  if (!ALLOWED_TALK_VIEWS.has(view)) throw new Error(`View "${view}" is not allowed.`);
+  return buildUrl(`${API_PREFIX}seasons/${s}/segments/0/leagues/${id}/communication/`, [['view', view]]);
 }
 
 const SIGN_IN_HELP =
@@ -1483,6 +1500,11 @@ const HANDLERS = {
   ),
 
   SEASON: async (msg) => espnFetch(seasonUrl({ season: msg.season, view: msg.view })),
+
+  COMMUNICATION: async (msg) => espnFetch(
+    communicationUrl({ season: msg.season, leagueId: msg.leagueId, view: msg.view }),
+    msg.filter
+  ),
 
   STAGE_TRADE: async (msg) => stageTrade(msg),
 

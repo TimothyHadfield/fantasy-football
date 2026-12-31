@@ -22,6 +22,9 @@
 //   weeks/week-NN/transactions.json  adds, drops, bids, failed claims, trades, lineup changes
 //   weeks/week-NN/players-P.json     EVERY player, free agents too, 200 to a page
 //   players/details-P.json           injury details and history of the rostered players
+//   weeks/week-00/transactions.json  the moves between the draft and week 1  (extras:
+//   chat/board*.json                 chat and message board                   extension
+//   chat/activity-P.json             ESPN's activity list                     0.8.0)
 //   site/archive.json                Export archive's own file: Import… on Schedule reads it
 //   site/storage.json                the rest of what this browser keeps for the league
 //
@@ -57,6 +60,16 @@ const CARD_IDS = 100;
 const REUSE_MS = 60 * 60 * 1000;
 /** The extension allows a read 15 s, and an answer this size takes a moment to cross. */
 const READ_TIMEOUT_MS = 45000;
+export const OLD_EXTENSION = 'Reload the extension in Chrome, then save again.';
+/** ESPN's chat and activity come a page at a time; a league with more pages than this is not one. */
+const TALK_PAGE = 100;
+const MAX_TALK_PAGES = 30;
+/**
+ * The kinds of activity ESPN lists (adds, drops, trades), as every open-source
+ * reader of this address asks for them (cwendt94/espn-api). Not measured here:
+ * ESPN answers this address only to a signed-in member.
+ */
+const ACTIVITY_KINDS = [178, 180, 179, 239, 181, 244];
 /** Lineup slots that score nothing: bench and IR. */
 const RESTING = new Set([20, 21]);
 
@@ -67,9 +80,10 @@ const isCount = (n) => Number.isInteger(n) && n > 0;
 // ----------------------------------------------------------------- the reads
 
 /** The address a request goes to: what the manifest says was asked. */
-export function addressOf({ season, leagueId, views, week, seasonView }) {
+export function addressOf({ season, leagueId, views, week, seasonView, talkView }) {
   const base = `${HOST}/apis/v3/games/ffl/seasons/${season}`;
   if (seasonView) return `${base}?view=${seasonView}`;
+  if (talkView) return `${base}/segments/0/leagues/${leagueId}/communication/?view=${talkView}`;
   return `${base}/segments/0/leagues/${leagueId}?${views.map((v) => `view=${v}`).join('&')}` +
     (week == null ? '' : `&scoringPeriodId=${week}`);
 }
@@ -86,13 +100,18 @@ export async function espnRead(req) {
   if (bridge.isAvailable()) {
     const res = req.seasonView
       ? await bridge.seasonView({ season: req.season, view: req.seasonView, timeoutMs: READ_TIMEOUT_MS })
-      : await bridge.league({
-        leagueId: req.leagueId, season: req.season, views: req.views,
-        scoringPeriodId: req.week ?? undefined, filter: req.filter, timeoutMs: READ_TIMEOUT_MS,
-      });
-    return res.ok
-      ? { ok: true, status: 200, data: res.data }
-      : { ok: false, status: res.status || 0, error: res.error || 'The extension could not read it.' };
+      : req.talkView
+        ? await bridge.communication({
+          leagueId: req.leagueId, season: req.season, view: req.talkView, filter: req.filter, timeoutMs: READ_TIMEOUT_MS,
+        })
+        : await bridge.league({
+          leagueId: req.leagueId, season: req.season, views: req.views,
+          scoringPeriodId: req.week ?? undefined, filter: req.filter, timeoutMs: READ_TIMEOUT_MS,
+        });
+    if (res.ok) return { ok: true, status: 200, data: res.data };
+    // An extension from before 0.8.0 knows neither the chat nor week 0: asking again changes nothing.
+    if (/Unknown request|Bad scoring period/.test(res.error || '')) return { ok: false, status: 400, error: OLD_EXTENSION };
+    return { ok: false, status: res.status || 0, error: res.error || 'The extension could not read it.' };
   }
   try {
     const headers = { Accept: 'application/json' };
@@ -163,6 +182,8 @@ export async function saveSeason({
   const reuse = held && held.key === key && began - held.at < REUSE_MS ? held.parts : new Map();
   const parts = new Map();
   const failed = [];
+  /** Extras ESPN or an old extension refused: said, but the season is whole without them. */
+  const extrasFailed = [];
   let done = 0;
   let total = 60;
   let bytes = 0;
@@ -170,7 +191,7 @@ export async function saveSeason({
   let stopped = '';
 
   /** One request into the zip. Answers with its data, or null when it failed. */
-  async function take(name, label, req, factsOf = () => null) {
+  async function take(name, label, req, factsOf = () => null, { extra = false } = {}) {
     const full = { season: yr, leagueId: id, ...req };
     const before = reuse.get(name);
     if (before) {
@@ -182,7 +203,7 @@ export async function saveSeason({
     onProgress({ done, total, label, bytes });
     const entry = { name, url: addressOf(full), ...(req.filter ? { filter: req.filter } : {}) };
     if (stopped) {
-      failed.push({ ...entry, error: stopped });
+      (extra ? extrasFailed : failed).push({ ...entry, error: stopped });
       return null;
     }
     const start = now();
@@ -195,7 +216,8 @@ export async function saveSeason({
     done++;
     if (!res.ok || !res.data || typeof res.data !== 'object') {
       const error = res.error || 'ESPN sent an empty answer.';
-      failed.push({ ...entry, status: res.status || 0, error });
+      (extra ? extrasFailed : failed).push({ ...entry, status: res.status || 0, error });
+      if (extra) return null;
       // Signed out, or offline: a hundred more refusals would say nothing new.
       if (++refusedInARow >= 5) stopped = `Not asked: ESPN had refused five in a row (${error})`;
       return null;
@@ -222,7 +244,7 @@ export async function saveSeason({
   const { lastWeek, nowWeek, name: leagueName } = settings.facts;
   if (!isCount(lastWeek)) return { ok: false, error: 'ESPN did not say how many weeks this season has.' };
   // Six pages of players, rosters, matchups and transactions a week; the rest once.
-  total = 10 + lastWeek * 9;
+  total = 16 + lastWeek * 9;
 
   await take('league/draft.json', 'Draft', { views: ['mDraftDetail'] });
   await take('league/schedule.json', 'Schedule', { views: ['mMatchupScore'] });
@@ -264,6 +286,38 @@ export async function saveSeason({
     });
   }
 
+  // THE EXTRAS, last, so that nothing they do can cost the season: the moves
+  // before week 1, the message board and chat, the activity list.
+  const EXTRA = { extra: true };
+  await take(`${weekDir(0)}/transactions.json`, 'Before week 1', { views: ['mTransactions2'], week: 0 }, undefined, EXTRA);
+  const board = await take('chat/board.json', 'Chat', { talkView: 'kona_league_messageboard' },
+    (d) => Object.keys(d.topicsByType || {}), EXTRA);
+  // ESPN names the kinds of topic there are; each is then asked for by name,
+  // since the first answer may hold only the newest of each.
+  for (const type of (board?.facts || []).filter((t) => /^\w+$/.test(t))) {
+    await take(`chat/board-${type}.json`, 'Chat', {
+      talkView: 'kona_league_messageboard',
+      filter: { topicsByType: { [type]: { sortMessageDate: { sortPriority: 1, sortAsc: false } } } },
+    }, undefined, EXTRA);
+  }
+  const topicsSeen = new Set();
+  for (let p = 1; p <= MAX_TALK_PAGES; p++) {
+    const page = await take(`chat/activity-${p}.json`, 'Activity', {
+      talkView: 'kona_league_communication',
+      filter: {
+        topics: {
+          filterType: { value: ['ACTIVITY_TRANSACTIONS'] }, limit: TALK_PAGE, offset: (p - 1) * TALK_PAGE,
+          limitPerMessageSet: { value: 25 }, sortMessageDate: { sortPriority: 1, sortAsc: false },
+          filterIncludeMessageTypeIds: { value: ACTIVITY_KINDS },
+        },
+      },
+    }, (d) => (d.topics || []).map((t) => t.id), EXTRA);
+    // ESPN may give fewer than asked for on every page, so the end is a page with nothing new.
+    const fresh = (page?.facts || []).filter((t) => !topicsSeen.has(t));
+    if (!fresh.length) break;
+    for (const t of fresh) topicsSeen.add(t);
+  }
+
   // What only this browser has.
   onProgress({ done, total, label: 'This site’s own records', bytes });
   const own = [
@@ -283,7 +337,7 @@ export async function saveSeason({
   const manifest = {
     format: FORMAT, v: 1, sport: 'ffl', leagueId: id, season: yr, leagueName,
     startedAt: new Date(began).toISOString(), finishedAt: new Date(now()).toISOString(),
-    files: [...parts.values()].map((p) => p.entry), failed,
+    files: [...parts.values()].map((p) => p.entry), failed, extrasFailed,
   };
   const list = await pack('manifest.json', JSON.stringify(manifest, null, 1));
   const blob = zipOf([list, ...[...parts.values()].map((p) => p.packed)], now());
@@ -345,7 +399,7 @@ export async function checkSeason(blob, { onProgress = () => {} } = {}) {
   const lines = [];
   const say = (id, ok, text) => lines.push({ id, ok, text });
   const done = (final = false, openWeeks = []) => {
-    const ok = lines.every((l) => l.ok);
+    const ok = lines.every((l) => l.ok !== false);
     const summary = !ok
       ? 'Not complete. Press Save whole season again.'
       : final
@@ -500,8 +554,43 @@ export async function checkSeason(blob, { onProgress = () => {} } = {}) {
       `${plural(site.decisions, 'Decisions week')}, ${plural(site.trades, 'saved trade')}.`
     : 'This site: its own records are missing.');
 
+  // 8. THE EXTRAS, said and never judged (`ok: null`): a league can have no chat,
+  // and ESPN gives no count to hold these against.
+  const early = has.get(`${weekDir(0)}/transactions.json`);
+  const missedExtras = manifest.extrasFailed || [];
+  const why = (re) => missedExtras.find((m) => re.test(m.name))?.error || '';
+  say('early', early ? true : null, early
+    ? `Before week 1: ${plural(early.moves, 'move')}.`
+    : `Before week 1: not saved. ${why(/week-00/)}`);
+  const talk = new Map();
+  for (const [name, part] of has) if (/^chat\/board/.test(name) && part) for (const [id, at] of part) talk.set(id, at);
+  const acts = new Map();
+  for (const [name, part] of has) if (/^chat\/activity/.test(name) && part) for (const [id, at] of part) acts.set(id, at);
+  const chatGap = why(/^chat\/board/);
+  const actGap = why(/^chat\/activity/);
+  say('chat', chatGap ? null : true, chatGap
+    ? `Chat: ${talk.size ? `only ${plural(talk.size, 'message')} saved` : 'not saved'}. ${chatGap}`
+    : `Chat: ${plural(talk.size, 'message')}${span([...talk.values()])}.`);
+  say('activity', actGap ? null : true, actGap
+    ? `Activity list: ${acts.size ? `only ${plural(acts.size, 'message')} saved` : 'not saved'}. ${actGap}`
+    : `Activity list: ${plural(acts.size, 'message')}${span([...acts.values()])}.`);
+
   return done(!open.length, open);
 }
+
+/** ", Sep 2 to Dec 30": the first and last day some messages were written. */
+function span(times) {
+  const known = times.filter((t) => t > 0).sort((a, b) => a - b);
+  if (!known.length) return '';
+  const day = (t) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return `, ${day(known[0])} to ${day(known[known.length - 1])}`;
+}
+
+/** Every message in some topics: `[id, when]`. A topic with none in it counts as one itself. */
+const messagesOf = (topics) => (Array.isArray(topics) ? topics : []).flatMap((t) => {
+  const rows = Array.isArray(t.messages) && t.messages.length ? t.messages : [t];
+  return rows.map((m) => [m.id ?? `${t.id}-${m.date}`, Number(m.date) || 0]);
+});
 
 /** The little the checks need of one part, so the part itself can be let go. */
 function factsFor(name, d) {
@@ -529,6 +618,8 @@ function factsFor(name, d) {
   // `transactions` is simply absent in a week with none, so the answer itself is the fact.
   if (/\/transactions\.json$/.test(name)) return { moves: (d.transactions || []).length };
   if (/\/players-\d+\.json$/.test(name)) return Array.isArray(d.players) ? d.players.map((p) => p.id) : null;
+  if (/^chat\/board/.test(name)) return Object.values(d.topicsByType || {}).flatMap(messagesOf);
+  if (/^chat\/activity/.test(name)) return messagesOf(d.topics);
   if (name === 'site/archive.json') {
     const n = (v) => (Array.isArray(v) ? v.length : 0);
     return { readings: n(d.snapshots), copies: n(d.projhist) + n(d.projhistPart), decisions: n(d.decisions), trades: n(d.prefs?.['trade.custom']) };
