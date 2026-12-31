@@ -51,6 +51,7 @@ export function syncedCopy({
     reason: '',
     reads: 1,
     syncedAt,
+    final: null,
     ages: {
       rosters: age('rosters', syncedAt, now),
       wire: age('wire', syncedAt, now),

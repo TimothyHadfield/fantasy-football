@@ -2343,6 +2343,83 @@ SCENARIOS['out-for-season'] = async () => {
   }
 };
 
+// ------------------------------------------------------- the season's last copy
+//
+// js/cloud.js "the season vault" (its own suite is test-season-vault.mjs). Here,
+// the bar: what it says of a copy marked final, that nothing automatic touches
+// one, and that the button still sends once the season is an earlier one.
+
+/** Every clock in the page moved to this moment. */
+function setClock(y, m, d) {
+  const Real = Date;
+  const shift = new Real(y, m - 1, d, 12).getTime() - Real.now();
+  globalThis.Date = class extends Real {
+    constructor(...a) { if (a.length) super(...a); else super(Real.now() + shift); }
+    static now() { return Real.now() + shift; }
+  };
+}
+
+/**
+ * A copy in the account, sent on that day and marked final. Made in a process of
+ * its own (`--seed`): js/bridge.js decides at import whether there is a window,
+ * so this one must not have loaded it before the page brings the extension.
+ */
+async function seedFinal(y, m, d) {
+  const res = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--seed', y, m, d].map(String), { encoding: 'utf8' });
+  const docs = JSON.parse(res.stdout.trim().split('\n').pop());
+  const fake = makeFake();
+  for (const [k, v] of docs) fake.docs.set(k, v);
+  const p = `leagues/${LEAGUE_ID}/seasons/${SEASON}`;
+  setClock(y, m, d);
+  fake.docs.set(p, JSON.stringify({ ...JSON.parse(fake.docs.get(p)), final: { at: new Date().toISOString(), weeks: SYNCED_WEEKS.length } }));
+  (await import(moduleUrl('js/cloud.js'))).configure({ transport: fake });
+  return { fake, index: p };
+}
+async function seedOnly(y, m, d) {
+  setClock(Number(y), Number(m), Number(d));
+  const fake = makeFake();
+  await seedCloud(await import(moduleUrl('js/cloud.js')), await import(moduleUrl('js/espn.js')), await import(moduleUrl('js/season.js')), fake);
+  process.stdout.write(`${JSON.stringify([...fake.docs])}\n`, () => process.exit(0));
+  await new Promise(() => {});
+}
+const barText = (document) => document.getElementById('connBar').textContent.replace(/\s+/g, ' ').trim();
+const LIVE_PAGE = { prefs: { 'home.source': 'live' }, connection: { leagueId: LEAGUE_ID, season: SEASON, teamId: 1 } };
+
+SCENARIOS['final-phone'] = async () => {
+  await seedFinal(2027, 1, 8);
+  setClock(2027, 9, 15);
+  const { document, store } = await bootPage('index.html', { ...LIVE_PAGE, espnScale: LIVE });
+  const text = barText(document);
+  ok('the bar calls it the final copy, and says the season is over', /Final 2026 copy of .*The season is over\./.test(text) && text.includes(CLOUD.name), text);
+  ok('and nothing about it is out of date', !/out of date|stale/i.test(text) && document.querySelectorAll('.conn-chip.is-stale').length === 0, text);
+  eq(document.getElementById('connBar').className, 'conn ok', 'nor is the bar loud');
+  ok('the league is on screen', document.querySelectorAll('tbody td').length > 10);
+  eq(store.espnCalls.length, 0, 'and ESPN was never asked');
+};
+
+SCENARIOS['final-laptop'] = async () => {
+  const { fake } = await seedFinal(2027, 1, 10);
+  const { document, store } = await bootPage('index.html', { ...LIVE_PAGE, withBridge: LIVE, waitMs: 4000 });
+  eq(fake.log.paths.filter((p) => !p.startsWith('users/')).join(' '), '', 'IN JANUARY, A FINAL COPY: the automatic send writes nothing');
+  ok('the bar says it is up', /Final 2026 copy sent to your phone/.test(barText(document)), barText(document));
+  ok('and noted it, so the next page does not ask again', /"final":true/.test(store.saved.get('ff.cloud') || ''), store.saved.get('ff.cloud'));
+};
+
+SCENARIOS['final-resend'] = async () => {
+  const { fake, index } = await seedFinal(2027, 1, 10);
+  setClock(2027, 9, 15);
+  const { window, document } = await bootPage('index.html', { ...LIVE_PAGE, withBridge: LIVE, waitMs: 4000 });
+  eq(fake.log.paths.filter((p) => !p.startsWith('users/')).join(' '), '', 'SEPTEMBER 2027: nothing of 2026 is sent by itself');
+  const button = document.getElementById('connCloudSync');
+  ok('but the button is there', Boolean(button), barText(document));
+  if (!button) return;
+  button.dispatchEvent(new window.Event('click', { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 4000));
+  ok('and sends the whole season again', fake.log.paths.filter((p) => /\/(rosters|wire)\//.test(p)).length === 2 * SYNCED_WEEKS.length, fake.log.paths.join(' '));
+  eq(fake.log.paths.filter((p) => !p.startsWith('users/')).pop(), index, 'the index last');
+  ok('and it is still the final copy', Boolean(JSON.parse(fake.docs.get(index)).final));
+};
+
 // =========================================================================
 // RUNNER
 // =========================================================================
@@ -2350,6 +2427,7 @@ SCENARIOS['out-for-season'] = async () => {
 const self = fileURLToPath(import.meta.url);
 const asked = process.argv[2];
 
+if (asked === '--seed') await seedOnly(...process.argv.slice(3));
 if (asked) {
   const fn = SCENARIOS[asked];
   if (!fn) {

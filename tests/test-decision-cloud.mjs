@@ -582,8 +582,8 @@ const SCENARIOS = {
     // ---- nothing decided: nothing new anywhere ----
     const N = await laptop({ decidedThrough: 0, period: 1 });
     const none = await N.season.buildCloudPayload();
-    eq(Object.keys(none), ['leagueName', 'teams', 'byes', 'schedule', 'rosters', 'wire', 'weeks'],
-      'a league with no decided week: the payload has exactly the keys it always had');
+    eq(Object.keys(none), ['leagueName', 'teams', 'byes', 'schedule', 'rosters', 'wire', 'weeks', 'finalCheck'],
+      'a league with no decided week: the payload has the keys it always had, and what a final copy must hold');
     eq(decisionReads(N.calls).length, 0, 'and building it asked ESPN for no move and no player-week');
     const plain = makeFake();
     N.cloud.configure({ transport: plain, ownerUid: '' });

@@ -43,7 +43,7 @@ import {
 // The draft's names, off the namespace: a browser still holding this morning's
 // js/season-review.js (Pages keeps js ten minutes) must not fail this import.
 import * as reviewLib from './season-review.js';
-import { demoDraftWorld, liveDraftWorld, fromCloud, draftedFigure } from './draft-world.js';
+import { demoDraftWorld, liveDraftWorld, draftedFigure } from './draft-world.js';
 import { valueText } from './value.js';
 import { CARD_W, CARD_SCALE, INK, cardFont, clip, safeContext, sizeCard, fileSlug, wireSend } from './send-card.js';
 
@@ -187,8 +187,8 @@ async function loadExtras(token, name) {
 /**
  * THE DRAFT, read after everything else is on screen: the sample draft, or the
  * league's as the Draft page reads it (and keeps it, in the same place). An
- * auction stops at the draft itself: nothing more is asked of ESPN. The phone's
- * synced copy holds no draft, so there nothing is asked at all.
+ * auction stops at the draft itself: nothing more is asked of ESPN. On the
+ * phone it comes out of the synced copy.
  * @param {{cfg, name}|null} live null for the sample league
  */
 async function loadDraft(token, live) {
@@ -206,7 +206,6 @@ async function loadDraft(token, live) {
   try {
     let world = null;
     if (!live) world = await demoDraftWorld({ onPerfect });
-    else if (await fromCloud()) next = { status: 'failed', world: null, why: 'The draft needs the league read directly.' };
     else {
       world = await liveDraftWorld(live.cfg, {
         say: (msg) => { if (token === state.token) setStatus(msg); },

@@ -1619,12 +1619,9 @@ async function loadReview(src) {
       return false;
     }
     configure({ leagueId: cfg.leagueId, season: cfg.season });
-    // The phone's copy holds no draft: say so, and ask ESPN for nothing.
-    if (await fromCloud()) {
-      setStatus('This page needs the league read directly for now.', true);
-      return false;
-    }
-    setStatus('<span class="searching">Loading your league from ESPN…</span>');
+    // The phone's copy carries the draft (js/draft-world.js `draftForSync`); one
+    // sent before it did says so, and ESPN is asked for nothing either way.
+    setStatus(`<span class="searching">Loading your league${await fromCloud() ? '' : ' from ESPN'}…</span>`);
     try {
       world = await liveDraftWorld(cfg, {
         say: (msg) => setStatus(`<span class="searching">${esc(msg)}</span>`),

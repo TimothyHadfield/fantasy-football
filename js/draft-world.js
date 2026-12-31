@@ -22,6 +22,7 @@
 
 import * as espn from './espn.js';
 import * as season from './season.js';
+import * as cloud from './cloud.js';
 import * as capture from './capture.js';
 import * as draftReview from './draft-review.js';
 import { generateDemoSchedule, generateDemoWeekRosters } from './demo-rosters.js';
@@ -490,7 +491,11 @@ export async function liveDraftWorld(cfg, { say = () => {}, reads = { draft: 0, 
   const data = capture.normalizeSchedule(schedule, { isDemo: false });
   const { weeks, finished } = weeksOf(data);
   const leagueKey = `${cfg.leagueId}-${cfg.season}`;
-  const kept = readKept(leagueKey);
+  // THE PHONE: the record the laptop sent (`draftForSync`), and nothing asked
+  // of ESPN. A copy from before it was sent says so.
+  const copy = await fromCloud();
+  const kept = copy ? await cloud.readDraft(cfg.leagueId, cfg.season) : readKept(leagueKey);
+  if (!kept) throw new Error('The draft needs a fresh sync from your laptop.');
 
   let draft = kept.draft || null;
   if (!draft) {
@@ -502,7 +507,7 @@ export async function liveDraftWorld(cfg, { say = () => {}, reads = { draft: 0, 
   if (!draft.picks.length) return { empty: true, isDemo: false, name: data.leagueName, teams: data.teams };
   if (snakeOnly && draft.type === 'auction') {
     // (The finished draft is kept, as below, so the next visit asks for nothing.)
-    writeKept(leagueKey, kept);
+    if (!copy) writeKept(leagueKey, kept);
     return { auction: true, isDemo: false, name: data.leagueName, teams: data.teams, draft };
   }
 
@@ -513,7 +518,60 @@ export async function liveDraftWorld(cfg, { say = () => {}, reads = { draft: 0, 
     },
   });
   const byes = await season.fetchByeWeeks();
+  const ranks = copy ? kept.ranks || null : await readGaps({ kept, draft, weeks, finished, rosters, say, reads });
+  if (!copy) writeKept(leagueKey, kept);
 
+  const gapOf = (w, id) => {
+    const e = kept.weeks && kept.weeks[w] && kept.weeks[w].men[id];
+    return e ? { name: e[0], position: e[1], proTeamId: e[2], projected: e[3], actual: e[4], played: e[5] ?? null } : null;
+  };
+
+  // VALUE: the league's frozen lines and every rostered man's figure
+  // (js/season.js — made once a league-season, then kept), and ESPN's preseason
+  // projection per game under this league's own scoring (js/proj-trend.js: the
+  // season total ÷ his projected games, which is what a weekly projection with
+  // the bye left out is compared with). No lines, or no scoring: the old view.
+  const values = await season.fetchPlayerValues();
+  let preOf = null;
+  // (Only for the season the preseason copy is of — js/proj-trend.js `scoringForSeason`.)
+  const scoring = Array.isArray(schedule && schedule.scoringItems) && schedule.scoringItems.length
+    ? scoringForSeason(schedule.scoringItems, espn.getConfig().season) : null;
+  if (values && values.base && scoring && await loadBaseline()) {
+    preOf = (id) => {
+      const b = baselineOf(id, scoring);
+      return b ? b.total / b.games : null;
+    };
+  }
+  return assembleDraft({ draft, data, rosters, gapOf, byes, isDemo: false, ranks, values, preOf, onPerfect });
+}
+
+/**
+ * THE DRAFT, FOR THE SYNCED COPY (js/season.js `buildCloudPayload`): the record
+ * this browser keeps, brought up to date off squads the sync has just read, so
+ * the phone's Draft page and Season review need nothing of ESPN's. Null when
+ * the league has not drafted. Throws what the reads throw: nothing half-read
+ * is sent.
+ */
+export async function draftForSync(cfg, { schedule, rosters }) {
+  const { weeks, finished } = weeksOf(capture.normalizeSchedule(schedule, { isDemo: false }));
+  const leagueKey = `${cfg.leagueId}-${cfg.season}`;
+  const kept = readKept(leagueKey);
+  const draft = kept.draft || draftReview.parseDraft(await espn.fetchDraft());
+  if (!draft.done || !draft.picks.length) return null;
+  kept.draft = draft;
+  // (A week whose squads were refused would read every drafted man as on nobody's.)
+  const have = weeks.filter((w) => (rosters.get(w) || []).length);
+  await readGaps({ kept, draft, weeks: have, finished, rosters });
+  writeKept(leagueKey, kept);
+  return kept;
+}
+
+/**
+ * The reads only the draft's review needs, put on `kept`: what a drafted man
+ * did in the weeks he was on nobody's squad, and ESPN's preseason ranks, which
+ * are returned (null when they could not be read).
+ */
+async function readGaps({ kept, draft, weeks, finished, rosters, say = () => {}, reads = {} }) {
   // THE MEN ON NOBODY'S SQUAD. What is kept for a week stands while the week's
   // state has not changed, and for a week still to come only six hours.
   const now = Date.now();
@@ -553,28 +611,5 @@ export async function liveDraftWorld(cfg, { say = () => {}, reads = { draft: 0, 
       if (draft.done && Object.keys(ranks).length) kept.ranks = ranks;
     } catch { ranks = null; }
   }
-  writeKept(leagueKey, kept);
-
-  const gapOf = (w, id) => {
-    const e = kept.weeks[w] && kept.weeks[w].men[id];
-    return e ? { name: e[0], position: e[1], proTeamId: e[2], projected: e[3], actual: e[4], played: e[5] ?? null } : null;
-  };
-
-  // VALUE: the league's frozen lines and every rostered man's figure
-  // (js/season.js — made once a league-season, then kept), and ESPN's preseason
-  // projection per game under this league's own scoring (js/proj-trend.js: the
-  // season total ÷ his projected games, which is what a weekly projection with
-  // the bye left out is compared with). No lines, or no scoring: the old view.
-  const values = await season.fetchPlayerValues();
-  let preOf = null;
-  // (Only for the season the preseason copy is of — js/proj-trend.js `scoringForSeason`.)
-  const scoring = Array.isArray(schedule && schedule.scoringItems) && schedule.scoringItems.length
-    ? scoringForSeason(schedule.scoringItems, espn.getConfig().season) : null;
-  if (values && values.base && scoring && await loadBaseline()) {
-    preOf = (id) => {
-      const b = baselineOf(id, scoring);
-      return b ? b.total / b.games : null;
-    };
-  }
-  return assembleDraft({ draft, data, rosters, gapOf, byes, isDemo: false, ranks, values, preOf, onPerfect });
+  return ranks;
 }

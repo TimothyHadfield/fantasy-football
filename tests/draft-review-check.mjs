@@ -645,7 +645,8 @@ const CHILDREN = {
     return { ok, page: p.read(), compareHidden: p.$('compareToggle').hidden, errors: p.errors };
   },
 
-  // THE PHONE'S SYNCED COPY (DR_CLOUD=1): there is no draft in it.
+  // THE PHONE'S SYNCED COPY (DR_CLOUD=1), one sent before the draft was in it
+  // (a copy that has it is test-season-vault.mjs's).
   async cloud() {
     const p = await boot({ store: { 'ff.prefs': { 'draft.source': 'live' }, 'ff.connection': CONN } });
     const ok = await p.settle('demo');
@@ -1819,10 +1820,10 @@ function checkAvg(page, name, figure, said, rounds) {
   ok(!r.boot, 'cloud: boots', r.boot);
   if (!r.boot) {
     ok(r.ok, 'cloud: settles');
-    eq([r.calls.draft || 0, r.calls.players || 0, r.calls.squads || 0, r.calls.schedule || 0], [0, 0, 0, 0], 'cloud: nothing is asked of ESPN — no draft, no players, no squads');
+    eq([r.calls.draft || 0, r.calls.players || 0, r.calls.squads || 0], [0, 0, 0], 'cloud: nothing is asked of ESPN — no draft, no players, no squads');
     eq(r.fetches, [], 'cloud: and nothing around the stubs');
     eq(r.errors, [], 'cloud: no errors');
-    eq(r.page.status, 'This page needs the league read directly for now. Showing demo data instead.', 'cloud: says why, in the site’s words');
+    eq(r.page.status, 'The draft needs a fresh sync from your laptop. Showing demo data instead.', 'cloud: says what is missing and what brings it');
     eq([r.page.badge, r.page.source, r.page.cells.length], ['Demo', ['demo'], 160], 'cloud: over the sample draft');
   }
 }

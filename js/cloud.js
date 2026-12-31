@@ -963,8 +963,13 @@ function weekEntries(source) {
  *   `decisions.marks`; a week whose mark is unchanged is not written again
  * @param {Object} [opts.projhistSent] the last sync's `projhist.marks`; a
  *   copy it names is neither read nor written again
+ * @param {boolean} [opts.force] the person pressed the button. Without it a
+ *   copy marked final is left alone (see "the season vault" below)
+ * @param {number} [opts.now] the clock, for the tests
  */
-export async function syncUp(leagueId, season, payload = {}, { onProgress, decisionsSent = null, projhistSent = null } = {}) {
+export async function syncUp(leagueId, season, payload = {}, {
+  onProgress, decisionsSent = null, projhistSent = null, force = false, now = Date.now(),
+} = {}) {
   if (!isConfigured()) return notConfigured();
 
   const refusal = refuseDemo(leagueId, payload);
@@ -986,6 +991,21 @@ export async function syncUp(leagueId, season, payload = {}, { onProgress, decis
   // frozen Value lines, the saved projections — is settled per copy, because
   // every look-before-write is made under this same path.
   const base = seasonPath(leagueId, season, user);
+
+  // THE INDEX FIRST: a copy marked final is not written over by an automatic
+  // send, and that has to be known before the first document goes. An index
+  // that cannot be read stops the sync, since nothing says what is up there.
+  let prev = null;
+  try {
+    const got = await t.getDoc(base);
+    if (got && got.v === SCHEMA) prev = got;
+  } catch (err) {
+    return { ok: false, wrote: 0, reason: readable(err, 'Could not check the copy already sent.') };
+  }
+  const wasFinal = finalOf(prev);
+  if (wasFinal && !force) {
+    return { ok: true, wrote: 0, bytes: 0, skipped: true, final: wasFinal, syncedAt: prev.syncedAt || null, reason: '' };
+  }
 
   // Everything that will be written, built before anything is sent, so a
   // payload that cannot be encoded fails before it has half-replaced what is
@@ -1082,23 +1102,41 @@ export async function syncUp(leagueId, season, payload = {}, { onProgress, decis
     }
   }
 
+  // The draft and the weeks' readings, the same way again (see "the season
+  // vault" below).
+  let draft = null;
+  if (usableDraft(payload.draft)) draft = await writeDraft(t, base, payload.draft, syncedAt);
+  let readings = null;
+  if (Array.isArray(payload.readings) && payload.readings.length) {
+    readings = await writeReadings(t, base, payload.readings.filter(usableReading), syncedAt);
+  }
+
   // THE WEEKS AN EARLIER SYNC WROTE STAY LISTED. A week ESPN refused this time
   // (a dropped connection partway through `buildCloudPayload`) is simply left
   // out of the payload, and its document from the last sync is still up
   // there. Listing only this sync's weeks would hide those documents from the
-  // phone (sweep 2026-10-16 row 6). One read of the index this sync is about
-  // to replace; a failed read merges nothing, as before.
-  let prev = null;
-  try {
-    const got = await t.getDoc(base);
-    if (got && got.v === SCHEMA) prev = got;
-  } catch { /* nothing to merge with */ }
+  // phone (sweep 2026-10-16 row 6). `prev` is the index read at the start.
   const prevWeeks = (prev && prev.weeks) || {};
   const prevShapes = (prev && prev.syncedShapes) || {};
   const union = (now, before) => [...new Set([
     ...now,
     ...(Array.isArray(before) ? before.map(Number).filter(Number.isFinite) : []),
   ])].sort((a, b) => a - b);
+
+  // The byes an earlier sync had stay when the NFL schedule would not answer.
+  const byes = payload.byes && Object.keys(payload.byes).length
+    ? payload.byes : ((unpack(prev) || {}).byes || {});
+
+  // FINAL: only from January 7, and only once everything has been read back.
+  // A copy that already was final stays final: what is up there is a season's
+  // whole copy with some of its documents written again.
+  let final = wasFinal;
+  let lacking = Array.isArray(payload.refused) ? [...payload.refused] : [];
+  if (now >= finalFrom(season) && payload.finalCheck) {
+    lacking = await finalLacking(t, base, payload, { rosterWeeks, wireWeeks, hasSchedule, decisions, draft, readings, projhist, syncedAt });
+    if (!Object.keys(byes).length) lacking.push('the bye weeks');
+    if (!lacking.length) final = { at: syncedAt, weeks: payload.finalCheck.weeks.length };
+  }
 
   const meta = {
     v: SCHEMA,
@@ -1125,9 +1163,11 @@ export async function syncUp(leagueId, season, payload = {}, { onProgress, decis
     json: toChunks(JSON.stringify({
       leagueName: payload.leagueName || '',
       teams: payload.teams || [],
-      byes: payload.byes || {},
+      byes,
     })),
   };
+  // Absent, not null: a copy that is not final has the index it always had.
+  if (final) meta.final = final;
 
   metaMemo = null;
   try {
@@ -1154,7 +1194,199 @@ export async function syncUp(leagueId, season, payload = {}, { onProgress, decis
   if (decisions) result.decisions = decisions;
   // Likewise: a browser holding no copy sends none, and has no key here.
   if (projhist) result.projhist = projhist;
+  if (draft) result.draft = draft;
+  if (readings) result.readings = readings;
+  if (final) result.final = final;
+  // What did not load, in words: never dropped without being said.
+  if (lacking.length) result.lacking = lacking;
   return result;
+}
+
+// ------------------------------------------------------------ the season vault
+//
+//   …/parts/draft          the draft: every pick with its bid, ESPN's preseason
+//                          ranks, and what a drafted man did in the weeks he was
+//                          on nobody's squad (js/draft-world.js `draftForSync`)
+//   …/parts/reading-{week} one week's saved reading (js/snapshots.js), as taken
+//   …/parts/readings       which weeks' readings are up
+//   index `final`          { at, weeks }: the season's last whole copy
+//
+// Tim: "save the whole season". ESPN keeps neither the readings nor, for ever,
+// anything else, and in the summer the phone has only this copy.
+//
+// ADDITIVE. They live under `parts`, which every account may already write
+// (firebase/firestore.rules), and no older document changes. A copy made
+// before this has none of them, and an older build of the site never asks.
+//
+// A READING IS WRITTEN ONCE. First copy wins, as for the saved projections: a
+// document already up is left alone. The list is a document of its own rather
+// than a field of the index, which an older open tab would rewrite without it.
+//
+// FINAL. Set by a sync on or after January 7 that lost no week and then READ
+// BACK every week, the schedule, the draft and the moves (about 55 reads,
+// once). From then on an automatic send leaves the copy alone; the button
+// still sends. An older open tab that rewrites the index drops the mark, and
+// the next automatic send sets it again.
+
+/** Midnight on January 7 after the season: the last scoring corrections are in. */
+export function finalFrom(season) {
+  return new Date(Number(season) + 1, 0, 7).getTime();
+}
+
+/** The index's final mark, or null. */
+function finalOf(meta) {
+  const f = meta && meta.final;
+  return f && typeof f === 'object' && f.at ? { at: String(f.at), weeks: Number(f.weeks) || 0 } : null;
+}
+
+const usableDraft = (d) => Boolean(d && d.draft && Array.isArray(d.draft.picks) && d.draft.picks.length);
+const usableReading = (r) => Boolean(r) && Number.isFinite(Number(r.v)) && !r.isDemo &&
+  Number.isInteger(Number(r.week)) && Number(r.week) > 0 && Array.isArray(r.games);
+const readingId = (week) => `reading-${Number(week)}`;
+
+async function writeDraft(t, base, body, syncedAt) {
+  const out = { wrote: 0, bytes: 0, reason: '' };
+  try {
+    const job = pack('draft', 'draft', body, syncedAt);
+    if (job.bytes > MAX_DOC_BYTES) return { ...out, reason: `The draft is ${Math.round(job.bytes / 1024)}KB, too big to send.` };
+    await t.setDoc(`${base}/parts/draft`, job.doc);
+    return { wrote: 1, bytes: job.bytes, reason: '' };
+  } catch (err) {
+    return { ...out, reason: readable(err, 'Could not write the draft.') };
+  }
+}
+
+/** The list of readings that are up, `{ [week]: { takenAt } }`. Throws what the transport throws. */
+async function readingsListed(t, base) {
+  const body = unpack(await t.getDoc(`${base}/parts/readings`));
+  return body && body.docs && typeof body.docs === 'object' ? body.docs : {};
+}
+
+async function writeReadings(t, base, readings, syncedAt) {
+  const out = { wrote: 0, reads: 0, bytes: 0, largestDoc: 0, reason: '' };
+  try {
+    const docs = { ...(await readingsListed(t, base)) };
+    out.reads++;
+    let added = 0;
+    for (const snap of readings) {
+      const week = Number(snap.week);
+      if (docs[week]) continue;
+      const path = `${base}/parts/${readingId(week)}`;
+      // Not listed is not proof it is not there: what is there is never written over.
+      const there = unpack(await t.getDoc(path));
+      out.reads++;
+      if (!usableReading(there)) {
+        const job = pack('reading', week, snap, syncedAt);
+        if (job.bytes > MAX_DOC_BYTES) {
+          out.reason = out.reason || `Week ${week}’s reading is ${Math.round(job.bytes / 1024)}KB, too big to send.`;
+          continue;
+        }
+        await t.setDoc(path, job.doc);
+        out.wrote++;
+        out.bytes += job.bytes;
+        out.largestDoc = Math.max(out.largestDoc, job.bytes);
+      }
+      docs[week] = { takenAt: (usableReading(there) ? there : snap).takenAt || null };
+      added++;
+    }
+    if (added) await t.setDoc(`${base}/parts/readings`, pack('readings', 'readings', { docs }, syncedAt).doc);
+  } catch (err) {
+    // The rest would fail the same way; the next sync finds what went up and lists it.
+    out.reason = readable(err, 'Could not write the weekly readings.');
+  }
+  return out;
+}
+
+/**
+ * What keeps this copy from being final, in words; empty when nothing does.
+ * Every document is read back from the cloud and must be this sync's own.
+ */
+async function finalLacking(t, base, payload, { rosterWeeks, wireWeeks, hasSchedule, decisions, draft, readings, projhist, syncedAt }) {
+  const check = payload.finalCheck;
+  const out = [...(payload.refused || [])];
+  const say = (what) => { if (!out.includes(what)) out.push(what); };
+  if (!check.over) say('the last playoff week’s result');
+
+  const back = async (path, what, good) => {
+    let body = null;
+    try {
+      const doc = await t.getDoc(path);
+      body = doc && (doc.syncedAt === syncedAt || !good.fresh) ? unpack(doc) : null;
+    } catch { /* not read back is not there */ }
+    if (!body || !good.test(body)) say(what);
+  };
+  const sent = { rosters: new Set(rosterWeeks.map(([w]) => w)), wire: new Set(wireWeeks.map(([w]) => w)) };
+  const jobs = [];
+  for (const w of check.weeks) {
+    if (!sent.rosters.has(w)) say(`week ${w} squads`);
+    else jobs.push([`${base}/rosters/${enc(w)}`, `week ${w} squads`, { fresh: true, test: (b) => Array.isArray(b.teams) && b.teams.length > 0 }]);
+    if (!sent.wire.has(w)) say(`week ${w} free agents`);
+    else jobs.push([`${base}/wire/${enc(w)}`, `week ${w} free agents`, { fresh: true, test: (b) => Array.isArray(b.players) && b.players.length > 0 }]);
+  }
+  for (const w of check.moves) {
+    // (A week's moves are not sent again when they have not changed: no date to match.)
+    if (!decisions || !decisions.marks[w]) say(`week ${w} moves`);
+    else jobs.push([`${base}/decisions/${enc(w)}`, `week ${w} moves`, { test: (b) => Array.isArray(b.moves) && b.open !== true }]);
+  }
+  if (!hasSchedule) say('the schedule');
+  else jobs.push([`${base}/parts/schedule`, 'the schedule', { fresh: true, test: (b) => Array.isArray(b.games) && b.games.length > 0 }]);
+  if (readings && readings.reason) say('the weekly readings');
+  if (projhist && projhist.reason) say('the saved projections');
+  // (`draft: false`: ESPN was asked and the league has none.)
+  if (check.draft !== false && (!draft || !draft.wrote)) say('the draft');
+  else if (draft && draft.wrote) jobs.push([`${base}/parts/draft`, 'the draft', { fresh: true, test: usableDraft }]);
+
+  for (let i = 0; i < jobs.length; i += 3) await Promise.all(jobs.slice(i, i + 3).map((j) => back(...j)));
+  return out;
+}
+
+/**
+ * The draft, down: what `draftForSync` sent, or null. One read. Never throws.
+ * @returns {Promise<Object|null>}
+ */
+export async function readDraft(leagueId, season) {
+  if (!isConfigured() || refuseDemo(leagueId, null)) return null;
+  const t = await getTransport();
+  if (!t) return null;
+  try {
+    const body = unpack(await t.getDoc(`${await seasonBase(t, leagueId, season)}/parts/draft`));
+    return usableDraft(body) ? body : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The weeks' readings, down: the list, then each week `lacks(week)` wants.
+ * Never throws; a copy from before this existed has no list, for one read.
+ * @returns {Promise<{ok:boolean, readings:Object[], reads:number, complete:boolean}>}
+ */
+export async function readReadings(leagueId, season, { lacks = () => true } = {}) {
+  const out = { ok: false, readings: [], reads: 0, complete: false };
+  if (!isConfigured() || refuseDemo(leagueId, null)) return out;
+  const t = await getTransport();
+  if (!t) return out;
+  const base = await seasonBase(t, leagueId, season);
+  let weeks;
+  try {
+    out.reads++;
+    weeks = Object.keys(await readingsListed(t, base)).map(Number).filter((w) => Number.isInteger(w) && lacks(w));
+  } catch {
+    return out;
+  }
+  out.ok = true;
+  out.complete = true;
+  for (let i = 0; i < weeks.length; i += 3) {
+    await Promise.all(weeks.slice(i, i + 3).map(async (w) => {
+      let got = null;
+      try { got = unpack(await t.getDoc(`${base}/parts/${readingId(w)}`)); } catch { /* a gap */ }
+      out.reads++;
+      if (usableReading(got)) out.readings.push(got);
+      else out.complete = false;
+    }));
+  }
+  out.readings.sort((a, b) => a.week - b.week);
+  return out;
 }
 
 // ------------------------------------------------- the Decisions review's weeks
@@ -1557,15 +1789,17 @@ export function describeAge(iso, now = Date.now()) {
  * answer rather than an exception, because the answer it gets in that case
  * ("stale, never synced") is exactly the one that keeps it from drawing
  * something it should not.
+ *
+ * A FINAL copy is never stale: the season is over and nothing newer exists.
  */
-function ageReport(shapes, now) {
+function ageReport(shapes, now, final = null) {
   const out = {};
   for (const [shape, iso] of Object.entries(shapes)) {
     out[shape] = {
       syncedAt: iso || null,
       ageMs: ageOf(iso, now),
       described: describeAge(iso, now),
-      stale: isStale(shape, iso, now),
+      stale: !(final && iso) && isStale(shape, iso, now),
     };
   }
   return out;
@@ -1617,9 +1851,10 @@ export async function cloudStatus(leagueId, season, { now = Date.now() } = {}) {
     teamCount: meta.teamCount || (body.teams || []).length,
     weeks: meta.weeks || { rosters: [], wire: [] },
     syncedAt: meta.syncedAt || null,
+    final: finalOf(meta),
     ages: ageReport(
       { rosters: shapes.rosters, wire: shapes.wire, schedule: shapes.schedule },
-      now
+      now, finalOf(meta)
     ),
     reason: '',
   };
@@ -1668,6 +1903,7 @@ export async function readDown(leagueId, season, { weeks, shapes, now = Date.now
     reads: 0,
     syncedAt: null,
     weeks: { rosters: [], wire: [] },
+    final: null,
     ages: noAges(now),
   };
 
@@ -1798,6 +2034,7 @@ export async function readDown(leagueId, season, { weeks, shapes, now = Date.now
   const s = meta.syncedShapes || {};
   out.reads = reads;
   out.syncedAt = meta.syncedAt || null;
-  out.ages = ageReport({ rosters: s.rosters, wire: s.wire, schedule: s.schedule }, now);
+  out.final = finalOf(meta);
+  out.ages = ageReport({ rosters: s.rosters, wire: s.wire, schedule: s.schedule }, now, out.final);
   return out;
 }

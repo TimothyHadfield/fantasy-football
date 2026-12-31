@@ -28,6 +28,7 @@ import * as floor from './floor.js';
 import * as store from './store.js';
 // The saved projections, which ride the cloud sync both ways. Storage only.
 import * as projHistory from './proj-history.js';
+import * as snapshots from './snapshots.js';
 // The league's starting slots, for the Decisions review's `world` (the last
 // section of this file). Both are pure.
 import { slotsFromCounts } from './forecast.js';
@@ -840,7 +841,7 @@ function cloudDownNow() {
       .then(async (res) => {
         const found = res && res.ok && res.found ? res : null;
         if (!found && downCache === entry) downCache = null;
-        if (found) await pullProjHistory(leagueId, season, found.syncedAt);
+        if (found) await Promise.all([pullProjHistory(leagueId, season, found.syncedAt), pullReadings(leagueId, season, found.syncedAt)]);
         return found;
       })
       .catch(() => {
@@ -875,6 +876,26 @@ async function pullProjHistory(leagueId, season, syncedAt) {
     const kept = projHistory.keepCloud(leagueId, season, res.copies);
     // Remembered only when everything the list names is now here.
     if (syncedAt && res.complete && !kept.failed) projHistory.noteCloud(leagueId, season, { seen: syncedAt });
+  } catch { /* the page carries on without them */ }
+}
+
+/**
+ * THE WEEKS' READINGS, DOWN (js/cloud.js, "the season vault"): each week the
+ * copy holds that this browser does not is kept where a reading always is
+ * (js/snapshots.js), so Schedule and the week recap replay it like any other.
+ * Once per sync and silent, as above; a week already here is never replaced.
+ */
+async function pullReadings(leagueId, season, syncedAt) {
+  try {
+    if (!snapshots.available() || typeof cloud.readReadings !== 'function') return;
+    const note = `ff.snapcloud.${leagueId}.${season}`;
+    if (syncedAt && localStorage.getItem(note) === syncedAt) return;
+    const res = await cloud.readReadings(leagueId, season, {
+      lacks: (week) => !snapshots.get(leagueId, season, week),
+    });
+    if (!res || !res.ok) return;
+    const kept = snapshots.importAll(res.readings);
+    if (syncedAt && res.complete && !kept.failed.length) localStorage.setItem(note, syncedAt);
   } catch { /* the page carries on without them */ }
 }
 
@@ -3271,6 +3292,10 @@ export async function buildCloudPayload({ onProgress } = {}) {
   } catch { /* byes are a nicety; a sync without them is still a sync */ }
   report(++done, total, 'Bye weeks');
 
+  // What ESPN would not give, in words. The bar says it; nothing is left out
+  // of a copy in silence.
+  const refused = [];
+
   const rosters = new Map();
   await inBatches(weeks, 3, async (week) => {
     try {
@@ -3279,6 +3304,7 @@ export async function buildCloudPayload({ onProgress } = {}) {
       const { teams } = await fetchWeekRosters(week, { byes, fresh: true, raw: true });
       if (teams && teams.length) rosters.set(week, teams);
     } catch { /* that week is unavailable; it is a gap, not a failed sync */ }
+    if (!rosters.has(week)) refused.push(`week ${week} squads`);
     report(++done, total, `Week ${week} squads`);
   });
 
@@ -3297,6 +3323,7 @@ export async function buildCloudPayload({ onProgress } = {}) {
         .filter((p) => p.playerId !== null && p.playerId !== undefined);
       if (players.length) wire.set(week, players);
     } catch { /* same: a gap */ }
+    if (!wire.has(week)) refused.push(`week ${week} free agents`);
     report(++done, total, `Week ${week} wire`);
   });
 
@@ -3317,7 +3344,31 @@ export async function buildCloudPayload({ onProgress } = {}) {
       if (x) x.floorsAsked = true; // the sync has no use for the floors
       try { await fetchDecisionWire(got.world, lacking); } catch { /* the weeks go up without */ }
     }
-  } catch { /* ESPN refused a week: nothing of it goes up this time */ }
+  } catch { refused.push('the weekly moves'); /* ESPN refused a week: nothing of it goes up this time */ }
+
+  // THE SEASON VAULT (js/cloud.js): the finished playoff weeks' moves, the
+  // draft, this browser's readings, and what a final copy has to hold. Each on
+  // its own: one that fails is named in `refused` and the rest still go.
+  const read = capture.normalizeSchedule(schedule, { isDemo: false });
+  const playoffDone = capture.playoffWeeks(read).filter((w) => capture.playoffWeekDecided(read, w));
+  await inBatches(playoffDone, 3, async (week) => {
+    try {
+      const doc = await playoffMoves(week, rosters.get(week), wire.get(week));
+      if (!decisions) decisions = new Map();
+      decisions.set(week, doc);
+    } catch { refused.push(`week ${week} moves`); }
+  });
+
+  let draft = null;
+  let drafted = true;
+  try {
+    const cfg = storable();
+    if (cfg) {
+      const { draftForSync } = await import('./draft-world.js');
+      draft = await draftForSync(cfg, { schedule, rosters });
+      drafted = Boolean(draft);
+    }
+  } catch { refused.push('the draft'); }
 
   const payload = {
     leagueName: schedule.leagueName || '',
@@ -3339,6 +3390,19 @@ export async function buildCloudPayload({ onProgress } = {}) {
   // Absent, not empty, for a league with none: the payload is then exactly
   // what it was before this existed.
   if (decisions && decisions.size) payload.decisions = decisions;
+  if (draft) payload.draft = draft;
+  if (refused.length) payload.refused = refused;
+  try {
+    const cfg = storable();
+    const taken = cfg ? snapshots.list(cfg.leagueId, cfg.season) : [];
+    if (taken.length) payload.readings = taken;
+  } catch { /* no storage here: none held */ }
+  payload.finalCheck = {
+    weeks,
+    moves: [...decidedWeeks(schedule), ...playoffDone],
+    draft: drafted,
+    over: capture.seasonOver(read),
+  };
 
   // THE SAVED PROJECTIONS (js/proj-history.js): every week this browser holds a
   // copy of, out of storage — no request. js/cloud.js sends the ones that are
@@ -3359,6 +3423,18 @@ export async function buildCloudPayload({ onProgress } = {}) {
     const base = await valueBaseForSync({ schedule, rosters, wire, byes });
     if (base) payload.schedule = { ...schedule, valueBase: base };
   } catch { /* nothing of it goes up this time */ }
+
+  // AN EARLIER SEASON SENT AGAIN keeps what rode its schedule and can no longer
+  // be made: the Value lines and who was out (both are made in season only).
+  let before = null;
+  if (pastSeason()) {
+    const { leagueId, season } = espn.getConfig();
+    const up = await cloud.readDown(leagueId, season, { shapes: ['schedule'] });
+    // Not known is not "none": better no sync than one that drops them.
+    if (!up.ok || up.missing.length) throw new Error(up.reason || 'Could not check the copy already sent.');
+    before = up.found ? up.schedule : null;
+    if (before && usableBase(before.valueBase)) payload.schedule = { ...payload.schedule, valueBase: before.valueBase };
+  }
 
   // THE TRADE OFFERS WAITING ride the schedule too, as `pendingTrades` (see
   // "THE TRADE OFFERS WAITING" above). Absent, not empty, when there are none.
@@ -3382,6 +3458,7 @@ export async function buildCloudPayload({ onProgress } = {}) {
   try {
     injury = await injuryForSync(rosters);
   } catch { /* nothing of it goes up this time */ }
+  if (!injury && before && before.injuryDetails) injury = before.injuryDetails;
   if (injury || 'injuryDetails' in payload.schedule) {
     const { injuryDetails: oldInjury, ...rest } = payload.schedule;
     payload.schedule = injury ? { ...rest, injuryDetails: injury } : rest;
@@ -3402,6 +3479,22 @@ export async function buildCloudPayload({ onProgress } = {}) {
     payload.schedule = kick ? { ...rest, proKickoffs: kick } : rest;
   }
   return payload;
+}
+
+/**
+ * One finished PLAYOFF week's moves, as a Decisions week's document. The review
+ * covers the regular season and never asks for these; they are kept so the
+ * season's copy has every week's moves. `names` is what the squads and the wire
+ * call the men moved.
+ */
+async function playoffMoves(week, teams, wire) {
+  const moves = espn.parseTransactions(await espn.fetchTransactions(week));
+  const ids = new Set(moves.flatMap(moveIds).map(String));
+  const names = {};
+  for (const p of [...(teams || []).flatMap((t) => t.players || []), ...(wire || [])]) {
+    if (ids.has(String(p.playerId))) names[p.playerId] = [p.name, p.position];
+  }
+  return { week, moves, players: {}, draft: null, names };
 }
 
 // ===========================================================================

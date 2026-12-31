@@ -93,8 +93,11 @@
       "assertions": 247
     },
     "test-cloud-wiring.mjs": {
-      "assertions": 416,
-      "scenarios": 31
+      "assertions": 432,
+      "scenarios": 34
+    },
+    "test-season-vault.mjs": {
+      "assertions": 68
     },
     "test-trade-odds.mjs": {
       "assertions": 139

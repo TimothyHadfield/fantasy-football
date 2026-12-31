@@ -109,6 +109,7 @@ const state = {
   cloudUser: null,     // {uid, email, name} | null
   cloudKnown: false,   // has the auth listener answered at all yet?
   cloudAges: null,     // per-shape {syncedAt, ageMs, described, stale}
+  cloudFinal: false,   // the copy is the season's last (js/cloud.js, "the season vault")
   syncing: false,
   syncLabel: '',
   lastSync: null,      // {at, ok, wrote, reason} for THIS league and season
@@ -382,6 +383,7 @@ async function cloudProbe() {
       return { ok: false, error: '' };
     }
     state.cloudAges = down.ages;
+    state.cloudFinal = Boolean(down.final);
     return {
       ok: true,
       data: {
@@ -948,14 +950,20 @@ function refreshSaved() {
 // only machine that can see a private league — so it is the only one with
 // anything worth publishing.
 
-/** Is this browser in a position to publish anything at all? */
-function canSync() {
+/** The first season this site kept a copy of. An older one is only ever read. */
+const FIRST_KEPT_SEASON = 2026;
+
+/** An earlier season whose copy the button may still send again. */
+const resendable = () => Number(state.season) >= FIRST_KEPT_SEASON && Number(state.season) < bridge.currentSeason();
+
+/** Is this browser in a position to publish anything at all? `asked`: by the button. */
+function canSync(asked = false) {
   return Boolean(
     cloud.isConfigured() &&
     state.cloudUser &&
     state.league &&
     state.source === 'espn' &&
-    !pastSeason() &&                        // never an earlier season
+    (!pastSeason() || (asked && resendable())) &&   // never an earlier season by itself
     /^\d+$/.test(String(state.leagueId))   // never demo; cloud.js refuses too
   );
 }
@@ -971,7 +979,7 @@ function canSync() {
 function maybeAutoSync() {
   if (!canSync() || !bridge.isAvailable()) return;
   const last = state.lastSync;
-  if (last && last.ok && Date.now() - last.at < SYNC_EVERY_MS) return;
+  if (last && last.ok && (last.final || Date.now() - last.at < SYNC_EVERY_MS)) return;
   syncNow();
 }
 
@@ -997,12 +1005,25 @@ function setSyncLabel(text) {
  *   copy somebody emptied gets them back.
  */
 async function syncNow({ force = false } = {}) {
-  if (state.syncing || !canSync()) return;
+  if (state.syncing || !canSync(force)) return;
   state.syncing = true;
   state.syncLabel = 'Reading the season…';
   render();
 
   try {
+    // From January 7 the copy may be final, sent from here or from another
+    // browser: then nothing is read from ESPN for a send that would not go.
+    if (!force && typeof cloud.finalFrom === 'function' && Date.now() >= cloud.finalFrom(state.season)) {
+      const up = await cloud.cloudStatus(state.leagueId, state.season);
+      if (up && up.final) {
+        saveSyncRecord({ at: Date.parse(up.final.at) || Date.now(), ok: true, wrote: 0, reason: '', final: true });
+        state.syncing = false;
+        state.syncLabel = '';
+        render();
+        return;
+      }
+    }
+
     // Imported here rather than at the top, and the guard below is why: the
     // test harnesses swap `js/season.js` for a stub that knows nothing about
     // the cloud, and a static named import of an export a stub does not have
@@ -1022,7 +1043,8 @@ async function syncNow({ force = false } = {}) {
     setSyncLabel('Sending…');
 
     const res = await cloud.syncUp(state.leagueId, state.season, payload, {
-      onProgress: (done, total) => setSyncLabel(`Sending ${done} of ${total}…`),
+      onProgress: (done, total) => setSyncLabel(done < total - 1 ? `Sending ${done} of ${total}…` : 'Checking…'),
+      force,
       decisionsSent: force ? null : decisionsSent(),
       projhistSent: force ? null : projHistory.cloudNote(state.leagueId, state.season).sent,
     });
@@ -1042,6 +1064,8 @@ async function syncNow({ force = false } = {}) {
       ok: Boolean(res && res.ok),
       wrote: (res && res.wrote) || 0,
       reason: (res && res.reason) || '',
+      ...(res && res.final ? { final: true } : {}),
+      ...(res && res.lacking ? { lacking: res.lacking } : {}),
     });
   } catch (err) {
     // Reading the season can throw — a week ESPN refuses, a dropped
@@ -1169,8 +1193,9 @@ function cloudControls() {
   // No bridge means no private league to read, so there is nothing this
   // browser could publish that it did not get from the cloud in the first
   // place. It says who is signed in and stops.
-  // Nor is an earlier season ever sent (see `pastSeason`).
-  if (!bridge.isAvailable() || !state.league || pastSeason()) {
+  // Nor is an earlier season sent (see `pastSeason`), but for one this site
+  // kept a copy of, by the button only.
+  if (!bridge.isAvailable() || !state.league || (pastSeason() && !resendable())) {
     return `<span class="conn-note">Signed in as ${who}.</span>` +
       `<button type="button" id="connSignOut" class="conn-btn conn-btn-ghost">Sign out</button>`;
   }
@@ -1181,12 +1206,19 @@ function cloudControls() {
 
   const last = state.lastSync;
   let note;
-  if (!last) note = 'Not sent to your phone yet.';
+  if (!last) note = pastSeason() ? '' : 'Not sent to your phone yet.';
+  else if (last.ok && last.final) note = `Final ${Number(state.season)} copy sent to your phone ${ago(last.at)}.`;
   else if (last.ok) note = `Sent to your phone ${ago(last.at)} &middot; ${last.wrote} files.`;
   // A sync that has been failing all week has to be visible. Absence would
   // look identical to never having tried, and the phone would quietly go on
   // showing last month.
   else note = `<span class="conn-bad">Last send failed ${ago(last.at)}: ${esc(last.reason || 'unknown reason')}</span>`;
+
+  // What did not load, by name: a copy with a hole in it says which.
+  if (last && last.ok && Array.isArray(last.lacking) && last.lacking.length) {
+    note += ` <span class="conn-bad">Did not load: ${esc(last.lacking.slice(0, 4).join(', '))}` +
+      `${last.lacking.length > 4 ? ` and ${last.lacking.length - 4} more` : ''}. Send again to fill them in.</span>`;
+  }
 
   return `<span class="conn-note">${note}</span>` +
     `<button type="button" id="connCloudSync" class="conn-btn conn-btn-ghost">Send to phone</button>`;
@@ -1319,7 +1351,7 @@ function lineView({ connected, synced, stale, direct }) {
   if (connected) {
     const name = state.league.name || `League ${state.leagueId}`;
     if (stale) return { name, state: 'Out of date', loud: true };
-    if (synced) return { name, state: 'Synced copy' };
+    if (synced) return { name, state: state.cloudFinal ? `Final ${Number(state.season)} copy` : 'Synced copy' };
     const miss = captureMiss();
     if (miss) return { name, state: `${miss.week ? `Week ${miss.week}` : 'This week'} not recorded`, loud: true };
     const bits = [state.busy ? 'Syncing…' : 'Live'];
@@ -1406,6 +1438,7 @@ function render() {
       ? `<strong>Out of date.</strong> These numbers were sent from your computer ` +
         `${esc((state.cloudAges.rosters || {}).described || 'a long time ago')} and nothing on this page is current. ` +
         (coarsePointer() ? `Open the site on your computer to refresh them.` : `The bridge extension is not answering on your computer. ${fixBridge}`)
+      : state.cloudFinal ? `<strong>Final ${Number(state.season)} copy</strong> of ${leagueNameHtml('span')}, sent from your computer. The season is over.`
       : `<strong>Synced copy</strong> of ${leagueNameHtml('span')}, sent from your computer. ` +
         (coarsePointer() ? `Not live &mdash; a phone cannot read a private league.` : `Not live &mdash; the bridge extension is not answering in this browser. ${fixBridge}`);
     body = `
