@@ -198,5 +198,71 @@ eq(printedRow({ n: 0 }).miss, null, 'nothing counted, nothing printed');
   eq(JSON.stringify(projAccuracy({ weekTeams: held, weeks: [...weeks].reverse() })), JSON.stringify(o), 'the order weeks are given in changes nothing');
 }
 
+// ---- is ESPN right: against his own average (F2) ----
+{
+  // Real, week 5: 12.9, 31.3, 16.7, 32.8 before it (23.425), projected 15.46, scored 1.9:
+  // 13.56 off against 21.525, so ESPN closer by 7.97.
+  const real = [[1, 15, 12.9], [2, 15, 31.3], [3, 15, 16.7], [4, 15, 32.8], [5, 15.45567942, 1.9]];
+  const o = run(real.map(([w, proj, act]) => [w, week(line(1, proj, act))]));
+  // Week 4 counts as well, on three: average 20.3, off by 12.5; ESPN off by 17.8: +5.3.
+  eq(o.versus.n, 2, 'own average: from the fourth game on');
+  near(o.versus.diff, ((13.55567942 - 21.525) + (17.8 - 12.5)) / 2, 'own average: the two games, by hand');
+  near(13.55567942 - 21.525, -7.97, 'own average: the example', 0.005);
+  // A week he sat, or had no projection, is not an earlier game.
+  const gap = run([[1, week(line(1, 10, 10))], [2, week(line(1, 10, 20))], [3, week(line(1, 10, 0, { played: false }))], [4, week(line(1, 0, 40))],
+    [5, week(line(1, 10, 12))], [6, week(line(1, 10, 13))]]);
+  eq(gap.versus.n, 1, 'own average: a week sat out or not projected is not an earlier game');
+  near(gap.versus.diff, 3 - 1, 'own average: 10, 20, 12 is 14');
+}
+
+// ---- is ESPN right: the higher projection (F3) ----
+{
+  const pairsOf = (w, copies, ...two) => [w, week(...Array.from({ length: copies }, (_, i) => two.map((p, k) =>
+    line(1000 * w + 2 * i + k, p[0], p[1], { position: `X${i}` }))).flat())];
+  const only = (o) => o.gaps.map((g) => [g.from, g.to, g.n, g.won]);
+  eq(only(run([pairsOf(1, 200, [10.5, 9.9], [9.4, 3.8])])), [[1, 2, 200, 200]], 'by gap: 10.50 (9.90) over 9.40 (3.80) is in 1 to 2, won');
+  eq(only(run([pairsOf(1, 199, [10.5, 9.9], [9.4, 3.8])])), [], 'by gap: under 200 pairs is not printed');
+  eq(only(run([pairsOf(1, 200, [10.5, 9.9], [9.4, 3.8]), pairsOf(2, 50, [10.5, 7], [9.4, 7])])), [[1, 2, 200, 200]], 'by gap: a tie is not a pair at all');
+  eq(only(run([pairsOf(1, 200, [6.1, 9.9], [4.9, 3.8])])), [], 'by gap: both have to be projected 5 or more');
+  eq(only(run([pairsOf(1, 100, [8, 3], [6, 9]), pairsOf(2, 100, [8, 9], [6, 3])])), [[2, 4, 200, 100]], 'by gap: exactly 2 is in 2 to 4');
+  ok(run([pairsOf(1, 100, [8, 3], [6, 9]), pairsOf(2, 100, [8, 9], [6, 3])]).gaps[0].chance, 'by gap: 50% could be chance');
+}
+
+// ---- the frozen season: public league 1241838, weeks 1-16, against a separate
+//      script's answers off ESPN's raw replies (never this module's own) ----
+{
+  const { readFileSync } = await import('node:fs');
+  const fx = JSON.parse(readFileSync(path.join(REPO, 'tests/fixtures/proj-accuracy-1241838-2026.json'), 'utf8')).weeks;
+  const o = run(Object.entries(fx).map(([w, l]) => [Number(w), week(...l.map(([id, position, projected, actual, played, slot]) =>
+    line(id, projected, actual, { position, played: played === null ? null : Boolean(played), lineupSlotId: slot, started: ![20, 21].includes(slot) })))]));
+  const half = (r) => (r.hi - r.lo) / 2;
+  const at = (k) => o.positions.find((r) => r.position === k);
+  eq([o.weeks.length, o.left], [16, []], 'frozen: sixteen weeks, all read');
+  for (const [k, n, miss, h] of [['QB', 267, -0.54, 1.02], ['RB', 658, -0.48, 0.83], ['WR', 810, -0.22, 0.25], ['TE', 274, -0.54, 0.53], ['K', 163, -1.23, 0.78], ['DST', 230, 0.43, 0.93]]) {
+    eq(at(k).n, n, `frozen, ${k}: games`);
+    near(at(k).miss, miss, `frozen, ${k}: average miss`, 0.0051);
+    near(half(at(k).range), h, `frozen, ${k}: its range`, 0.0051);
+  }
+  // The plan's table said 2,403 and 1,652: one WR it counted was projected, sat
+  // out and has a 0. That is not a game here, nor in the separate script's own
+  // position table (2,402).
+  eq([o.all.n, o.all.out], [2402, 1], 'frozen: all games');
+  near(o.all.miss, -0.37, 'frozen: all, average miss', 0.0051);
+  near(half(o.all.range), 0.26, 'frozen: all, range', 0.0051);
+  eq(o.versus.n, 1651, 'frozen: games with three before them');
+  near(o.versus.diff, -0.35, 'frozen: ESPN against his own average', 0.0051);
+  near(half(o.versus.range), 0.18, 'frozen: its range', 0.0051);
+  eq(o.versus.chance, false, 'frozen: more than luck');
+  for (const [k, diff, h] of [['QB', -0.76, 0.44], ['RB', -0.33, 0.30], ['WR', -0.23, 0.29], ['TE', -0.42, 0.47], ['K', 0.13, 0.34], ['DST', -0.58, 0.36]]) {
+    near(o.versus.positions[k].diff, diff, `frozen, ${k}: against his own average`, 0.0051);
+    near(half(o.versus.positions[k].range), h, `frozen, ${k}: the range of it`, 0.0051);
+  }
+  eq(o.gaps.map((g) => [g.from, g.n]), [[0, 6882], [1, 6177], [2, 9471], [4, 8327], [7, 5119]], 'frozen: pairs in each gap');
+  [[51.28, 1.21], [56.65, 1.54], [63.22, 1.82], [70.29, 2.28], [81.19, 2.76]].forEach(([share, h], i) => {
+    near(o.gaps[i].share, share, `frozen, gap ${i}: the higher one won`, 0.0051);
+    near(half(o.gaps[i].range), h, `frozen, gap ${i}: its range`, 0.0101);
+  });
+}
+
 console.log(fail ? `\n${pass} passed, ${fail} FAILED` : `\nAll ${pass} assertions passed`);
 process.exit(fail ? 1 : 0);

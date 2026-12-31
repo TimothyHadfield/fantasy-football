@@ -2977,6 +2977,7 @@ table.syn-card tfoot td.name { border-right: none; }
   .pa-swap th:not(.name) { width: 56px; }
   .pa-swap #paPos th:nth-child(3), .pa-swap th:nth-child(4) { width: 64px; }
   .pa-swap #paPos th:nth-child(3) { width: 88px; }
+  .pa-swap #paGap th:nth-child(3) { width: 100px; }
   .pa-swap td.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 

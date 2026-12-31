@@ -55,3 +55,10 @@ Every entry from 2026-10-09 to the 2026-11-30 Draft room ones, and the five buil
 - **Built:** PROGRESS.md "Save whole season"; extension 0.8.0 (GET only, two views on `/communication/`, week 0 for the move list alone). Players come 200 a page: a whole week's list in one read can pass the extension's 15 s limit.
 - **Verified how:** real page, headless Chrome, league 1241838, no extension: 64 MB (458 raw), 96 s, 165 reads, 0 writes, heap 73 MB. Python reopened the zip: 0 of 165 checksums off. The same zip less week 9 fails by name. test-season-save 78; a copy broken three ways fails 12; test-extension 405 (15 fail on 0.7.1).
 - **Open:** wording, button place and file name are Claude's. The check cannot tell how many chat messages there should be.
+
+## 2026-12-31 — Season vault, slices 1 and 2 (builder fantasy-vault, branch season-vault)
+- **Asked:** the vault plan (root `manager-data/ideas-2026-12-31/fantasy-vault-plan.md`), Tim's go: "I like those catan themes and the other ideas you have."
+- **Built:** PROGRESS.md "Season vault" and "Is ESPN right?". Slice 3 ("Our advice") not started.
+- **Verified how:** test-season-vault runs the real payload builder against a fake Firestore (43 checks fail on 0e0c3b7). Every page in WebKit at 393 px, clock 15 Sep 2027, ESPN blocked, a copy of league 1241838: all 14 opened from the copy, no page errors. Week 1, team 4 = 145.86 asserted in the test (pages print one decimal).
+- **Trouble:** the plan's 1.8 MB is 2.5 MB; its player-week counts are one too high (a WR projected 8.8 who sat out).
+- **Open:** a past season shows no Values (`pastSeason()`, older rule), so "Team value by week" is empty in September. All new wording is Claude's.

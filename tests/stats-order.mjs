@@ -292,7 +292,21 @@ for (const [title, id] of [
     assert(rows.every((r) => (id === 'paOver' ? /^(−|0\.0)/ : /^(\+|0\.0)/).test(r[3])), `#${id}: ${rows.map((r) => r[3])}`);
     assert([...document.querySelectorAll(`#${id} a.pref`)].every((a) => a.getAttribute('data-tip')), `#${id}: a name without its preview`);
   }
-  const shown = () => ['paPos', 'paOver', 'paUnder'].filter((id) => !$id(id).parentNode.hasAttribute('inert')).join();
+  // The sample season's gap could be chance, so no figure is claimed; a league's that is not says by how much.
+  assert($id('paLede').textContent === 'Rostered players only. ESPN was not clearly closer than their own averages.', `against the own average: "${$id('paLede').textContent}"`);
+  {
+    const { versusLine } = await import(pathToFileURL(path.join(REPO, 'js/proj-accuracy-page.js')).href);
+    const says = (diff, chance, n = 500) => versusLine({ n, diff, chance });
+    assert(says(-0.36, false) === 'Rostered players only. ESPN was closer than a player’s own average by 0.4 a game.', says(-0.36, false));
+    assert(says(0.42, false) === 'Rostered players only. A player’s own average was closer than ESPN by 0.4 a game.', says(0.42, false));
+    assert(says(-0.42, true).includes('not clearly closer'), says(-0.42, true));
+    assert(says(null, true, 0) === 'Scored minus projected, rostered players only.', says(null, true, 0));
+  }
+  const gaps = cells('#paGap tbody tr');
+  assert(gaps.map((r) => r[0]).every((g, i) => g === ['0–1', '1–2', '2–4', '4–7', '7+'][i]) && gaps.length === 5, `the gaps: ${gaps.map((r) => r[0])}`);
+  assert(gaps.every((r) => n(r[1]) >= 200 && /^\d+%/.test(r[2])), `by gap: ${gaps.map((r) => r.join(' '))}`);
+  assert(/leans on ESPN to know who was going to play/.test($id('paNote').textContent), 'how his own average is made is not said');
+  const shown = () => ['paPos', 'paOver', 'paUnder', 'paGap'].filter((id) => !$id(id).parentNode.hasAttribute('inert')).join();
   assert(shown() === 'paPos', `opens on ${shown()}`);
   const click = (v) => $id('paView').querySelector(`[data-view="${v}"]`).dispatchEvent(new document.defaultView.Event('click', { bubbles: true }));
   click('over');
@@ -300,6 +314,8 @@ for (const [title, id] of [
   click('under');
   assert(shown() === 'paUnder', `Under shows ${shown()}`);
   assert((JSON.parse(globalThis.localStorage.getItem('ff.prefs') || '{}'))['stats.projAccView'] === 'under', 'the view is not remembered');
+  click('gap');
+  assert(shown() === 'paGap', `By gap shows ${shown()}`);
   click('positions');
   assert(/rostered players only/i.test($id('paLede').textContent), 'the box does not say rostered players only');
   assert(!/\bm[ae]n\b/i.test($id('panelProjAcc').textContent), 'the box says man or men');

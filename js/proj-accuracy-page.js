@@ -4,7 +4,7 @@
 // It asks ESPN for nothing (rule 20): `drawProjAccuracy` is handed the weekly
 // rosters the Schedule-luck read already brought back.
 
-import { projAccuracy, printedRow, MIN_GAMES, TOP } from './proj-accuracy.js';
+import { projAccuracy, printedRow, MIN_GAMES, TOP, EARLIER, GAP_FLOOR, MIN_PAIRS } from './proj-accuracy.js';
 import { signedText } from './view-switch.js';
 import { esc, fmt, dash } from './standings-table.js';
 import { enableSort, resort } from './sortable.js';
@@ -15,8 +15,8 @@ import { scope } from './prefs.js';
 
 const $ = (id) => document.getElementById(id);
 const prefs = scope('stats');
-const VIEWS = ['positions', 'over', 'under'];
-const TABLE = { positions: 'paPos', over: 'paOver', under: 'paUnder' };
+const VIEWS = ['positions', 'over', 'under', 'gap'];
+const TABLE = { positions: 'paPos', over: 'paOver', under: 'paUnder', gap: 'paGap' };
 const posName = (k) => (k === 'DST' ? 'D/ST' : k);
 const count = (n) => n.toLocaleString('en-US');
 const plural = (n, word) => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
@@ -26,7 +26,27 @@ let view = VIEWS.includes(prefs.get('projAccView', 'positions')) ? prefs.get('pr
 let rows = new Map();       // data-pa -> the row it is, for the previews (wired once)
 let wired = false;
 
-/** The three tables share one cell: the ones not showing are invisible, so the box holds still. */
+/** The box's one line: ESPN against a player's own average so far, once a game has three before it. */
+export function versusLine(v) {
+  if (!v || !v.n) return 'Scored minus projected, rostered players only.';
+  const by = Math.abs(v.diff).toFixed(1);
+  if (v.chance || by === '0.0') return 'Rostered players only. ESPN was not clearly closer than their own averages.';
+  return `Rostered players only. ${v.diff < 0 ? 'ESPN was closer than a player’s own average'
+    : 'A player’s own average was closer than ESPN'} by ${by} a game.`;
+}
+
+const gapName = (r) => (r.to === Infinity ? `${r.from}+` : `${r.from}–${r.to}`);
+const signed2 = (v) => `${v < 0 ? '−' : '+'}${Math.abs(v).toFixed(2)}`;
+const pct = (v) => `${Math.round(v)}%`;
+
+function gapRow(r) {
+  const key = `d:${r.from}`;
+  rows.set(key, r);
+  return `<tr><td class="name" data-v="${r.from}">${gapName(r)}</td><td>${count(r.n)}</td>` +
+    `<td data-pa="${key}" data-v="${r.share}" tabindex="0">${pct(r.share)}${r.chance ? '<small>could be chance</small>' : ''}</td></tr>`;
+}
+
+/** The tables share one cell: the ones not showing are invisible, so the box holds still. */
 function paintView() {
   for (const b of $('paView').querySelectorAll('button')) {
     const on = b.dataset.view === view;
@@ -43,6 +63,15 @@ function paintView() {
 function cardOf(key) {
   const r = rows.get(key);
   if (!r) return null;
+  if (key.startsWith('d:')) {
+    return {
+      title: `${gapName(r)} points apart`,
+      sub: r.range ? plural(r.range.weeks, 'week') : undefined,
+      rows: [{ label: 'Pairs', html: count(r.n) }, { label: 'Higher one won', html: count(r.won) }],
+      total: { label: 'Share', html: pct(r.share) },
+      totals: r.range ? [{ label: '95% range', html: `${pct(r.range.lo)} to ${pct(r.range.hi)}` }] : [],
+    };
+  }
   const p = printedRow(r);
   const lines = [{ label: 'Scored', html: fmt(p.act) }, { label: 'Projected', html: fmt(p.proj) }];
   const spec = { title: r.name || posName(r.position), rows: lines, total: { label: 'Avg miss', html: signedText(p.miss) } };
@@ -121,7 +150,8 @@ export function drawProjAccuracy({ held, weeks, reading, demo, byes = null }) {
 
   const out = held && weeks && weeks.length ? projAccuracy({ weekTeams: held, weeks }) : null;
   const any = Boolean(out && out.all.n);
-  for (const id of ['paBody', 'paLede', 'paKey']) hide($(id), !any);
+  for (const id of ['paBody', 'paLede']) hide($(id), !any);
+  if (any) $('paLede').textContent = versusLine(out.versus);
   const weeksOf = (l) => `${l.length === 1 ? 'Week' : 'Weeks'} ${l.join(', ')}`;
   const msg = !any
     ? (weeks && !weeks.length ? 'No finished week yet.'
@@ -146,13 +176,13 @@ export function drawProjAccuracy({ held, weeks, reading, demo, byes = null }) {
       ? out[v].map((r) => playerRow(r, held, cardWeeks, demo, byes)).join('')
       : `<tr><td class="name" colspan="4">Nobody has ${MIN_GAMES} games yet.</td></tr>`;
   }
+  body('gap').innerHTML = out.gaps.length ? out.gaps.map(gapRow).join('')
+    : `<tr><td class="name" colspan="3">No gap has ${MIN_PAIRS} pairs yet.</td></tr>`;
   for (const v of VIEWS) resort($(TABLE[v]));
   const apart = [
     out.all.out ? `${count(out.all.out)} didn’t play` : '',
     out.all.zero ? `${count(out.all.zero)} projected, scored 0` : '',
   ].filter(Boolean).join(' · ');
-  $('paKey').textContent = apart ? `Left out: ${apart}.` : '';
-  hide($('paKey'), !apart);
   paintView();
 
   const para = (l) => `<p>${l}</p>`;
@@ -168,9 +198,16 @@ export function drawProjAccuracy({ held, weeks, reading, demo, byes = null }) {
       'Judged this way, about one season in twenty would show any position as more than luck when none is.',
     `<strong>Too high</strong> and <strong>Too low</strong> = the ${TOP} players projected furthest too high and too low, ` +
       `with ${MIN_GAMES} or more games. Among this many players, some land this far out by luck alone.`,
+    '<strong>By gap</strong> = every two rostered players at one position in one week, both projected ' +
+      `${GAP_FLOOR} or more, by how far apart their projections were, and how often the higher one scored more. 50% is a coin toss. ` +
+      `Tied scores are left out, and so is a gap with under ${MIN_PAIRS} pairs. The gaps are judged together, by week.`,
+    ...(out.versus.n ? ['<strong>Own average</strong> = the average of a player&rsquo;s earlier games this season, once there are ' +
+      `${EARLIER} (${plural(out.versus.n, 'game')} here). It counts only weeks they were on a roster, played, and ESPN projected above 0, ` +
+      'so it leans on ESPN to know who was going to play.' +
+      `${out.versus.range ? ` ESPN&rsquo;s miss minus the average&rsquo;s: ${signed2(out.versus.diff)} a game, 95% range ${signed2(out.versus.range.lo)} to ${signed2(out.versus.range.hi)}.` : ''}`] : []),
     '<strong>Didn&rsquo;t play</strong> = projected, and ESPN&rsquo;s stat line for the week is empty. ' +
       '<strong>Projected, scored 0</strong> = an older copy that doesn&rsquo;t say whether they played. Neither is a miss; ' +
-      'a 0 from a player who did play is.',
+      `a 0 from a player who did play is.${apart ? ` Left out: ${apart}.` : ''}`,
     `A projection of 0 (a bye, or ruled out before the game) is not counted${out.all.zeroScored
       ? `, even for the ${plural(out.all.zeroScored, 'time')} a player then scored` : ''}.` +
       (out.all.unread ? ` ${plural(out.all.unread, 'score')} missing.` : ''),

@@ -133,7 +133,9 @@ function readWhole(list) {
  * @param {Object} o
  * @param {Map<number, Array>} o.weekTeams week -> that week's rosters
  * @param {number[]} o.weeks the finished weeks
- * @returns {{weeks:number[], left:number[], positions:Array, all:Object, over:Array, under:Array}}
+ * @returns {{weeks:number[], left:number[], positions:Array, all:Object, over:Array, under:Array, versus:Object, gaps:Array}}
+ *   `versus`: `{n, diff, range, chance, positions}`, below zero = ESPN closer than his own average.
+ *   `gaps`: `{from, to, n, won, share, range, chance}`, `share` the % of pairs the higher projection won.
  *   A position row: `{position, n, proj, act, miss, size, beat, range, chance, out, zero, unread, zeroScored}`.
  *   A player row: `{playerId, name, position, proTeam, proTeamId, week, n, proj, act, miss, size, beat}`, `week` the
  *   latest one held. `over` = projected too high, worst first; `under` = too low.
@@ -188,14 +190,92 @@ export function projAccuracy({ weekTeams, weeks }) {
       week: last.week, n, proj, act, miss, size, beat,
     };
   }).sort((a, b) => a.miss - b.miss || b.n - a.n || String(a.name).localeCompare(String(b.name)));
+  const games = rows.filter((r) => r.group === 'game');
   return {
     weeks: used,
     left,
+    versus: versusAverage(games),
+    gaps: byGap(games),
     positions,
     all: total(rows),
     over: players.filter((r) => r.miss < 0).slice(0, TOP),
     under: players.filter((r) => r.miss > 0).reverse().slice(0, TOP),
   };
+}
+
+// IS ESPN RIGHT (docs: the plan of 2026-12-31, F2 and F3), off the same
+// player-weeks as everything above.
+//
+// AGAINST HIS OWN AVERAGE: |scored - ESPN| - |scored - the average of his earlier
+// games|, a game at a time; below zero, ESPN was closer. An earlier game is one
+// held here: on a roster that week, with a projection above 0. So his average
+// leans on ESPN to know which weeks he was expected to play.
+//
+// BY GAP: two players at one position in one week, both projected GAP_FLOOR or
+// more: did the higher projection score more? A tied score is not a pair, on
+// either side. The pairs share players, so the interval is by week again, here
+// around an even 50%, and the gaps are judged together.
+
+/** Earlier games a player needs before his average is set against ESPN. */
+export const EARLIER = 3;
+export const GAP_FLOOR = 5;
+export const GAPS = [[0, 1], [1, 2], [2, 4], [4, 7], [7, Infinity]];
+/** Fewer pairs than this: the gap is not printed. */
+export const MIN_PAIRS = 200;
+
+function versusAverage(games) {
+  const earlier = new Map();
+  const out = [];
+  for (const g of games) {            // in week order
+    const had = earlier.get(g.p.playerId) || [];
+    if (had.length >= EARLIER) {
+      out.push({ week: g.week, position: g.p.position, miss: Math.abs(g.miss) - Math.abs(g.act - sum(had) / had.length) });
+    }
+    earlier.set(g.p.playerId, [...had, g.act]);
+  }
+  const row = (list) => {
+    const range = weekInterval(list);
+    return {
+      n: list.length, diff: list.length ? sum(list.map((r) => r.miss)) / list.length : null, range,
+      chance: !range || (range.lo <= 0 && range.hi >= 0),
+    };
+  };
+  return { ...row(out), positions: Object.fromEntries(POSITIONS.map((k) => [k, row(out.filter((r) => r.position === k))])) };
+}
+
+function byGap(games) {
+  const lists = GAPS.map(() => []);
+  const groups = new Map();
+  for (const g of games) {
+    if (g.proj < GAP_FLOOR) continue;
+    const key = `${g.week}:${g.p.position}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(g);
+  }
+  for (const list of groups.values()) {
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const [hi, lo] = list[i].proj >= list[j].proj ? [list[i], list[j]] : [list[j], list[i]];
+        if (hi.act === lo.act) continue;
+        const gap = hi.proj - lo.proj;
+        // `miss`: how far from an even chance this one pair is, in points of a percent.
+        lists[GAPS.findIndex(([from, to]) => gap >= from && gap < to)].push({ week: hi.week, miss: hi.act > lo.act ? 50 : -50 });
+      }
+    }
+  }
+  const rows = GAPS.map(([from, to], i) => {
+    const list = lists[i];
+    const n = list.length;
+    const range = weekInterval(list);
+    return {
+      from, to, n, won: list.filter((r) => r.miss > 0).length,
+      share: n ? 50 + sum(list.map((r) => r.miss)) / n : null,
+      range: range && { ...range, lo: 50 + range.lo, hi: 50 + range.hi },
+      p: range ? range.p : 1,
+    };
+  }).filter((r) => r.n >= MIN_PAIRS);
+  judge(rows);
+  return rows;
 }
 
 /** A row as PRINTED: the two averages rounded first, the miss is the one minus the other. */
