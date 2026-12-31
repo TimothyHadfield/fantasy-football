@@ -49,3 +49,9 @@ Every entry from 2026-10-09 to the 2026-11-30 Draft room ones, and the five buil
 - **Verified how:** seen failing on 35b6653: test-bracket 16, test-home 3, site-status 8, test-cloud-wiring's connect box and Stats. Then the full suite on GitHub, all five shards, before main.
 - **Trouble:** the first count-words change read `state.data.teams` with no league read and broke Analysis; text-audit caught it.
 - **Open:** the "pick your team" check was never seen failing on the old code. New or changed words for Tim: "Seeds are ESPN's own.", the reordered connect sentence, "Enter a league ID or ESPN link." in the connect box, Draft and debug. The same Last-Modified flaw is in the board-game kit, Smart Advisor and Estimator Quiz (told to the manager).
+
+## 2026-12-31 — Save whole season (builder fantasy-backup, branch season-backup)
+- **Asked:** "we need to make sure all details about everything in the season are completely saved in the fantasy football app as we're approaching the end of the season because I believe we won't have access to it anymore after the season ends."
+- **Built:** PROGRESS.md "Save whole season"; extension 0.8.0 (GET only, two views on `/communication/`, week 0 for the move list alone). Players come 200 a page: a whole week's list in one read can pass the extension's 15 s limit.
+- **Verified how:** real page, headless Chrome, league 1241838, no extension: 64 MB (458 raw), 96 s, 165 reads, 0 writes, heap 73 MB. Python reopened the zip: 0 of 165 checksums off. The same zip less week 9 fails by name. test-season-save 78; a copy broken three ways fails 12; test-extension 405 (15 fail on 0.7.1).
+- **Open:** wording, button place and file name are Claude's. The check cannot tell how many chat messages there should be.

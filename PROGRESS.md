@@ -3,7 +3,7 @@
 Live: https://timothyhadfield.github.io/fantasy-football/ · Repo: https://github.com/TimothyHadfield/fantasy-football
 
 ## START HERE
-_Last updated 2026-12-30 (new-user bug fixes); last full checkpoint 2026-12-15. Nothing is in flight. For Claude only; Tim doesn't read this. Catch-up authorizes nothing: only "Authorized next steps" below is approved work._
+_Last updated 2026-12-31 (Save whole season); last full checkpoint 2026-12-15. Nothing is in flight. For Claude only; Tim doesn't read this. Catch-up authorizes nothing: only "Authorized next steps" below is approved work._
 1. Read this file, then the last entries of `chat.md`.
 2. **Live = newest `main`** (each page carries its commit in `<meta name="build">`, stamped at deploy). The OneDrive checkout lags: `git fetch`, branch from `origin/main`. Leave the untracked `test-cloud-wiring.mjs`, `waivers-page.js`, `js/bots.js`, `tests/baseline-ai.js`, `$p/` there (not ours; stray files from other sessions).
 3. Nothing is ever deleted; old detail is in `docs/archive/`. This file before the 12-15 trim, byte-identical: **`docs/archive/progress-2026-12-15.md`** (every Status line in full: ids, suites, measurements; each 12-15 builder's own Open and NOT verified lines). Before that: `progress-2026-12-03.md` (redesign wave, 12-01 pause notes), `progress-2026-11-30.md` ("trims" 3–10), `progress-2026-10-28.md` (Status 10-16 → 10-26), `progress-2026-10-16.md`, `progress-2026-10-15b.md` (Phase 2–4), `progress-2026-10-15.md` (Decisions D1–D16), `progress-2026-10-09.md`, `progress-2026-10-06.md` (per-feature paragraphs with data shapes: read the matching one before touching a feature), `progress-2026-10-02.md`, `progress-2026-09-21.md` (the old 250 KB PROGRESS), `handoff-2026-09-21.md` (rules 1–18 in full). Queues: `AUDIT.md`, `docs/trade-rework-plan.md` (4 and 6 not built).
@@ -30,6 +30,8 @@ Since 2026-09-29 he sends one concrete feature ask at a time. Tim, 2026-12-15: "
 
 ## Status (all on `main`, live)
 Short lines, newest first. Full text (Tim's words, method, ids, suites, measurements): `docs/archive/progress-2026-12-15.md`.
+
+**Save whole season 2026-12-31** (87997c2; Schedule > Time machine; headers of `js/season-save.js`, `js/zip.js`): every ESPN answer, raw, in one zip in Downloads + a Pass/Fail check read off the zip. 1241838: 165 reads, 64 MB, 96 s. Extension 0.8.0 adds chat, activity, week 0 (extras: a refusal is only a Note). **NOT verified:** Tim's private league, the save through the real extension, any chat answer (401 unsigned; shapes from cwendt94/espn-api). **Waiting for Tim:** safety copy by Jan 2, final Jan 7.
 
 **New-user bugs 2026-12-30** (list: `manager-data/new-user-test-2026-12.md` at the Code Projects root):
 - Finished playoff rounds seat ESPN's own winners and seeds, on the bracket, Home and the odds (`playoffSeeds`/`realBracket` in `js/capture.js`, `seatReal` in `js/forecast.js`); unplayed rounds are simulated as before.
