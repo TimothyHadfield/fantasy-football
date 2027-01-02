@@ -13,7 +13,15 @@ const mb = (bytes) => `${Math.max(1, Math.round(bytes / 1048576))} MB`;
 
 let busy = false;
 
-const draw = (html) => { $('seasonSaveState').innerHTML = html; };
+const title = document.title;
+/** The state also goes first in the tab's title: a save takes minutes, and the tab is often behind another. */
+const draw = (html) => {
+  const box = $('seasonSaveState');
+  box.innerHTML = html;
+  document.title = `${(box.querySelector('p')?.textContent || '').slice(0, 90)} · ${title}`;
+};
+/** Edge and Chrome put a hidden tab to sleep, on battery within minutes; one that holds a lock stays awake. */
+const awake = (work) => (navigator.locks ? navigator.locks.request('ff-season-save', work) : work());
 const line = (html) => `<p>${html}</p>`;
 
 /** Leaving the page would throw a half-made copy away: let the browser ask. */
@@ -68,7 +76,7 @@ async function run() {
   }
 }
 
-$('seasonSave').addEventListener('click', run);
+$('seasonSave').addEventListener('click', () => awake(run));
 
 // schedule.html#save-season presses the button by itself (Tim, 2027-01-01: he
 // wants the save done for him). The mark is taken off first, so a reload or Back
@@ -76,5 +84,5 @@ $('seasonSave').addEventListener('click', run);
 if (location.hash === '#save-season') {
   history.replaceState(history.state, '', location.pathname + location.search);
   $('seasonSave').scrollIntoView({ block: 'center' });
-  run();
+  awake(run);
 }
