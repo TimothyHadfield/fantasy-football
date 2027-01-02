@@ -69,3 +69,12 @@ async function run() {
 }
 
 $('seasonSave').addEventListener('click', run);
+
+// schedule.html#save-season presses the button by itself (Tim, 2027-01-01: he
+// wants the save done for him). The mark is taken off first, so a reload or Back
+// doesn't save again.
+if (location.hash === '#save-season') {
+  history.replaceState(history.state, '', location.pathname + location.search);
+  $('seasonSave').scrollIntoView({ block: 'center' });
+  run();
+}
